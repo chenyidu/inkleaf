@@ -37,6 +37,20 @@ Remove-Item Env:INK_BIN
 
 分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/temp/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
 
+## 构建依赖检查
+
+更新打包工具后，先执行以下检查，再按上面的步骤验证源码版和打包版。
+
+```powershell
+npm ci
+npm ls --all
+npm audit
+```
+
+当前 electron-builder 26.18.1 的部分传递依赖仍要求存在安全公告的旧版本。package.json 的 overrides 为打包工具指定了修复版本，涉及 ASAR、Universal、semver、minimatch、tar 和 temp 使用的 rimraf。升级 electron-builder 时逐项检查能否移除这些约束，并同步更新锁文件。
+
+项目验证范围为 Windows x64 的 NSIS 安装包。Squirrel.Windows 和 macOS Universal 未做目标平台验证。
+
 ## 许可文件
 
 运行 `npm run dist` 时，`scripts/dist/licenses.cjs` 读取 esbuild 实际打包的模块、离线依赖和字体，生成 `dist/temp/DEPENDENCIES.txt`。如所列依赖缺少许可文件，构建将停止，并显示对应包名。

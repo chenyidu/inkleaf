@@ -34,7 +34,7 @@
     "codemirror": "^6.0.2",
     "diff": "^9.0.0",
     "electron": "45.0.0",
-    "electron-builder": "26.0.12",
+    "electron-builder": "26.18.1",
     "esbuild": "^0.28.2",
     "lucide": "0.468.0",
     "markdown-it": "^15.1.0",
@@ -42,5 +42,17 @@
     "prettier": "3.5.3",
     "resedit": "1.7.2",
     "vditor": "3.11.3"
+  },
+  "overrides": {
+    "app-builder-lib@26.18.1": {
+      "@electron/universal": "3.0.6",
+      "semver": "7.8.6"
+    },
+    "@electron/asar": "4.3.4",
+    "minimatch@>=7": "11.0.13",
+    "tar": "8.1.9",
+    "temp@0.9.4": {
+      "rimraf": "6.1.5"
+    }
   }
 }
