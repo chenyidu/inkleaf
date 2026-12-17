@@ -1,0 +1,170 @@
+const controls = [...document.querySelectorAll('#modes button')]
+const modes = controls.map((button) => button.dataset.mode)
+const modeNames = controls.map((button) => button.textContent.trim())
+const modeButtons = controls.map((button) => button.id)
+const usesSource = (t) => t?.mode === 'source' || t?.mode === 'split'
+const normalizeText = (text) => (text ?? '').replace(/\r\n?/g, '\n')
+
+// A rendered document is a projection. Do not reserialize verbatim source
+// unless the user actually changed the rich-text document.
+function documentValue(t) {
+  if (usesSource(t) && t.sourceView) return t.sourceView.text()
+  const rendered = t.editor.getValue()
+  if (rendered === t.baseline) return t.raw
+  if (t.serialized?.rendered !== rendered)
+    t.serialized = {
+      rendered,
+      text: serializeTables(rendered, t.baseline, t.raw),
+    }
+  return t.serialized.text
+}
+function project(t, text) {
+  clearTimeout(t.previewTimer)
+  if (text === t.raw && t.editor.getValue() === t.baseline) return
+  t.editor.setValue(text, true)
+  t.raw = text
+  t.baseline = t.editor.getValue()
+  t.serialized = null
+  updateImages(t)
+}
+function ensureSource(t, text) {
+  if (t.sourceView?.text() === text) return
+  t.sourceView?.destroy()
+  if (!t.sourceBox) {
+    t.sourceBox = document.createElement('div')
+    t.sourceBox.className = 'sourceBox'
+    t.pane.prepend(t.sourceBox)
+    t.sourceBox.addEventListener('compositionstart', () => {
+      t.composing = true
+      clearTimeout(t.timer)
+    })
+    t.sourceBox.addEventListener('compositionend', () => {
+      t.composing = false
+      dirty(t)
+    })
+  }
+  t.sourceView = SourceEditor.mount(
+    t.sourceBox,
+    text,
+    () => {
+      dirty(t)
+      t.position = null
+      clearTimeout(t.previewTimer)
+      if (t.mode === 'split')
+        t.previewTimer = setTimeout(() => {
+          t.previewTimer = 0
+          const text = t.sourceView.text()
+          t.position = readPosition(t, t.sourceView.scroll)
+          project(t, text)
+          indexPreview(t, text)
+          if (t === current) placePosition(t, t.body, t.position)
+        }, 150)
+    },
+    () => queueAlignment(t),
+  )
+  t.sourceView.scroll.addEventListener('scroll', () => {
+    if (t === current && usesSource(t)) {
+      paneScrolled(t, t.sourceView.scroll)
+      schedule()
+      highlight()
+    }
+  })
+}
+function reflectMode(t) {
+  const index = modes.indexOf(t.mode || 'edit')
+  modeButtons.forEach((id, i) => {
+    const button = $('#' + id)
+    button.disabled = !t.editor
+    button.classList.toggle('on', i === index)
+    button.setAttribute('aria-pressed', String(i === index))
+  })
+  document.body.classList.toggle('reading', !!t.reading)
+  document.body.classList.toggle('sourceActive', usesSource(t))
+  toggleHeadingMenu()
+  if (usesSource(t) && t.editor) setupSourceToolbar(t)
+  $('#format').disabled = !t.editor || t.reading
+  $('#format').classList.toggle('on', cfg.tools && !$('#format').disabled)
+  $('#search').title = t.reading ? '查找 Ctrl+F' : '查找替换 Ctrl+F'
+}
+function setMode(t, mode, focus = true) {
+  if (!t.editor || t.composing || !modes.includes(mode)) return
+  if (t.review && mode !== 'reading') endReview(t)
+  const keepFind = t === current && !findBar.hidden
+  if (keepFind) hideFind()
+  const text = documentValue(t)
+  const wasSource = usesSource(t)
+  // Retain the exact anchor even when the shorter pane had to clamp its
+  // scroll offset, or a tall diagram maps to only a few source pixels.
+  let position = t.position
+  if (position == null || alignedTops.get(t.scroll) !== t.scroll.scrollTop) {
+    if (!wasSource) indexPreview(t, text, false)
+    position = readPosition(t, t.scroll)
+  }
+  t.positionObserver?.disconnect()
+  if (mode === 'source' || mode === 'split') ensureSource(t, text)
+  if (mode !== 'source' && wasSource) project(t, text)
+  clearTimeout(t.previewTimer)
+  t.previewTimer = 0
+  t.mode = mode
+  t.reading = mode === 'reading'
+  t.pane.dataset.mode = mode
+  t.scroll = usesSource(t) ? t.sourceView.scroll : t.body
+  const readonly = mode !== 'edit'
+  if (readonly) {
+    t.editor.blur()
+    t.editor.disabled()
+  } else t.editor.enable()
+  t.node.classList.toggle('readonly', readonly)
+  t.body.tabIndex = 0
+  t.body.setAttribute('aria-readonly', String(readonly))
+  if (t === current) {
+    reflectMode(t)
+    count()
+    renderNav()
+    if (focus) {
+      if (usesSource(t)) t.sourceView.focus()
+      else t.body.focus({ preventScroll: true })
+      if (document.body.classList.contains('fullscreen'))
+        notice(modeNames[modes.indexOf(mode)])
+    }
+  }
+  if (mode !== 'source') indexPreview(t, text)
+  else t.landmarks = null
+  t.position = position
+  if (usesSource(t)) t.sourceView.refresh()
+  alignPosition(t)
+  queueAlignment(t)
+  if (keepFind) {
+    findBar.hidden = false
+    queryBox.focus({ preventScroll: true })
+    find(false)
+  }
+  schedule()
+}
+function setReading(t, reading) {
+  setMode(t, reading ? 'reading' : 'edit', false)
+}
+function cycleMode() {
+  setMode(current, modes[(modes.indexOf(current.mode) + 1) % modes.length])
+}
+modeButtons.forEach(
+  (id, i) => ($('#' + id).onclick = () => setMode(current, modes[i])),
+)
+
+function sourceHeadings(t) {
+  const text = t.sourceView.text(),
+    tokens = []
+  tableParser.block.parse(text, tableParser, {}, tokens)
+  const hs = []
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token.type === 'heading_open')
+      hs.push({
+        tagName: token.tag.toUpperCase(),
+        textContent: tokens[i + 1].content,
+        line: token.map[0] + 1,
+        scrollIntoView: () => t.sourceView.goto(token.map[0] + 1),
+      })
+  }
+  return hs
+}

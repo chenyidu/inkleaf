@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src inkimg: https: http: data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>InkLeaf</title>
+    <link rel="stylesheet" href="../vendor/vditor/dist/index.css" />
+    <link rel="stylesheet" href="../vendor/fonts/fonts.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="appearance.css" />
+    <link rel="stylesheet" href="source.css" />
+    <script defer src="../vendor/lucide.js"></script>
+    <script defer src="../vendor/vditor/dist/index.min.js"></script>
+    <script
+      defer
+      id="vditorIconScript"
+      src="../vendor/vditor/dist/js/icons/ant.js"
+    ></script>
+    <script defer src="../vendor/markdown-it.js"></script>
+    <script defer src="tables.js"></script>
+    <script defer src="appearance.js"></script>
+    <script defer src="../vendor/source.js"></script>
+    <script defer src="app.js"></script>
+    <script defer src="example.js"></script>
+    <script defer src="position.js"></script>
+    <script defer src="source-tools.js"></script>
+    <script defer src="source.js"></script>
+    <script defer src="reading.js"></script>
+    <link rel="stylesheet" href="compare.css" />
+    <script defer src="../vendor/diff.js"></script>
+    <script defer src="compare.js"></script>
+    <link rel="stylesheet" href="templates.css" />
+    <script defer src="catalog.js"></script>
+    <script defer src="templates.js"></script>
+    <script defer src="matching.js"></script>
+    <script defer src="find.js"></script>
+    <script defer src="navigation.js"></script>
+  </head>
+  <body>
+    <header>
+      <b>M</b
+      ><button id="side" title="侧栏 Ctrl+\">
+        <i data-lucide="panel-left"></i></button
+      ><span id="title">InkLeaf</span>
+      <button id="open" title="打开 Ctrl+O">
+        <i data-lucide="folder-open"></i>
+      </button>
+      <button id="save" title="保存 Ctrl+S"><i data-lucide="save"></i></button>
+      <button id="compare" title="阅读批注 · 选择对比版本 Ctrl+D">
+        <i data-lucide="git-compare"></i></button
+      ><button id="star" title="关注文件"><i data-lucide="star"></i></button>
+      <div id="modes" role="group" aria-label="文档模式">
+        <button id="editMode" data-mode="edit" title="即时 · Ctrl+E 切换">
+          <i data-lucide="pencil-line"></i><span>即时</span>
+        </button>
+        <button id="splitMode" data-mode="split" title="分屏 · Ctrl+E 切换">
+          <i data-lucide="columns-2"></i><span>分屏</span>
+        </button>
+        <button id="sourceMode" data-mode="source" title="源码 · Ctrl+E 切换">
+          <i data-lucide="file-code-2"></i><span>源码</span>
+        </button>
+        <button id="mode" data-mode="reading" title="阅读 · Ctrl+E 切换">
+          <i data-lucide="book-open"></i><span>阅读</span>
+        </button>
+      </div>
+      <button id="format" title="格式工具栏">
+        <i data-lucide="type"></i>
+      </button>
+      <button
+        id="templates"
+        title="图表与公式模板 Ctrl+Shift+M"
+        aria-label="图表与公式模板"
+      >
+        <i data-lucide="layout-template"></i>
+      </button>
+      <button id="search" title="查找替换 Ctrl+F">
+        <i data-lucide="search"></i>
+      </button>
+      <button id="settings" title="设置"><i data-lucide="settings"></i></button>
+      <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
+      <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
+      <button id="min" title="最小化"><i data-lucide="minus"></i></button>
+      <button id="max" title="最大化 / 还原">
+        <i data-lucide="square"></i>
+      </button>
+      <button id="close" title="关闭"><i data-lucide="x"></i></button>
+    </header>
+    <aside>
+      <nav></nav>
+      <section></section>
+      <div id="grip" title="拖动调整侧栏宽度，双击复位"></div>
+    </aside>
+    <main>
+      <div id="strip">
+        <div id="tabs"></div>
+        <button id="add" title="新标签页"><i data-lucide="plus"></i></button>
+      </div>
+      <div id="comparison" hidden>
+        <span>当前正文</span><i data-lucide="arrow-left-right"></i>
+        <select id="base" aria-label="选择对比版本"></select>
+        <span id="reviewStatus" role="status"></span>
+        <button id="diffPrev" title="上一处 Shift+F7">
+          <i data-lucide="arrow-up"></i>
+        </button>
+        <button id="diffNext" title="下一处 F7">
+          <i data-lucide="arrow-down"></i>
+        </button>
+        <button id="diffClose" title="结束对比 Ctrl+D">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div
+        class="vditor-toolbar"
+        id="sourceToolbar"
+        role="toolbar"
+        aria-label="源码格式工具栏"
+      ></div>
+      <div id="work">
+        <div id="annotations" hidden></div>
+        <div id="note" role="region" aria-label="变更批注" hidden></div>
+        <div id="widthGrip" title="拖动调整正文宽度，双击铺满或还原"></div>
+        <div id="home">
+          <button id="create"><i data-lucide="file-plus"></i>新建文档</button
+          ><button id="browse"><i data-lucide="folder-open"></i>打开文档</button
+          ><button id="guide">查看示例文档</button>
+        </div>
+      </div>
+      <footer>
+        <span id="path"></span
+        ><button id="autosave" title="切换自动保存"></button
+        ><span id="count"></span>
+      </footer>
+      <div id="find" role="search" hidden>
+        <div>
+          <input id="query" placeholder="查找" aria-label="查找" />
+          <button
+            id="matchCase"
+            title="区分大小写"
+            aria-label="区分大小写"
+            aria-pressed="false"
+          >
+            Aa
+          </button>
+          <button
+            id="wholeWord"
+            title="全字匹配"
+            aria-label="全字匹配"
+            aria-pressed="false"
+          >
+            ab
+          </button>
+          <button
+            id="regexp"
+            title="正则表达式"
+            aria-label="正则表达式"
+            aria-pressed="false"
+          >
+            .*
+          </button>
+          <span id="matches" aria-live="polite"></span>
+          <button id="prev" title="上一处 Shift+Enter">↑</button>
+          <button id="next" title="下一处 Enter">↓</button>
+          <button id="dismiss" title="关闭 Esc">×</button>
+        </div>
+        <div>
+          <input id="replacement" placeholder="替换为" aria-label="替换为" />
+          <button id="replace">替换</button>
+          <button id="all">全部替换</button>
+        </div>
+      </div>
+    </main>
+    <button id="leaveFull" title="退出全屏 Esc">
+      <i data-lucide="minimize"></i>
+    </button>
+    <dialog id="library" closedby="any" aria-labelledby="libraryTitle">
+      <div class="libraryBar">
+        <strong id="libraryTitle">图表与公式</strong>
+        <button id="showCharts">Mermaid 图表</button>
+        <button id="showMath">LaTeX 公式</button>
+        <button id="hideLibrary" title="关闭 Esc">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="librarySide">
+        <input
+          type="search"
+          id="templateQuery"
+          placeholder="搜索名称或语法"
+          aria-label="搜索名称或语法"
+          autofocus
+        />
+        <div id="templateList"></div>
+      </div>
+      <div class="libraryMain">
+        <div id="templateDetail">
+          <div class="detailHead">
+            <h2 id="templateTitle"></h2>
+            <select id="mathStyle" aria-label="公式排版">
+              <option value="block">独立公式</option>
+              <option value="inline">行内公式</option>
+            </select>
+          </div>
+          <p id="templateHelp"></p>
+          <div id="templatePreview"></div>
+          <div class="templateReference">
+            <div>
+              <strong>Markdown 写法</strong>
+              <pre id="templateCode"></pre>
+              <p id="templateTip"></p>
+            </div>
+            <div>
+              <strong>语法详解</strong>
+              <dl id="syntaxNotes"></dl>
+            </div>
+          </div>
+        </div>
+        <div class="libraryActions">
+          <span id="insertHint"></span>
+          <button id="copyTemplate">复制 Markdown</button>
+          <button id="insertTemplate">插入模板</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="prefs" closedby="any">
+      <h2>设置<button id="done">×</button></h2>
+      <div id="settingsBody">
+        <div id="appearance">
+          <div id="themeChoice"></div>
+          <div id="swatches"></div>
+          <div id="fontChoices"></div>
+          <div id="typeSample">
+            <b>山海之间 · InkLeaf</b>风过松林，月照山川。<br />Read, write &amp;
+            explore.
+            <code class="hljs"
+              ><span class="hljs-keyword">const</span> page =
+              <span class="hljs-number">123</span>;</code
+            >
+          </div>
+        </div>
+        <div id="options"></div>
+      </div>
+    </dialog>
+    <dialog id="zoom"><img /></dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>

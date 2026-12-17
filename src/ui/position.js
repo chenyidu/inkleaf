@@ -1,0 +1,175 @@
+// A position is a zero-based Markdown line plus progress within that line.
+// Only interpolate between adjacent landmarks. A tall diagram changes the
+// mapping inside its fence, never the position of the paragraph after it.
+const positionParser = markdownit({ html: true })
+positionParser.block.ruler.before(
+  'fence',
+  'display_math',
+  (state, start, end, silent) => {
+    const line = (i) =>
+      state.src
+        .slice(state.bMarks[i] + state.tShift[i], state.eMarks[i])
+        .trimEnd()
+    if (!line(start).startsWith('$$')) return false
+    let last = start
+    if (line(start) === '$$' || !line(start).endsWith('$$')) {
+      do {
+        last++
+      } while (last < end && !line(last).endsWith('$$'))
+      if (last === end) return false
+    }
+    if (!silent) {
+      state.line = last + 1
+      state.push('display_math', 'div', 0).map = [start, state.line]
+    }
+    return true
+  },
+  { alt: ['paragraph'] },
+)
+
+function sourceBlocks(text) {
+  const tokens = []
+  positionParser.block.parse(text, positionParser, {}, tokens)
+  const blocks = []
+  for (const token of tokens) {
+    if (!token.map || token.nesting < 0 || token.type === 'inline') continue
+    let tag = token.tag
+    if (['fence', 'code_block', 'html_block'].includes(token.type)) tag = 'div'
+    if (!token.level) blocks.push({ tag, map: token.map, children: [] })
+    else {
+      const parent = blocks.at(-1)
+      if (
+        parent &&
+        (tag === 'tr' ||
+          tag === 'li' ||
+          (parent.tag === 'blockquote' && token.level === 1))
+      )
+        parent.children.push({ tag, map: token.map })
+    }
+  }
+  return blocks
+}
+
+// Match structural tags so renderer-only nodes (e.g. footnotes) don't
+// shift every subsequent match. Never inject markers into editable text.
+function matchBlocks(blocks, nodes, visit) {
+  const parts = Diff.diffArrays(
+    blocks.map((b) => b.tag),
+    nodes.map((n) => n.localName),
+    { timeout: 40 },
+  )
+  let i = 0,
+    j = 0
+  for (const part of parts || []) {
+    if (part.added) j += part.count
+    else if (part.removed) i += part.count
+    else for (let k = 0; k < part.count; k++) visit(blocks[i++], nodes[j++])
+  }
+}
+
+function indexPreview(t, text, watch = true) {
+  const points = []
+  const add = (line, node, edge) => {
+    if (!points.length || line > points.at(-1).line)
+      points.push({ line, node, edge })
+    else if (line === points.at(-1).line && edge === 'top')
+      points[points.length - 1] = { line, node, edge }
+  }
+  const nodes = [...t.body.children]
+  matchBlocks(sourceBlocks(text), nodes, ({ map, children }, node) => {
+    add(map[0], node, 'top')
+    if (children.length) {
+      const rows = node.matches('table')
+        ? node.rows
+        : node.matches('blockquote')
+          ? node.children
+          : node.querySelectorAll('li')
+      matchBlocks(children, [...rows], (block, row) =>
+        add(block.map[0], row, 'top'),
+      )
+    }
+    add(map[1], node, 'bottom')
+  })
+  if (!points.length && nodes.length) {
+    add(0, nodes[0], 'top')
+    add(text.split('\n').length, nodes.at(-1), 'bottom')
+  }
+  t.landmarks = points
+  if (!watch) return
+  t.positionObserver ??= new ResizeObserver(() => queueAlignment(t))
+  t.positionObserver.disconnect()
+  for (const node of nodes) t.positionObserver.observe(node)
+}
+
+function previewCoordinate(t, value, toPixels) {
+  const points = t.landmarks
+  if (!points?.length) return 0
+  const origin = t.body.getBoundingClientRect().top - t.body.scrollTop
+  const pixel = (p) => p.node.getBoundingClientRect()[p.edge] - origin
+  const line = (p) => p.line
+  const [key, result] = toPixels ? [line, pixel] : [pixel, line]
+  let lo = 0,
+    hi = points.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (key(points[mid]) <= value) lo = mid
+    else hi = mid
+  }
+  const a = points[lo],
+    b = points[hi]
+  const fraction = Math.min(
+    1,
+    Math.max(0, (value - key(a)) / Math.max(1, key(b) - key(a))),
+  )
+  return result(a) + (result(b) - result(a)) * fraction
+}
+
+function readPosition(t, pane) {
+  if (pane.scrollTop <= 0) return 'start'
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) return 'end'
+  return pane === t.body
+    ? previewCoordinate(t, pane.scrollTop, false)
+    : t.sourceView.lineAtTop()
+}
+
+const alignedTops = new WeakMap()
+function placePosition(t, pane, position) {
+  const top =
+    position === 'start'
+      ? 0
+      : position === 'end'
+        ? pane.scrollHeight
+        : pane === t.body
+          ? previewCoordinate(t, position, true)
+          : t.sourceView.topAtLine(position)
+  pane.scrollTop = top
+  alignedTops.set(pane, pane.scrollTop)
+}
+
+function alignPosition(t) {
+  if (current !== t || t.position == null || !t.pane.isConnected) return
+  if (usesSource(t)) placePosition(t, t.sourceView.scroll, t.position)
+  if (t.mode !== 'source') placePosition(t, t.body, t.position)
+}
+
+// CodeMirror measures wrapped lines lazily. Images, math and Mermaid can
+// also finish after the initial layout. Reapply the same logical position.
+function queueAlignment(t) {
+  if (t.alignFrame || t.position == null) return
+  t.alignFrame = requestAnimationFrame(() => {
+    t.alignFrame = 0
+    alignPosition(t)
+  })
+}
+
+function paneScrolled(t, from) {
+  if (current !== t || (t.mode !== 'split' && from !== t.scroll)) return
+  if (Math.abs(alignedTops.get(from) - from.scrollTop) < 1) return
+  alignedTops.set(from, from.scrollTop)
+  if (t.mode !== 'split' || t.previewTimer) {
+    t.position = null
+    return
+  }
+  t.position = readPosition(t, from)
+  placePosition(t, from === t.body ? t.sourceView.scroll : t.body, t.position)
+}

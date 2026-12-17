@@ -1,0 +1,181 @@
+#library {
+  padding: 0;
+  width: min(1020px, 94vw);
+  height: min(760px, 90vh);
+}
+#library[open] {
+  display: grid;
+  grid-template-columns: clamp(184px, 24vw, 224px) minmax(0, 1fr);
+  grid-template-rows: 54px minmax(0, 1fr);
+}
+.libraryBar,
+.libraryActions,
+.detailHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.libraryBar {
+  grid-column: 1/-1;
+  border-bottom: 1px solid var(--line);
+  padding: 0 16px;
+}
+.libraryBar strong {
+  font-size: 15px;
+  margin-right: 18px;
+}
+.libraryBar button {
+  padding: 0 12px;
+}
+#hideLibrary {
+  margin-left: auto;
+  padding: 0;
+}
+.librarySide {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 14px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#templateQuery {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--bg);
+}
+#templateQuery:focus {
+  outline: 1px solid var(--accent);
+}
+#templateList {
+  overflow: auto;
+}
+#templateList button {
+  width: 100%;
+  height: 34px;
+  justify-content: flex-start;
+  padding: 0 10px;
+}
+.libraryMain {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#templateDetail {
+  overflow: auto;
+  flex: 1;
+  padding: 22px 26px;
+  user-select: text;
+}
+#templateTitle {
+  margin: 0;
+}
+#templateHelp,
+#templateTip {
+  line-height: 1.85;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#templatePreview {
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100px;
+  padding: 18px;
+  margin: 16px 0;
+  background: var(--panel);
+  border-radius: 8px;
+  overflow: auto;
+}
+#templatePreview > div {
+  width: 100%;
+  text-align: center;
+}
+#templatePreview svg {
+  max-width: 100%;
+  height: auto;
+  max-height: 190px;
+}
+#templatePreview .katex {
+  font-size: 1.4em;
+}
+#templatePreview .katex-display {
+  margin: 0;
+}
+.detailHead {
+  margin-bottom: 6px;
+  justify-content: space-between;
+}
+#mathStyle {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+#templateCode {
+  padding: 14px 18px;
+  margin: 8px 0 12px;
+  font: 13px/1.65 var(--mono);
+  background: var(--panel);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#templateTip,
+#insertHint,
+#templateList p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.libraryActions {
+  border-top: 1px solid var(--line);
+  padding: 13px 20px;
+}
+#insertHint {
+  margin-right: auto;
+}
+.libraryActions button {
+  height: 32px;
+  padding: 0 14px;
+}
+#insertTemplate {
+  background: var(--accent);
+  color: var(--bg);
+}
+#insertTemplate:hover {
+  filter: brightness(1.1);
+}
+
+/* When the formatting toolbar is available, use its two insert controls. */
+.tools:not(.reading):has(.docPane:not([hidden])) #templates {
+  display: none;
+}
+.templateReference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 24px;
+}
+#syntaxNotes {
+  margin: 8px 0 0;
+}
+#syntaxNotes dt {
+  font: 600 13px/1.6 var(--mono);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#syntaxNotes dd {
+  margin: 3px 0 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#templateList button.on {
+  font-weight: 600;
+}
+@media (max-width: 860px) {
+  .templateReference {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  #templateDetail {
+    padding: 16px;
+  }
+}

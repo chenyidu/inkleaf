@@ -1,0 +1,138 @@
+.docPane {
+  height: 100%;
+  min-width: 0;
+}
+.docPane[data-mode='split'] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.docPane[data-mode='split'] .vditor {
+  min-width: 0;
+  overflow: hidden;
+}
+.docPane[data-mode='split'] .sourceBox {
+  border-right: 1px solid var(--line);
+}
+.docPane[data-mode='source'] > .vditor,
+.docPane:not([data-mode='source'], [data-mode='split']) > .sourceBox,
+.sourceActive #work .vditor-toolbar,
+.sourceActive #widthGrip {
+  display: none !important;
+}
+.sourceBox {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  user-select: text;
+  color: var(--fg);
+  overflow: hidden;
+}
+.sourceBox .cm-editor {
+  height: 100%;
+  outline: none;
+}
+.sourceBox .cm-scroller {
+  font: var(--code) / 1.75 var(--mono);
+}
+.sourceBox .cm-content {
+  padding: 24px 0 30vh;
+  caret-color: var(--accent);
+}
+.sourceBox .cm-gutters,
+.sourceBox .cm-panels {
+  background: var(--panel);
+  color: var(--muted);
+  border-color: var(--line);
+}
+.sourceBox .cm-line {
+  padding: 0 16px;
+}
+.sourceBox .cm-lineNumbers .cm-gutterElement {
+  padding: 0 8px;
+}
+.sourceBox :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: color-mix(in srgb, var(--active) 70%, transparent);
+}
+.sourceBox .cm-cursor {
+  border-color: var(--accent);
+}
+.sourceBox .cm-editor .cm-selectionBackground {
+  background: color-mix(in srgb, var(--accent) 27%, transparent) !important;
+}
+.sourceBox .cm-panels label {
+  display: inline-flex;
+  min-height: auto;
+  gap: 4px;
+}
+.sourceBox .cm-panels :is(input, button) {
+  color: var(--fg);
+  background: var(--bg);
+  border-color: var(--line);
+}
+#modes {
+  display: flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg);
+  margin: 0 5px;
+  app-region: no-drag;
+}
+header #modes button {
+  height: 24px;
+  border-radius: 4px;
+  width: auto;
+  min-width: 32px;
+  padding: 0 7px;
+  gap: 4px;
+}
+@media (max-width: 1040px) {
+  #modes button:not(.on) span {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  header button {
+    width: 31px;
+  }
+  #modes button span {
+    display: none;
+  }
+}
+
+body:not(.sourceActive) #sourceToolbar {
+  display: none;
+}
+body.tools.sourceActive:not(.fullscreen) #sourceToolbar {
+  display: flex;
+}
+#sourceToolbar {
+  flex: none;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  color: var(--fg);
+  overflow: visible;
+}
+#sourceToolbar .vditor-toolbar__item {
+  position: relative;
+}
+#sourceToolbar .sourceHeadings {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 12;
+  padding: 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px #0002;
+  border-radius: 6px;
+}
+#sourceToolbar .sourceHeadings button {
+  display: block;
+  width: 108px;
+  height: 30px;
+  font-size: 13px;
+  white-space: pre;
+  text-align: left;
+  padding: 0 10px;
+}

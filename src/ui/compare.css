@@ -1,0 +1,149 @@
+#comparison {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 4px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+}
+#comparison > span {
+  white-space: nowrap;
+}
+#comparison svg,
+#reviewStatus {
+  color: var(--muted);
+}
+#comparison select {
+  min-width: 100px;
+  max-width: 48%;
+  background: var(--bg);
+  padding: 5px 8px;
+}
+#reviewStatus {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#annotations {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 5;
+  pointer-events: none;
+}
+#annotations,
+#note {
+  --addition: #148054;
+  --deletion: #c03e40;
+  --revision: #326bd2;
+}
+.dark :is(#annotations, #note) {
+  --addition: #64d5a6;
+  --deletion: #ff888a;
+  --revision: #92b6ff;
+}
+[data-kind='add'] {
+  --tone: var(--addition);
+}
+[data-kind='remove'] {
+  --tone: var(--deletion);
+}
+[data-kind='edit'] {
+  --tone: var(--revision);
+}
+#annotations button {
+  pointer-events: auto;
+  position: absolute;
+  min-width: 0;
+  width: 26px;
+  height: 23px;
+  padding: 0;
+  font: 600 12px 'Microsoft YaHei';
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 9%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--bg));
+  border-radius: 7px 7px 7px 1px;
+}
+#annotations button:is(:hover, :focus-visible, .active) {
+  background: var(--tone);
+  color: var(--bg);
+}
+#note {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  width: min(370px, calc(100% - 24px));
+  max-height: min(420px, 65%);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 26px #0002;
+  background: var(--bg);
+  padding: 0 15px 14px;
+  color: var(--fg);
+  user-select: text;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#note .noteTitle {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 7px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--tone);
+}
+#note .noteTitle small {
+  margin-left: auto;
+  color: var(--muted);
+}
+#note .noteTitle button {
+  font-size: 17px;
+  min-width: 24px;
+  height: 23px;
+  color: var(--muted);
+}
+#note .labelText {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px 0 3px;
+}
+#note .noteText {
+  white-space: pre-wrap;
+}
+#note .previous {
+  --mark: var(--deletion);
+}
+#note .present {
+  --mark: var(--addition);
+}
+#note mark {
+  background: color-mix(in srgb, var(--mark) 15%, transparent);
+  color: var(--mark);
+  border-radius: 3px;
+}
+#note .previous mark {
+  text-decoration: line-through;
+}
+::highlight(reviewAdded) {
+  background: rgba(28, 175, 117, 0.14);
+  text-decoration: underline #24a478;
+}
+::highlight(reviewChanged) {
+  background: rgba(64, 137, 246, 0.16);
+  text-decoration: underline #5487df;
+}
+#annotations .deletionLine {
+  position: absolute;
+  background: var(--deletion);
+  height: 2px;
+  width: 36px;
+  opacity: 0.7;
+}
