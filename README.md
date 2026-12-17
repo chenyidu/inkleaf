@@ -2,6 +2,8 @@
 
 InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。可以在排版后的正文里写作，也可以对照预览修改源码。内置 Mermaid、KaTeX、代码高亮和 Git 变更批注。
 
+**代码仓库**　[GitHub](https://github.com/chenyidu/inkleaf) · [Gitee](https://gitee.com/chen_yidu/inkleaf)
+
 ## 快速开始
 
 1. 从发行版下载并运行 `InkLeaf Setup 1.0.13.exe`。安装包尚未数字签名，校验方法见[安装说明](docs/manual/getting-started.md)。
