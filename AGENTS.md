@@ -1,0 +1,78 @@
+# InkLeaf 开发指南
+
+本文件适用于整个仓库。默认用中文与用户沟通，保留界面中的中文术语。先查看 `git status -sb`、相关实现和测试，保留用户已有改动。按任务范围修改，提交、推送和发布遵循用户本次授权。
+
+## 从哪里开始
+
+InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。使用 Node.js 24、npm、Git 和 PowerShell，在仓库根目录执行命令。首次克隆或锁文件变化后运行 `npm ci`，本地启动用 `npm start`。操作说明见[使用手册](docs/manual/README.md)，构建细节见[开发与构建](docs/build.md)。
+
+| 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
+| --- | --- | --- |
+| 窗口、会话、文件读写、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs` |
+| 阅读、链接、导航 | `src/links.cjs`、`src/ui/reading.js`、`navigation.js` | `reading.test.cjs` |
+| 四种模式、外观、滚动定位 | `src/ui/index.html`、`appearance.js`、`source.js`、`position.js` | `modes.test.cjs` |
+| CodeMirror、选区格式操作 | `src/source-entry.js`、`src/source-format.js`、`src/ui/source-tools.js` | `toolbar.test.cjs` |
+| 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
+| Git 基线与正文批注 | `src/git.cjs`、`src/ui/compare.js`、`compare.css` | `git.test.cjs` |
+| Mermaid 和 LaTeX 模板 | `src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs` |
+| 查找、替换和匹配 | `src/ui/find.js`、`matching.js` | `find.test.cjs` |
+
+表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。
+
+## 修改时保持的行为
+
+- **文档完整性**。先看 `src/ui/source.js` 的 `documentValue` 和 `project`。源码和分屏从 CodeMirror 取值，即时模式用 Vditor。渲染结果未变时保留原始 Markdown。仅浏览、切换模式或查看批注不能触发重写。自动保存默认关闭，测试时覆盖未保存编辑和多标签页切换。
+- **模式与位置**。`Ctrl+E` 按「即时 → 分屏 → 源码 → 阅读」循环。每个标签页独立记忆模式和阅读位置。分屏按内容锚点双向同步，验证长文、图表和公式异步渲染后的定位。
+- **交互一致性**。三种可编辑模式都支持格式工具栏和撤销。阅读模式只读，保持主题和正常鼠标交互，允许查找、复制和单击链接。即时模式用 Ctrl 加单击打开链接。Markdown 链接默认新建标签，已打开则复用。
+- **表格**。保留未编辑表格的原文和对齐语义。新建表格使用紧凑的 `|---|` 分隔行。英文按单词换行，滚动时检查操作栏未被标签栏遮挡。
+- **Git 批注**。默认比较当前正文（含未保存内容）与 HEAD。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
+- **进程边界**。将打开的文档视为不可信输入。保留沙箱、上下文隔离、关闭 Node 集成、内容安全策略和 Mermaid 严格模式。文件系统、外部链接和 Git 操作放在主进程，通过现有 `desktop` 桥接调用，主进程校验参数和路径。
+
+## 测试与构建
+
+- 修复缺陷时，优先用对应脚本复现并补充断言。单独运行脚本前执行 `node scripts/dist/prepare.cjs`，再运行例如 `node tests/table.test.cjs`。新增测试要接入 `package.json` 的 `test` 命令。
+- 测试通过 Playwright 启动 Electron，使用临时文档和独立的 `--user-data-dir`。无需 AI 操作。保留隔离，避免写入用户文档或干扰已安装的应用。
+- 纯文档变更检查路径、链接、命令和差异。应用变更先清除 `INK_BIN`，跑相关测试，再跑 `npm test`。涉及依赖、打包或版本发布时，从 `npm ci` 开始执行下面的完整流程。任一步失败先排查，不能仅凭日志中出现部分 PASS 判断通过。
+
+```powershell
+# PowerShell 7.3+，在独立终端中执行
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
+npm ci
+npm ls --all
+npm audit
+npm test
+npm run dist
+try {
+    $env:INK_BIN = (Resolve-Path 'dist/temp/win-unpacked/InkLeaf.exe').Path
+    npm test
+} finally {
+    Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
+}
+git diff --check
+git status -sb
+```
+
+两轮复用同一组脚本，分别测试源码版和解包后的应用。记录各轮实际通过数量。安装向导、文件关联、卸载和线上下载另行验证，报告中区分已测与未测项目。
+
+## 构建产物与文档
+
+- 构建和分发实现放在 `scripts/dist/`。`npm start`、`npm test` 和 `npm run dist` 自动准备离线资源。修改上游入口或准备脚本，不直接编辑生成的 `src/vendor/`、`dist/temp/vendor/` 或打包后的文件。
+- 构建中间文件和验证日志放在 `dist/temp/`。`dist/` 根目录只保留安装包与 `SHA256SUMS.txt`。同版本重建可能覆盖旧文件，发布时使用同一次构建的包和校验值。
+- 依赖变更同步更新 `package-lock.json`，复核 `overrides` 和 `scripts/dist/licenses.cjs`。保留 Apache-2.0 项目许可，按实际分发内容更新[第三方声明](THIRD_PARTY_NOTICES.md)和[补充许可](licenses/ADDITIONAL-NOTICES.txt)。
+- 用户可见的变化写入 [CHANGELOG.md](CHANGELOG.md) 的「未发布」段，缺少时在顶部新增。首页保留快速入门，具体用法、快捷键和限制按主题更新 `docs/manual/`。
+
+## 提交与三端同步
+
+1. 先检查当前分支、差异和待提交文件。核对 `git var GIT_AUTHOR_IDENT` 与 `git var GIT_COMMITTER_IDENT` 使用项目的公开隐私邮箱。仓库会公开，避免提交内部地址、凭据、工作邮箱、日志和构建产物。
+2. **同一改动只提交一次**。按明确路径暂存，执行 `git diff --cached --check` 并检查暂存差异。CodeHub、GitHub、Gitee 的 `master` 应指向同一提交。不要重建独立的公开提交历史，也不要把 CodeHub 的历史归档分支同步到公开仓库。
+3. 推送前检查 `git remote -v`、`git config --get branch.master.pushRemote` 和 `git remote get-url --push --all publish`。本地约定为 `origin` 对应 CodeHub，`github` 和 `gitee` 分别对应 [GitHub](https://github.com/chenyidu/inkleaf) 和 [Gitee](https://gitee.com/chen_yidu/inkleaf)。`publish` 聚合三个推送地址。新克隆不会继承这些本地设置，先核实目标和身份，不能假定普通推送已覆盖三端。
+4. 在已配置的 `master` 上先用 `git push --dry-run --verbose` 核对目标，再执行 `git push`。用 `git ls-remote <远端名> refs/heads/master` 分别核对三个远端与 `git rev-parse HEAD`。跨平台推送可能部分成功，失败时先检查分歧，再向缺失端补推同一提交。不要用强推处理普通同步失败。
+
+## 正式发布
+
+- 按用户指定版本执行 `npm version <版本号> --no-git-tag-version`。将未发布记录整理为带日期的版本条目，更新 README 和安装手册中的文件名、链接，确认三个远端均未占用目标标签。
+- 完整验证通过后，核对安装包和主程序的产品版本、许可文件与 SHA-256。创建一次发布提交和版本标签（如 `v1.2.3`）。在已核对的三端配置下执行 `git push --atomic publish refs/heads/master:refs/heads/master refs/tags/v1.2.3:refs/tags/v1.2.3`，替换示例版本。原子性仅限单个远端，逐端核对分支和标签。
+- `npm run dist` 只构建本地产物。按授权分别创建 GitHub 和 Gitee 正式发行版，确认非草稿、非预发布。GitHub 上传安装包和校验文件，校验文件内的文件名要与下载名一致。若 Gitee 附件超限，在发行说明中提供 GitHub 同版本直链和哈希值。
+- 发布后验证发行页、附件大小和摘要，说明签名状态。向用户报告提交号、测试结果、下载链接和仍存在的限制。
