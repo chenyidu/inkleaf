@@ -613,13 +613,19 @@ select {
 
 #widthGrip {
   position: absolute;
-  top: 40%;
-  height: 20%;
-  right: max(14px, calc((100% - var(--width) - 88px) / 2 + 14px));
+  --preview-width: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 84px;
+  width: 22px;
+  right: max(10px, calc((var(--preview-width) - var(--width) - 88px) / 2 + 10px));
   z-index: 4;
 }
+.splitActive #widthGrip {
+  --preview-width: 50%;
+}
 .wide #widthGrip {
-  right: 14px;
+  right: 10px;
 }
 #grip::after,
 #widthGrip::after {
@@ -636,7 +642,10 @@ select {
 }
 
 #widthGrip::after {
-  opacity: 0;
+  left: 9px;
+  width: 4px;
+  height: 46px;
+  opacity: 0.48;
 }
 #grip:hover::after,
 #widthGrip:hover::after,
@@ -703,6 +712,10 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
 .reading :is(#work .vditor-toolbar, #sourceToolbar),
 .reading #find > div:last-child,
 .readonly .vditor-wysiwyg__popover {
+  display: none !important;
+}
+/* Override Vditor's inline display only on the source beside a Mermaid preview. */
+.readonly .vditor-wysiwyg__block > pre:has(+ .vditor-wysiwyg__preview > .language-mermaid) {
   display: none !important;
 }
 /* A read-only page should keep the same appearance as the editable page. */

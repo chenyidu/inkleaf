@@ -1,0 +1,59 @@
+/* Match Mermaid's off-screen measurement SVG and the inserted preview. */
+svg[id^='mermaid'] foreignObject {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+/* Fractional zoom can leave Mermaid's nowrap on a width-limited label. */
+svg[id^='mermaid'] foreignObject :is(.nodeLabel, .edgeLabel) {
+  white-space: break-spaces;
+}
+:is(#work .language-mermaid, :host) svg foreignObject p {
+  margin: 0;
+}
+
+.reading #work .language-mermaid > svg {
+  cursor: zoom-in;
+}
+#diagramViewer {
+  width: 94vw;
+  height: 90vh;
+  padding: 0;
+  overflow: hidden;
+}
+#diagramViewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+#diagramControls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#diagramControls strong {
+  margin-right: auto;
+}
+#diagramScale {
+  width: 58px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#diagramClose {
+  margin-left: 10px;
+}
+#diagramStage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+#diagramStage:active {
+  cursor: grabbing;
+}
+#diagramCanvas {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: 0 0;
+}

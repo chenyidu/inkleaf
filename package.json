@@ -1,7 +1,7 @@
 {
   "name": "inkleaf-md",
   "productName": "InkLeaf",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "license": "Apache-2.0",
   "main": "src/main.cjs",
   "description": "InkLeaf Markdown and Text Editor",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --config scripts/dist/electron-builder.cjs --win nsis --x64 --publish never",
-    "test": "node tests/smoke.cjs && node tests/reading.test.cjs && node tests/table.test.cjs && node tests/git.test.cjs && node tests/modes.test.cjs && node tests/templates.test.cjs && node tests/find.test.cjs && node tests/toolbar.test.cjs && node tests/text.test.cjs && node tests/tabs.test.cjs && node tests/updates.test.cjs",
+    "test": "node tests/smoke.cjs && node tests/reading.test.cjs && node tests/table.test.cjs && node tests/git.test.cjs && node tests/modes.test.cjs && node tests/templates.test.cjs && node tests/mermaid.test.cjs && node tests/find.test.cjs && node tests/toolbar.test.cjs && node tests/text.test.cjs && node tests/tabs.test.cjs && node tests/updates.test.cjs",
     "pretest": "node scripts/dist/prepare.cjs",
     "predist": "node scripts/dist/prepare.cjs --package",
     "prestart": "node scripts/dist/prepare.cjs",

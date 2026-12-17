@@ -275,11 +275,38 @@ async function launch(args) {
   }
   await drag('#grip', 30)
   assert.equal(await page.evaluate(() => $('aside').offsetWidth), 289)
+  assert(
+    await page.evaluate(
+      () => Number(getComputedStyle($('#widthGrip'), '::after').opacity) > 0,
+    ),
+  )
   await drag('#widthGrip', -70)
   assert.equal(
     await page.evaluate(() => current.body.querySelector('p').offsetWidth),
     670,
   )
+  await page.click('#mode')
+  await page.dblclick('#widthGrip')
+  assert(await page.evaluate(() => cfg.wide))
+  await drag('#widthGrip', -30)
+  assert(
+    await page.evaluate(
+      () =>
+        !cfg.wide &&
+        Math.abs(current.node.clientWidth - current.body.offsetWidth - 60) <= 1,
+    ),
+  )
+  await page.click('#splitMode')
+  await drag('#widthGrip', -24)
+  assert(
+    await page.evaluate(
+      () =>
+        Math.abs(current.node.clientWidth - current.body.offsetWidth - 48) <= 1,
+    ),
+  )
+  await page.click('#sourceMode')
+  assert(await page.isHidden('#widthGrip'))
+  await page.click('#editMode')
   await page.click('#settings')
   await page.fill('#opt-width-number', '600')
   await page.mouse.click(100, 220)

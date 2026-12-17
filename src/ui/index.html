@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="appearance.css" />
     <link rel="stylesheet" href="source.css" />
+    <link id="diagramStyles" rel="stylesheet" href="diagram.css" />
     <script defer src="../vendor/lucide.js"></script>
     <script defer src="../vendor/vditor/dist/index.min.js"></script>
     <script
@@ -30,6 +31,7 @@
     <script defer src="source.js"></script>
     <script defer src="text.js"></script>
     <script defer src="whitespace.js"></script>
+    <script defer src="diagram.js"></script>
     <script defer src="reading.js"></script>
     <link rel="stylesheet" href="compare.css" />
     <script defer src="../vendor/diff.js"></script>
@@ -368,6 +370,25 @@
         </div>
         <div id="options"></div>
       </div>
+    </dialog>
+    <dialog id="diagramViewer" closedby="any" aria-label="Mermaid 图表预览">
+      <div id="diagramControls">
+        <strong>图表预览</strong>
+        <button id="diagramOut" title="缩小 (−)">
+          <i data-lucide="minus"></i>
+        </button>
+        <output id="diagramScale"></output>
+        <button id="diagramIn" title="放大 (+)">
+          <i data-lucide="plus"></i>
+        </button>
+        <button id="diagramFit" title="适应窗口 (0)">
+          <i data-lucide="maximize"></i>适应窗口
+        </button>
+        <button id="diagramClose" title="关闭 (Esc)" autofocus>
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="diagramStage"><div id="diagramCanvas"></div></div>
     </dialog>
     <dialog id="zoom"><img /></dialog>
     <div id="toast" hidden></div>

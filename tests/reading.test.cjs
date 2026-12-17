@@ -15,6 +15,7 @@ fs.writeFileSync(
 - [ ] 状态
 
 ` +
+    '```mermaid\nflowchart LR\n  A --> B\n```\n\n' +
     '正文\n\n'.repeat(50) +
     '## 附录\n',
 )
@@ -53,6 +54,61 @@ let app
     page.locator('.vditor:visible a', { hasText: name }).first().click(options)
   const num = () => page.locator('.tab').count()
   await page.waitForSelector('.vditor-reset a')
+  const chart = page.locator('.vditor-wysiwyg__preview .language-mermaid svg')
+  const source = page
+    .locator('.vditor-wysiwyg__block > pre:not(.vditor-wysiwyg__preview)')
+    .filter({ hasText: 'flowchart LR' })
+  const original = fs.readFileSync(file, 'utf8')
+  await chart.waitFor({ state: 'visible', timeout: 10000 })
+  for (const mode of ['#mode', '#splitMode']) {
+    await chart.click()
+    await source.waitFor({ state: 'visible' })
+    await page.click(mode)
+    assert.ok(await source.isHidden(), 'expanded Mermaid source in ' + mode)
+    assert.ok(await chart.isVisible())
+    if (mode === '#mode') {
+      const top = await page.evaluate(() => current.body.scrollTop)
+      await chart.click()
+      const enlarged = page.locator('#diagramCanvas svg')
+      await enlarged.waitFor({ state: 'visible' })
+      const initial = await enlarged.boundingBox()
+      const stage = await page.locator('#diagramStage').boundingBox()
+      assert(initial.width <= stage.width && initial.height <= stage.height)
+      await page.click('#diagramIn')
+      assert((await enlarged.boundingBox()).width > initial.width)
+      await page.click('#diagramOut')
+      assert.equal(await page.innerText('#diagramScale'), '100%')
+      await page.locator('#diagramStage').hover()
+      await page.mouse.wheel(0, -100)
+      await page.waitForFunction(() => $('#diagramScale').value === '120%')
+      const before = await enlarged.boundingBox()
+      await page.mouse.down()
+      await page.mouse.move(
+        stage.x + stage.width / 2 + 50,
+        stage.y + stage.height / 2 + 35,
+        { steps: 4 },
+      )
+      await page.mouse.up()
+      const after = await enlarged.boundingBox()
+      assert(after.x - before.x > 45 && after.y - before.y > 30)
+      await page.click('#diagramFit')
+      assert.deepEqual(await enlarged.boundingBox(), initial)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('#diagramViewer', { state: 'hidden' })
+      assert.equal(await page.evaluate(() => current.body.scrollTop), top)
+      await chart.click()
+      await page.click('#diagramClose')
+      assert.ok(await page.isHidden('#diagramViewer'))
+    }
+    if (mode === '#splitMode')
+      assert.match(
+        await page.locator('.cm-content').innerText(),
+        /flowchart LR/,
+      )
+    assert.equal(await page.evaluate(() => documentValue(current)), original)
+    assert.equal(await page.evaluate(() => current.dirty), false)
+    await page.click('#editMode')
+  }
   const appearance = () =>
     page.evaluate(() => {
       const body = current.body
@@ -153,7 +209,7 @@ let app
   await page.locator('.tab').first().click()
   assert(await page.evaluate(() => current.editor.getValue().includes('改动')))
   assert(!fs.readFileSync(file, 'utf8').includes('改动'))
-  console.log('PASS reading and editing links')
+  console.log('PASS reading, editing links and Mermaid preview')
 })()
   .catch((e) => {
     console.error(e)

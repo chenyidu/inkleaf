@@ -1,0 +1,21 @@
+# Markdown 预览与图表
+
+## 只读预览中的 Mermaid 源码
+
+[模式切换](../../src/ui/source.js)复用 Vditor 编辑器。阅读模式和分屏右侧都使用 .readonly，分屏左侧的 CodeMirror 独立显示源码。
+
+点击 Mermaid 图表时，Vditor 在预览节点前的同级 pre 上写入行内显示样式。禁用编辑器不会清除该样式。[只读样式](../../src/ui/style.css)仅覆盖紧邻 Mermaid 预览的源码块，避免重新设置编辑器内容或影响撤销记录。
+
+升级 Vditor 后运行[阅读回归](../../tests/reading.test.cjs)，确认实际点击能展开源码，再检查只读区仅显示图表、分屏左侧保留源码、文档原文与修改状态不变。
+
+## 长标签与缩放
+
+Mermaid 会先在临时 SVG 中测量 HTML 标签，再把生成的 SVG 插入正文。仅为正文设置换行会使测量高度与实际行数不一致。在 175% 页面缩放下曾测得 200.00003 像素的标签宽度，Mermaid 与 200 做严格比较时未进入换行分支。两处 SVG 都需应用相同的换行规则。
+
+[资源准备脚本](../../scripts/dist/prepare.cjs)在渲染前加载图表所需的内置字体子集。升级 Vditor 时核对 strict 安全模式及调用点，同时运行[缩放回归](../../tests/mermaid.test.cjs)与[模板回归](../../tests/templates.test.cjs)。判断是否裁剪时，比较文字 Range 和 foreignObject 的实际边界，仅检查 textContent 无法发现视觉裁剪。
+
+[图表预览](../../src/ui/diagram.js)将 SVG 副本置于独立的 Shadow DOM，隔离同名标记和样式。主文档与预览复用 [diagram.css](../../src/ui/diagram.css) 中的标签换行规则。不要直接从编辑器移走原图，避免干扰文档变化检测和阅读定位。
+
+## 正文栏宽
+
+即时与阅读模式的编辑器占满工作区，分屏右侧只占一半。[拖动处理](../../src/ui/navigation.js)应使用当前预览容器的宽度计算上限。正文居中，拖动一个像素改变两个像素的栏宽。双击切换铺满时保留固定宽度。

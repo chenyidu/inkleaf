@@ -17,7 +17,7 @@
 .docPane[data-mode='source'] > .vditor,
 .docPane:not(.textFile, [data-mode='source'], [data-mode='split']) > .sourceBox,
 .sourceActive #work .vditor-toolbar,
-.sourceActive #widthGrip {
+.sourceActive:not(.splitActive) #widthGrip {
   display: none !important;
 }
 .sourceBox {

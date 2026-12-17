@@ -62,6 +62,13 @@ work.addEventListener(
       }
     }
     if (!current.reading && current.mode !== 'split') return
+    const diagram = e.target.closest('.language-mermaid > svg')
+    if (diagram && current.reading) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      openDiagram(diagram)
+      return
+    }
     if (e.target.matches('input,button,select,textarea')) e.preventDefault()
     if (!e.target.matches('img')) e.stopImmediatePropagation()
   },

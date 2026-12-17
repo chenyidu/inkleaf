@@ -13,11 +13,34 @@ fs.copyFileSync(
 // Keep diagrams in strict mode, including when opening an untrusted document.
 const bundle = path.join(vendor, 'vditor/dist/index.min.js')
 const source = fs.readFileSync(bundle, 'utf8')
-if (!source.includes('securityLevel:"loose"'))
+// Measure with the same bundled font used in the final SVG. Load only
+// the subsets needed by this diagram before Mermaid calculates node boxes.
+const config =
+  'securityLevel:"loose",altFontFamily:"sans-serif",fontFamily:"sans-serif"'
+const render = 'mermaid.render(n,e.textContent)'
+if (!source.includes(config) || !source.includes(render))
   throw Error('Review Mermaid configuration after updating Vditor')
+const font = 'Noto Sans SC Variable, sans-serif'
+const renderWithFont = async (id, text) => {
+  try {
+    await document.fonts.load('16px "Noto Sans SC Variable"', text)
+  } catch {
+    // Keep diagrams available with the fallback font if a font file is missing.
+  }
+  return mermaid.render(id, text)
+}
 fs.writeFileSync(
   bundle,
-  source.replace('securityLevel:"loose"', 'securityLevel:"strict"'),
+  source
+    .replace(
+      config,
+      'securityLevel:"strict",altFontFamily:"' +
+        font +
+        '",fontFamily:"' +
+        font +
+        '"',
+    )
+    .replace(render, '(' + renderWithFont.toString() + ')(n,e.textContent)'),
 )
 fs.copyFileSync(
   'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js',

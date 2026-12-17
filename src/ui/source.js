@@ -91,6 +91,7 @@ function reflectMode(t) {
   })
   document.body.classList.toggle('reading', !!t.reading)
   document.body.classList.toggle('sourceActive', usesSource(t))
+  document.body.classList.toggle('splitActive', t.mode === 'split')
   reflectText(t)
   toggleHeadingMenu()
   if (usesSource(t) && t.editor) setupSourceToolbar(t)
