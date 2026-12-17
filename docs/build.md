@@ -17,22 +17,30 @@ npm start
 | `src/git.cjs`、`src/links.cjs` | Git 基线读取与文件链接解析 |
 | `scripts/dist/` | 离线资源、打包配置、Windows 图标、安装器与校验文件 |
 | `tests/` | 以临时用户目录运行的 Electron 集成测试 |
-| `src/vendor/`、`dist/` | 自动生成的资源与分发产物，不纳入 Git |
+| `src/vendor/` | 本地启动与测试使用的离线资源 |
+| `dist/temp/` | 打包用的离线资源、解包目录、调试配置与差分更新文件 |
+| `dist/` 根目录 | 正式安装包与当前版本的 SHA-256 校验文件 |
 
 ## 验证与分发
 
 ```powershell
 npm test
 npm run dist
-$env:INK_BIN = (Resolve-Path 'dist/win-unpacked/InkLeaf.exe').Path
+$env:INK_BIN = (Resolve-Path 'dist/temp/win-unpacked/InkLeaf.exe').Path
 npm test
 Remove-Item Env:INK_BIN
 ```
 
 启动、测试、打包都会先运行 `scripts/dist/prepare.cjs`，复制字体、渲染依赖并生成源码编辑器脚本。此脚本将 Mermaid 设为 strict 模式，升级 Vditor 时需重新确认配置与渲染测试。
 
-打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包后 `checksum.cjs` 为当前版本安装包生成 `dist/SHA256SUMS.txt`。
+打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包时，离线资源写入 `dist/temp/vendor/`，在应用内仍使用 `src/vendor/`。打包完成后，`checksum.cjs` 将安装包从 `dist/temp/` 移至 `dist/` 根目录，并生成 `dist/SHA256SUMS.txt`。
 
-分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
+分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/temp/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
+
+## 许可文件
+
+运行 `npm run dist` 时，`scripts/dist/licenses.cjs` 读取 esbuild 实际打包的模块、离线依赖和字体，生成 `dist/temp/DEPENDENCIES.txt`。如所列依赖缺少许可文件，构建将停止，并显示对应包名。
+
+打包后可在 `dist/temp/win-unpacked/resources/` 核对项目许可、第三方声明和依赖许可全文。升级 Vditor、markdown-it、图标等预构建资源时，需复核内嵌组件及其声明，并同步更新[第三方软件声明](../THIRD_PARTY_NOTICES.md)和[补充许可](../licenses/ADDITIONAL-NOTICES.txt)。
 
 [项目首页](../README.md)

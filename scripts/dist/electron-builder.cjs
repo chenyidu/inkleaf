@@ -1,6 +1,11 @@
 module.exports = {
   appId: 'local.inkleaf.editor',
-  files: ['src/*.cjs', 'src/ui/**/*', 'src/vendor/**/*'],
+  directories: { output: 'dist/temp' },
+  files: [
+    'src/*.cjs',
+    'src/ui/**/*',
+    { from: 'dist/temp/vendor', to: 'src/vendor' },
+  ],
   win: {
     icon: 'src/ui/icon.ico',
     target: 'nsis',
@@ -14,6 +19,10 @@ module.exports = {
     runAfterFinish: false,
   },
   extraResources: [
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'licenses/ADDITIONAL-NOTICES.txt',
+    { from: 'dist/temp/DEPENDENCIES.txt', to: 'DEPENDENCIES.txt' },
     {
       from: 'src/ui/icon.ico',
       to: 'app.ico',

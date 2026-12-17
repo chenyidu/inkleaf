@@ -1,5 +1,7 @@
 # InkLeaf
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
 InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。可以在排版后的正文里写作，也可以对照预览修改源码。内置 Mermaid、KaTeX、代码高亮和 Git 变更批注。
 
 **代码仓库**　[GitHub](https://github.com/chenyidu/inkleaf) · [Gitee](https://gitee.com/chen_yidu/inkleaf)
@@ -12,3 +14,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。可以在排�
 4. 按 `Ctrl+S` 保存。自动保存默认关闭，可在底栏开启。
 
 [使用手册](docs/manual/README.md) · [快捷键](docs/manual/shortcuts.md) · [更新日志](CHANGELOG.md) · [本地开发与构建](docs/build.md)
+
+## 开源许可
+
+InkLeaf 采用 [Apache License 2.0](LICENSE)。随附组件和字体的许可见[第三方软件声明](THIRD_PARTY_NOTICES.md)。
