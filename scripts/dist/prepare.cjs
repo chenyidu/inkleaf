@@ -42,6 +42,59 @@ fs.writeFileSync(
     )
     .replace(render, '(' + renderWithFont.toString() + ')(n,e.textContent)'),
 )
+// Sequence notes spanning actors have a fixed width. Wrap before Mermaid
+// measures their height and positions the following messages.
+const drawNoteText = (group, style, draw) => {
+  const rows = draw(group, { ...style })
+  const width = style.width - 2 * style.textMargin
+  if (!(width > 0) || rows.every((row) => row.node().getBBox().width <= width))
+    return rows
+
+  const words = new Intl.Segmenter('zh', { granularity: 'word' })
+  const chars = new Intl.Segmenter('zh', { granularity: 'grapheme' })
+  const lines = []
+  for (const row of rows) {
+    const node = row.node()
+    const text = node.textContent
+    if (node.getBBox().width <= width) {
+      lines.push(text)
+      continue
+    }
+    // Measure against the actual SVG font, including fallback glyphs.
+    let line = ''
+    const fits = (value) => {
+      node.textContent = value
+      return node.getComputedTextLength() <= width
+    }
+    const append = (part, canSplit) => {
+      if (fits(line + part)) {
+        line += part
+      } else if (canSplit && !fits(part)) {
+        for (const char of chars.segment(part)) append(char.segment, false)
+      } else {
+        if (line) lines.push(line)
+        line = part
+      }
+    }
+    for (const word of words.segment(text)) append(word.segment, true)
+    lines.push(line)
+  }
+  for (const row of rows) row.remove()
+  return draw(group, { ...style, text: lines.join('<br/>') })
+}
+const mermaid = path.join(vendor, 'vditor/dist/js/mermaid/mermaid.min.js')
+const code = fs.readFileSync(mermaid, 'utf8')
+const noteCall = 'ni(s.text)?await Vw(i,s):E0(i,s)'
+if (code.split(noteCall).length !== 2)
+  throw Error('Review sequence note layout after updating Mermaid')
+fs.writeFileSync(
+  mermaid,
+  code.replace(
+    noteCall,
+    () => 'ni(s.text)?await Vw(i,s):(' + drawNoteText.toString() + ')(i,s,E0)',
+  ),
+)
+
 fs.copyFileSync(
   'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js',
   path.join(vendor, 'markdown-it.js'),

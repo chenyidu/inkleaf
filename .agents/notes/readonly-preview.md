@@ -14,6 +14,8 @@ Mermaid 会先在临时 SVG 中测量 HTML 标签，再把生成的 SVG 插入�
 
 [资源准备脚本](../../scripts/dist/prepare.cjs)在渲染前加载图表所需的内置字体子集。升级 Vditor 时核对 strict 安全模式及调用点，同时运行[缩放回归](../../tests/mermaid.test.cjs)与[模板回归](../../tests/templates.test.cjs)。判断是否裁剪时，比较文字 Range 和 foreignObject 的实际边界，仅检查 textContent 无法发现视觉裁剪。
 
+时序图的 `Note over A,B` 使用 SVG `text`，注释宽度由参与者间距决定，流程图的 foreignObject 样式对它无效。资源准备脚本在 Mermaid 计算注释高度之前测量并换行，保留显式换行，让后续消息使用新的纵坐标。升级依赖时核对 `drawNote` 的纯文本调用点。回归时同时检查文字与背景框、SVG 边界、下一条消息的间距。
+
 [图表预览](../../src/ui/diagram.js)将 SVG 副本置于独立的 Shadow DOM，隔离同名标记和样式。主文档与预览复用 [diagram.css](../../src/ui/diagram.css) 中的标签换行规则。不要直接从编辑器移走原图，避免干扰文档变化检测和阅读定位。
 
 ## 正文栏宽

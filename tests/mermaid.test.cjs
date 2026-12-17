@@ -89,9 +89,74 @@ async function checkMermaidLabels(app, p, temp) {
         await measure('viewer', true)
         await p.keyboard.press('Escape')
       }
+      await checkNotes(p, temp, scale, zoom)
     }
   } finally {
     await zoom(1)
+  }
+}
+
+async function checkNotes(p, temp, scale, zoom) {
+  const note =
+    '这是一个跨越两位参与者的中文注释，在第 3 步完成同步后，需要等待服务返回确认信息才能继续处理后续任务'
+  const token = 'LongIdentifierWithoutSpacesForSequenceDiagramNotes'
+  const md = [
+    '```mermaid',
+    'sequenceDiagram',
+    '  A->>B: 请求',
+    '  Note over A,B: ' + note + '<br/>第二段 ' + token,
+    '  B-->>A: 完成',
+    '```',
+    '',
+  ].join('\n')
+  const file = path.join(temp, 'note-' + scale + '.md')
+  fs.writeFileSync(file, md)
+  await zoom(scale)
+  await p.evaluate((file) => openFiles([file]), file)
+  await p.waitForFunction(() => current.body?.querySelector('g[data-et=note]'))
+  const measure = async (viewer = false) => {
+    const result = await p.evaluate((viewer) => {
+      const root = viewer ? $('#diagramCanvas').shadowRoot : current.body
+      const group = root.querySelector('g[data-et="note"]')
+      const box = group.querySelector('rect').getBoundingClientRect()
+      const svg = group.ownerSVGElement
+      const frame = svg.getBoundingClientRect()
+      const lines = [...group.querySelectorAll('text.noteText')]
+      const next = [...svg.querySelectorAll('.messageText')].at(-1)
+      return {
+        text: lines.map((line) => line.textContent),
+        overflow: Math.max(
+          ...lines.flatMap((line) => {
+            const r = line.getBoundingClientRect()
+            return [
+              Math.max(box.left, frame.left) - r.left,
+              r.right - Math.min(box.right, frame.right),
+              box.top - r.top,
+              r.bottom - box.bottom,
+            ]
+          }),
+        ),
+        gap: next.getBoundingClientRect().top - box.bottom,
+      }
+    }, viewer)
+    assert.ok(
+      result.overflow <= 1,
+      scale + 'x note clipped ' + JSON.stringify(result),
+    )
+    assert.equal(result.text.join(''), note + '第二段 ' + token)
+    assert.ok(result.text.some((line) => line.startsWith('第二段')))
+    assert.ok(result.gap >= -1, scale + 'x message overlaps note')
+    assert.equal(await p.evaluate(() => documentValue(current)), md)
+  }
+  await measure()
+  await p.evaluate(() => setMode(current, 'reading'))
+  await zoom(1)
+  await measure()
+  if (scale === 1) {
+    await p.locator('.vditor:visible .language-mermaid svg').click()
+    await p.click('#diagramIn')
+    await measure(true)
+    await p.keyboard.press('Escape')
   }
 }
 
