@@ -190,11 +190,19 @@ function persist() {
     active: current?.path,
     drafts: tabs
       .filter((t) => !t.path && t.draft)
-      .map((t) => ({ name: t.name, mode: t.mode, text: t.draft })),
+      .map((t) => ({
+        name: t.name,
+        mode: t.mode,
+        text: t.draft,
+        language: t.language,
+        syntaxMode: t.syntaxMode,
+      })),
     session: tabs
       .filter((t) => t.path)
       .map((t) => ({
         path: t.path,
+        syntaxMode: t.syntaxMode,
+        page: t.page,
         mode: t.mode,
         top: t.restoreTop || t.scroll?.scrollTop || 0,
       })),
@@ -243,11 +251,11 @@ function drawTabs() {
   $('#title').textContent = document.title =
     (current.dirty ? '● ' : '') + name(current) + ' - InkLeaf'
   $('#path').textContent = current.path || ''
-  $('#compare').disabled = !current.path
+  $('#compare').disabled = !current.path || !!current.language
   $('#star').disabled = !current.path
   $('#star').classList.toggle('on', stars.includes(current.path))
   showSaveState()
-  $('#save').disabled = current.home
+  $('#save').disabled = !!(current.home || current.pages)
   $('#widthGrip').hidden = !!current.home
 }
 function showSaveState() {
@@ -271,7 +279,7 @@ function showSaveState() {
 function setAuto(enabled) {
   cfg.auto = enabled
   for (const t of tabs)
-    if (t.editor) {
+    if (hasDocument(t) && !t.pages) {
       clearTimeout(t.timer)
       if (enabled) dirty(t)
     }
@@ -282,7 +290,8 @@ $('#autosave').onclick = () => setAuto(!cfg.auto)
 async function flushAuto(t) {
   if (
     !cfg.auto ||
-    !t?.editor ||
+    !hasDocument(t) ||
+    t.pages ||
     !tabs.includes(t) ||
     t.closing ||
     t.composing ||
@@ -334,6 +343,10 @@ function home() {
   activate(t)
 }
 function count() {
+  if (current.language) {
+    $('#count').textContent = current.sourceView.lines() + ' 行'
+    return
+  }
   $('#count').textContent = current.editor
     ? '字数 ' +
       (usesSource(current)
@@ -343,7 +356,7 @@ function count() {
     : ''
 }
 function dirty(t) {
-  if (!t.editor || !tabs.includes(t)) return
+  if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
   const value = documentValue(t)
   if (t === current && !t.reading) queueFind(value)
   t.saved = false
@@ -355,7 +368,7 @@ function dirty(t) {
   }
   if (t === current) {
     count()
-    if (!panel) outline()
+    if (!panel && !t.language) outline()
   }
   clearTimeout(t.timer)
   if (cfg.auto && (changed || t.draft) && !t.composing)
@@ -389,8 +402,18 @@ async function create(data = {}, top = 0) {
   t.mode = 'edit'
   t.reading = false
   t.pane = el('div', $('#work'), 'docPane')
-  t.node = el('div', t.pane)
+  if (t.language) {
+    mountText(t, initialMode)
+    t.restoreTop = top
+    activate(t)
+    if (!t.text) t.sourceView.focus()
+    return
+  }
   activate(t)
+  await mountMarkdown(t, initialMode, top)
+}
+async function mountMarkdown(t, initialMode, top = 0) {
+  t.node = el('div', t.pane)
   await new Promise((resolve, reject) => {
     const v = new Vditor(t.node, {
       cdn,
@@ -520,10 +543,15 @@ function openFiles(paths, restore = false) {
           if (!restore && existing) touch(p)
           if (existing) activate(existing)
           else {
-            const data = await call('read', p)
+            const data = await call('read', p, item.page)
             if (!restore) touch(p)
             await create(
-              { ...data, mode: item.mode, reading: !!item.reading },
+              {
+                ...data,
+                mode: item.mode,
+                reading: !!item.reading,
+                syntaxMode: data.language ? item.syntaxMode : undefined,
+              },
               item.top,
             )
           }
@@ -538,7 +566,7 @@ function openFiles(paths, restore = false) {
   return queue
 }
 async function save(t = current, as = false, automatic = false) {
-  if (!t.editor) return false
+  if (!hasDocument(t) || t.pages) return false
   if (t.saving) {
     const ok = await t.saving
     if (!as && (!t.dirty || t.saveError || !ok)) return ok
@@ -548,7 +576,14 @@ async function save(t = current, as = false, automatic = false) {
     old = t.path
   t.saving = (async () => {
     try {
-      const result = await call('save', old, value, as)
+      const language = t.syntaxMode || t.language
+      const result = await call(
+        'save',
+        old,
+        value,
+        as,
+        language === 'plain' ? 'txt' : language,
+      )
       if (!result) {
         if (automatic) t.saveError = true
         return false
@@ -557,7 +592,29 @@ async function save(t = current, as = false, automatic = false) {
       t.saveError = false
       t.saved = automatic
       if (old && old !== result.path) await call('release', old)
-      Object.assign(t, result)
+      if (old !== result.path) {
+        const live = documentValue(t)
+        if (t.review) endReview(t)
+        if (t === current) hideFind()
+        if (!!t.language !== !!result.language) {
+          releaseEditors(t)
+          Object.assign(t, result, {
+            text: live,
+            mode: 'edit',
+            reading: false,
+            syntaxMode: undefined,
+            position: null,
+          })
+          if (t.language) mountText(t, 'source')
+          else await mountMarkdown(t, 'edit')
+        } else {
+          Object.assign(t, result)
+          if (t.language) {
+            t.syntaxMode = undefined
+            t.sourceView.setLanguage(t.language)
+          } else updateImages(t)
+        }
+      } else Object.assign(t, result)
       t.savedText = value
       if (!usesSource(t) && documentValue(t) === value) {
         t.raw = value
@@ -566,7 +623,10 @@ async function save(t = current, as = false, automatic = false) {
       }
       t.dirty = documentValue(t) !== value
       if (!automatic) touch(t.path)
-      if (old !== t.path) updateImages(t)
+      if (t === current) {
+        reflectMode(t)
+        count()
+      }
       drawTabs()
       if (!automatic) renderNav()
       if (old !== t.path) await persist()
@@ -587,7 +647,7 @@ async function save(t = current, as = false, automatic = false) {
 }
 async function mayClose(t) {
   if (t.saving) await t.saving
-  if (t.editor) t.dirty = documentValue(t) !== t.savedText
+  if (hasDocument(t) && !t.pages) t.dirty = documentValue(t) !== t.savedText
   if (!t.dirty) return true
   if (cfg.auto && t.path && !t.saveError && (await save(t, false, true)))
     return true
@@ -604,6 +664,15 @@ async function closeTab(t) {
   }
   const i = tabs.indexOf(t)
   tabs.splice(i, 1)
+  if (t === current) hideFind()
+  releaseEditors(t)
+  t.pane?.remove()
+  if (t.path) call('release', t.path)
+  if (t.draft) persist()?.catch(notice)
+  if (!tabs.length) home()
+  else activate(t === current ? tabs[Math.min(i, tabs.length - 1)] : current)
+}
+function releaseEditors(t) {
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)
   t.releaseTableToolbar?.()
@@ -613,13 +682,13 @@ async function closeTab(t) {
   t.editor?.destroy()
   if (icons && !icons.isConnected) document.head.append(icons)
   clearTimeout(t.previewTimer)
-  if (t === current) hideFind()
   t.sourceView?.destroy()
-  t.pane?.remove()
-  if (t.path) call('release', t.path)
-  if (t.draft) persist()?.catch(notice)
-  if (!tabs.length) home()
-  else activate(t === current ? tabs[Math.min(i, tabs.length - 1)] : current)
+  t.pane?.replaceChildren()
+  t.pane?.classList.remove('textFile')
+  if (t.pane) delete t.pane.dataset.mode
+  t.editor = t.node = t.body = t.sourceBox = t.sourceView = t.scroll = null
+  t.releaseTableToolbar = t.positionObserver = t.observer = null
+  t.alignFrame = 0
 }
 desktop.onQuit(async () => {
   if (quitting) return
@@ -627,7 +696,12 @@ desktop.onQuit(async () => {
   try {
     for (const t of tabs) {
       clearTimeout(t.timer)
-      if (cfg.auto && t.editor && !t.path && documentValue(t) !== t.savedText) {
+      if (
+        cfg.auto &&
+        hasDocument(t) &&
+        !t.path &&
+        documentValue(t) !== t.savedText
+      ) {
         t.draft = documentValue(t)
 
         continue

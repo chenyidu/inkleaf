@@ -121,7 +121,8 @@ function find(scroll = true) {
   stopFind()
   clearHits()
   const query = queryBox.value
-  if (!current?.editor || findBar.hidden || !query) return showMatches(false)
+  if (!hasDocument(current) || findBar.hidden || !query)
+    return showMatches(false)
   searchedValue = documentValue(current)
   const options = { query }
   for (const id of ['matchCase', 'wholeWord', 'regexp'])
@@ -234,7 +235,7 @@ function replace(all) {
   }
 }
 function openFind(replaceFocus = false) {
-  if (!current.editor) return
+  if (!hasDocument(current)) return
   findBar.hidden = false
   const field =
     replaceFocus && !current.reading && queryBox.value ? replaceBox : queryBox

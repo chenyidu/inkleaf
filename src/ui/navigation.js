@@ -41,6 +41,17 @@ function outline() {
     prev = section.scrollTop
   section.replaceChildren()
   t.rows = []
+  if (t.language) {
+    el(
+      'p',
+      section,
+      '',
+      t.pages
+        ? '大文件分页只读 · 查找仅限当前页'
+        : '文本文件没有 Markdown 标题',
+    )
+    return
+  }
   const hs = usesSource(t)
     ? sourceHeadings(t)
     : [...(t.body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || [])].filter(

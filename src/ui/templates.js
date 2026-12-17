@@ -8,6 +8,7 @@ let libraryTab,
   mathCategory = false
 const inlineMath = () => mathCategory && mathStyle.value === 'inline'
 function openTemplates(math = mathCategory) {
+  if(current.language)return
   libraryTab = current
   const selection = getSelection()
   savedRange =

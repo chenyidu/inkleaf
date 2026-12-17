@@ -1,8 +1,19 @@
 import { formatSource, insertMarkdown } from './source-format.js'
 import { basicSetup, EditorView } from 'codemirror'
-import { StateEffect, StateField } from '@codemirror/state'
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  StateField,
+} from '@codemirror/state'
+import { json } from '@codemirror/lang-json'
+import { xml } from '@codemirror/lang-xml'
+import { yaml } from '@codemirror/lang-yaml'
+import { toml } from '@codemirror/legacy-modes/mode/toml'
+import { properties } from '@codemirror/legacy-modes/mode/properties'
 import { markdown } from '@codemirror/lang-markdown'
 import {
+  StreamLanguage,
   syntaxHighlighting,
   HighlightStyle,
   foldedRanges,
@@ -10,6 +21,45 @@ import {
 } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { Decoration } from '@codemirror/view'
+
+const parsers = {
+  yaml,
+  json,
+  xml,
+  mdx: markdown,
+  ini: () => StreamLanguage.define(properties),
+  toml: () => StreamLanguage.define(toml),
+  log: () =>
+    StreamLanguage.define({
+      token(stream) {
+        if (stream.match(/^(ERROR|FATAL|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/i))
+          return 'keyword'
+        if (stream.match(/^\d{4}-\d\d-\d\d|^\d\d:\d\d:\d\d/)) return 'number'
+        if (!stream.eatWhile(/[a-zA-Z]/)) stream.next()
+        return null
+      },
+    }),
+}
+function languageSupport(name) {
+  if (!name) return markdown()
+  if (name === 'csv' || name === 'tsv') {
+    const delimiter = name === 'csv' ? ',' : '\t'
+    return StreamLanguage.define({
+      token(stream) {
+        const first = stream.sol()
+        if (stream.eat(delimiter)) return null
+        if (stream.eat('"')) {
+          while (!stream.eol())
+            if (stream.next() === '"' && !stream.eat('"')) break
+          return 'string'
+        }
+        stream.eatWhile((ch) => ch !== delimiter)
+        return first ? 'keyword' : null
+      },
+    })
+  }
+  return Object.hasOwn(parsers, name) ? parsers[name]() : []
+}
 
 const showHits = StateEffect.define()
 const hits = StateField.define({
@@ -34,33 +84,71 @@ const colors = HighlightStyle.define([
     tag: [tags.string, tags.number, tags.bool, tags.atom, tags.character],
     color: 'var(--literal)',
   },
-  { tag: [tags.keyword, tags.typeName, tags.tagName], color: 'var(--accent)' },
+  {
+    tag: [
+      tags.keyword,
+      tags.typeName,
+      tags.tagName,
+      tags.propertyName,
+      tags.attributeName,
+      tags.definition(tags.variableName),
+    ],
+    color: 'var(--accent)',
+  },
   { tag: tags.monospace, color: 'var(--literal)' },
   { tag: tags.quote, color: 'var(--muted)' },
 ])
-export function mount(parent, doc, changed, measured) {
+export function mount(
+  parent,
+  doc,
+  changed,
+  measured,
+  language,
+  readonly = false,
+) {
+  const syntax = new Compartment(),
+    access = new Compartment()
+  const permissions = (locked) => [
+    EditorState.readOnly.of(locked),
+    EditorView.editable.of(!locked),
+    EditorView.contentAttributes.of({
+      'aria-readonly': String(locked),
+      tabindex: '0',
+    }),
+  ]
+  let cachedText = doc
   const view = new EditorView({
     parent,
     doc,
     extensions: [
       basicSetup,
-      markdown(),
+      syntax.of(languageSupport(language)),
+      access.of(permissions(readonly)),
       syntaxHighlighting(colors),
       hits,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({
-        'aria-label': 'Markdown 源码',
+        'aria-label': language ? '文本内容' : 'Markdown 源码',
         spellcheck: 'false',
       }),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) changed()
-        else if (u.heightChanged) measured()
+        if (u.docChanged) {
+          cachedText = undefined
+          changed()
+        } else if (u.heightChanged) measured()
       }),
     ],
   })
   return {
     scroll: view.scrollDOM,
-    text: () => view.state.doc.toString(),
+    setLanguage(name) {
+      view.dispatch({ effects: syntax.reconfigure(languageSupport(name)) })
+    },
+    setReadonly(locked) {
+      view.dispatch({ effects: access.reconfigure(permissions(locked)) })
+    },
+    lines: () => view.state.doc.lines,
+    text: () => (cachedText ??= view.state.doc.toString()),
     focus: () => view.focus(),
     format: (command) => formatSource(view, command),
     insertTemplate: (markdown, inline) =>
@@ -86,7 +174,8 @@ export function mount(parent, doc, changed, measured) {
       view.dispatch({ effects })
     },
     replaceMatches(changes) {
-      view.dispatch({ changes, userEvent: 'input.replace' })
+      if (!view.state.readOnly)
+        view.dispatch({ changes, userEvent: 'input.replace' })
     },
     refresh: () => view.requestMeasure(),
     destroy: () => view.destroy(),

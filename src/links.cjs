@@ -2,9 +2,9 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { fileURLToPath } = require('node:url')
 
-const markdown = (p) => /\.(md|markdown)$/i.test(p)
+const { supported } = require('./files.cjs')
 const documentFile =
-  /\.(pdf|txt|csv|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|bmp|gif|webp|avif|mp[34]|wav|webm)$/i
+  /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|bmp|gif|webp|avif|mp[34]|wav|webm)$/i
 const decode = (value) => {
   try {
     return decodeURIComponent(value)
@@ -40,9 +40,9 @@ function resolveLink(source, href) {
   const target = path.resolve(source ? path.dirname(source) : '', name)
   const stat = fs.statSync(target, { throwIfNoEntry: false })
   if (!stat) throw Error('未找到文件：' + target)
-  if (stat.isFile() && markdown(target)) return { path: target, anchor }
+  if (stat.isFile() && supported(target)) return { path: target, anchor }
   if (stat.isDirectory() || (stat.isFile() && documentFile.test(target)))
     return { external: target }
   throw Error('不支持打开此类型的文件')
 }
-module.exports = { markdown, resolveLink }
+module.exports = { resolveLink }

@@ -2,10 +2,10 @@
 
 ## 校验与安装
 
-下载 Windows x64 安装包和同一发行版的 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行以下命令，核对两份结果中的哈希值。
+下载 Windows x64 安装包和同一发行版的 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行以下命令，核对两份结果中的哈希值。将示例文件名替换为实际下载的文件名。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 '.\InkLeaf.Setup.1.0.14.exe'
+Get-FileHash -Algorithm SHA256 '.\InkLeaf.Setup.1.1.0.exe'
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -24,6 +24,6 @@ Get-Content .\SHA256SUMS.txt
 
 已有文件写回原路径。未命名文档会以明文草稿保存在 Electron 用户数据目录的 `session.json` 中，重启后恢复。按 `Ctrl+S` 将草稿保存为文件，或关闭标签并选择「不保存」丢弃。设置、历史、关注和会话信息也存放在该文件中。
 
-InkLeaf 读取 UTF-8 文件，保存时保留原文件的 UTF-8 BOM 和常用换行风格。如遇外部修改提示，先另存当前版本，再核对磁盘内容。
+InkLeaf 支持 UTF-8、带 BOM 的 UTF-16 及可无损回写的 GB18030。更多格式及分页限制见[通用文本编辑](text.md)。如遇外部修改提示，先另存当前版本，再核对磁盘内容。
 
 [手册目录](README.md)

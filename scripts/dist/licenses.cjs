@@ -13,6 +13,8 @@ module.exports = (metafile, fonts) => {
   }
   for (const name of [
     'electron',
+    'iconv-lite',
+    'safer-buffer',
     'vditor',
     'diff-match-patch',
     'lucide',

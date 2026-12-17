@@ -2,7 +2,9 @@ const controls = [...document.querySelectorAll('#modes button')]
 const modes = controls.map((button) => button.dataset.mode)
 const modeNames = controls.map((button) => button.textContent.trim())
 const modeButtons = controls.map((button) => button.id)
-const usesSource = (t) => t?.mode === 'source' || t?.mode === 'split'
+const hasDocument = (t) => !!(t?.editor || t?.sourceView)
+const usesSource = (t) =>
+  !!t?.language || t?.mode === 'source' || t?.mode === 'split'
 const normalizeText = (text) => (text ?? '').replace(/\r\n?/g, '\n')
 
 // A rendered document is a projection. Do not reserialize verbatim source
@@ -61,6 +63,8 @@ function ensureSource(t, text) {
         }, 150)
     },
     () => queueAlignment(t),
+    t.language ? t.syntaxMode || t.language : undefined,
+    t.reading && !!t.language,
   )
   t.sourceView.scroll.addEventListener('scroll', () => {
     if (t === current && usesSource(t)) {
@@ -74,12 +78,15 @@ function reflectMode(t) {
   const index = modes.indexOf(t.mode || 'edit')
   modeButtons.forEach((id, i) => {
     const button = $('#' + id)
-    button.disabled = !t.editor
+    button.hidden =
+      !!t.language && (i < 2 || (!!t.pages && modes[i] !== 'reading'))
+    button.disabled = !hasDocument(t)
     button.classList.toggle('on', i === index)
     button.setAttribute('aria-pressed', String(i === index))
   })
   document.body.classList.toggle('reading', !!t.reading)
   document.body.classList.toggle('sourceActive', usesSource(t))
+  reflectText(t)
   toggleHeadingMenu()
   if (usesSource(t) && t.editor) setupSourceToolbar(t)
   $('#format').disabled = !t.editor || t.reading
@@ -87,7 +94,8 @@ function reflectMode(t) {
   $('#search').title = t.reading ? '查找 Ctrl+F' : '查找替换 Ctrl+F'
 }
 function setMode(t, mode, focus = true) {
-  if (!t.editor || t.composing || !modes.includes(mode)) return
+  if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
+  if (t.language) return textMode(t, mode, focus)
   if (t.review && mode !== 'reading') endReview(t)
   const keepFind = t === current && !findBar.hidden
   if (keepFind) hideFind()
@@ -145,6 +153,8 @@ function setReading(t, reading) {
   setMode(t, reading ? 'reading' : 'edit', false)
 }
 function cycleMode() {
+  if (current.language)
+    return setMode(current, current.reading ? 'source' : 'reading')
   setMode(current, modes[(modes.indexOf(current.mode) + 1) % modes.length])
 }
 modeButtons.forEach(
@@ -152,6 +162,7 @@ modeButtons.forEach(
 )
 
 function sourceHeadings(t) {
+  if (t.language) return []
   const text = t.sourceView.text(),
     tokens = []
   tableParser.block.parse(text, tableParser, {}, tokens)

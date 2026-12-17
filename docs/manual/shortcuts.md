@@ -4,9 +4,9 @@
 | --- | --- |
 | 新建文档 / 新建标签页 | Ctrl+N / Ctrl+T |
 | 打开 / 保存 / 另存为 | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
-| 切换模式 | Ctrl+E |
-| 图表与公式模板 | Ctrl+Shift+M |
-| Git 变更对比 | Ctrl+D |
+| 切换模式（Markdown 四种，通用文本两种） | Ctrl+E |
+| Markdown 图表与公式模板 | Ctrl+Shift+M |
+| Markdown Git 变更对比 | Ctrl+D |
 | 查找替换 | Ctrl+F 或 Ctrl+H |
 | 关闭当前标签 / 切换标签 | Ctrl+W / Ctrl+Tab |
 | 切换侧栏 | Ctrl+反斜杠 |

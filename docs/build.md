@@ -15,6 +15,7 @@ npm start
 | `src/ui/` | 界面、文档模式、模板、查找和批注 |
 | `src/source-entry.js`、`src/source-format.js` | CodeMirror 入口与 Markdown 格式操作 |
 | `src/git.cjs`、`src/links.cjs` | Git 基线读取与文件链接解析 |
+| `src/files.cjs`、`src/ui/text.js` | 文件类型、编码、分页读取和通用文本模式 |
 | `scripts/dist/` | 离线资源、打包配置、Windows 图标、安装器与校验文件 |
 | `tests/` | 以临时用户目录运行的 Electron 集成测试 |
 | `src/vendor/` | 本地启动与测试使用的离线资源 |

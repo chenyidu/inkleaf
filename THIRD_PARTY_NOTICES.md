@@ -16,7 +16,8 @@ InkLeaf 自有代码使用 Apache License 2.0。下列组件及其资源由各�
 | 桌面运行时 | Electron | MIT，Chromium 等依赖另见随附声明 |
 | 即时编辑与阅读 | Vditor、markdown-it | MIT |
 | 文本比较 | jsdiff、diff-match-patch | BSD-3-Clause、Apache-2.0 |
-| 源码编辑 | CodeMirror、Lezer 及配套模块 | MIT |
+| 源码与通用文本编辑 | CodeMirror、Lezer、语言支持及配套模块 | MIT |
+| 文本编码转换 | iconv-lite、safer-buffer | MIT |
 | 图标 | Lucide、Feather | ISC、MIT |
 | 正文与代码字体 | Noto Sans SC、Noto Serif SC、霞鹜文楷、Inter、Lora、JetBrains Mono、Fira Code、Source Code Pro | SIL OFL 1.1 |
 

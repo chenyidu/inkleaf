@@ -12,9 +12,20 @@ const fs = require('node:fs'),
   path = require('node:path'),
   { pathToFileURL } = require('node:url'),
   { randomUUID } = require('node:crypto')
-const { markdown: md, resolveLink } = require('./links.cjs')
+const {
+  language,
+  supported,
+  filters,
+  load,
+  encode,
+  lineStyle,
+  readPage,
+} = require('./files.cjs')
+const { resolveLink } = require('./links.cjs')
 const files = (args) =>
-  args.filter((p) => md(p) && fs.existsSync(p)).map((p) => path.resolve(p))
+  args
+    .filter((p) => supported(p) && fs.existsSync(p))
+    .map((p) => path.resolve(p))
 const pending = files(process.argv.slice(1))
 let win,
   ready = false,
@@ -39,39 +50,64 @@ else {
 const roots = new Set(),
   originals = new Map(),
   images = new Map()
-const filters = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
-function read(p) {
-  if (!md(p)) throw Error('仅支持 .md 和 .markdown')
-  const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-    fs.readFileSync(p),
-  )
-  originals.set(p, raw)
-  return info(p, raw)
+function read(p, page) {
+  const file = load(p, page)
+  originals.set(p, file)
+  return info(p, file)
 }
-function info(p, raw) {
+function info(p, file) {
   const dir = path.dirname(p),
     id = randomUUID()
   roots.add(dir)
   images.set(id, dir)
-  return { path: p, dir, id, text: raw.replace(/^\uFEFF/, '') }
+  return {
+    path: p,
+    dir,
+    id,
+    text: file.text,
+    language: language(p),
+    encoding: file.encoding + (file.bom === 3 ? ' BOM' : ''),
+    eol: lineStyle(file.text),
+    pages: file.pages,
+    page: file.page,
+  }
 }
-async function save(p, text, as) {
+async function save(p, text, as, extension) {
+  const source = originals.get(p)
+  if (p && !source) throw Error('文件未打开')
+  if (source?.pages) throw Error('大文件分页只读')
   if (!p || as) {
+    const suffix =
+      typeof extension === 'string' &&
+      /^[a-z]+$/.test(extension) &&
+      supported('file.' + extension)
+        ? extension
+        : 'md'
+    const textFile = language(p || 'file.' + suffix)
     const result = await dialog.showSaveDialog(win, {
-      defaultPath: p || '未命名.md',
-      filters,
+      defaultPath: p || '未命名.' + suffix,
+      filters: [
+        filters[textFile ? 2 : 1],
+        filters[textFile ? 1 : 2],
+        filters[3],
+      ],
     })
     if (result.canceled) return
     const next = result.filePath
-    if (next !== p && originals.has(next))
+    if (
+      next !== p &&
+      [...originals.keys()].some(
+        (open) => open.toLowerCase() === next.toLowerCase(),
+      )
+    )
       throw Error('目标文件已打开，请先关闭该标签页')
     p = next
   }
-  if (!md(p)) throw Error('请使用 .md 或 .markdown 后缀')
+  if (!supported(p)) throw Error('请使用支持的文档扩展名')
   const old = originals.get(p)
   if (
     old !== undefined &&
-    (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== old)
+    (!fs.existsSync(p) || !fs.readFileSync(p).equals(old.bytes))
   ) {
     if (
       dialog.showMessageBoxSync(win, {
@@ -84,13 +120,11 @@ async function save(p, text, as) {
     )
       return
   }
-  const raw =
-    (old?.startsWith('\uFEFF') ? '\uFEFF' : '') +
-    (old?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text)
+  const file = encode(text, source)
   const target = fs.existsSync(p) ? fs.realpathSync(p) : p
   const tmp = target + '.' + randomUUID() + '.tmp'
   try {
-    fs.writeFileSync(tmp, raw, {
+    fs.writeFileSync(tmp, file.bytes, {
       flag: 'wx',
       flush: true,
       mode: fs.statSync(target, { throwIfNoEntry: false })?.mode,
@@ -99,8 +133,8 @@ async function save(p, text, as) {
   } finally {
     fs.rmSync(tmp, { force: true })
   }
-  originals.set(p, raw)
-  return info(p, raw)
+  originals.set(p, file)
+  return info(p, file)
 }
 function start() {
   const state = path.join(app.getPath('userData'), 'session.json')
@@ -170,14 +204,19 @@ function start() {
         })
       ).filePaths,
     read,
+    readPage: (p, index) => {
+      const file = originals.get(p)
+      if (!file?.pages) throw Error('未打开分页文件')
+      return readPage(p, file, index)
+    },
     save,
     release: (p) => originals.delete(p),
     list: (dir) => {
       if (!roots.has(dir)) return []
       return fs
         .readdirSync(dir, { withFileTypes: true })
-        .filter(
-          (f) => !f.name.startsWith('.') && (f.isDirectory() || md(f.name)),
+        .filter((f) =>
+          f.isDirectory() ? !f.name.startsWith('.') : supported(f.name),
         )
         .map((f) => {
           const p = path.join(dir, f.name),

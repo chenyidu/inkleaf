@@ -15,7 +15,7 @@
   border-right: 1px solid var(--line);
 }
 .docPane[data-mode='source'] > .vditor,
-.docPane:not([data-mode='source'], [data-mode='split']) > .sourceBox,
+.docPane:not(.textFile, [data-mode='source'], [data-mode='split']) > .sourceBox,
 .sourceActive #work .vditor-toolbar,
 .sourceActive #widthGrip {
   display: none !important;
@@ -103,7 +103,7 @@ header #modes button {
 body:not(.sourceActive) #sourceToolbar {
   display: none;
 }
-body.tools.sourceActive:not(.fullscreen) #sourceToolbar {
+body.tools.sourceActive:not(.fullscreen, .textActive) #sourceToolbar {
   display: flex;
 }
 #sourceToolbar {
@@ -135,4 +135,54 @@ body.tools.sourceActive:not(.fullscreen) #sourceToolbar {
   white-space: pre;
   text-align: left;
   padding: 0 10px;
+}
+
+footer #language {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--fg);
+  cursor: pointer;
+}
+footer #language:hover {
+  border-color: var(--accent);
+}
+#paging {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+#paging button {
+  height: 22px;
+  font-size: 17px;
+}
+#encoding,
+#count {
+  white-space: nowrap;
+}
+@media (max-width: 940px) {
+  .textActive footer {
+    gap: 5px;
+    padding: 0 6px;
+  }
+  .textActive #encoding {
+    display: none;
+  }
+}
+.textFile .cm-content[aria-readonly='true'] {
+  cursor: text;
+}
+
+#pageNumber {
+  width: 5em;
+  height: 20px;
+  text-align: center;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  margin: 0 4px;
+}
+#pageNumber::-webkit-inner-spin-button {
+  appearance: none;
 }

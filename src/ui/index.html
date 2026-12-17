@@ -28,6 +28,7 @@
     <script defer src="position.js"></script>
     <script defer src="source-tools.js"></script>
     <script defer src="source.js"></script>
+    <script defer src="text.js"></script>
     <script defer src="reading.js"></script>
     <link rel="stylesheet" href="compare.css" />
     <script defer src="../vendor/diff.js"></script>
@@ -123,13 +124,36 @@
         <div id="note" role="region" aria-label="变更批注" hidden></div>
         <div id="widthGrip" title="拖动调整正文宽度，双击铺满或还原"></div>
         <div id="home">
-          <button id="create"><i data-lucide="file-plus"></i>新建文档</button
+          <button id="create">
+            <i data-lucide="file-plus"></i>新建 Markdown</button
+          ><button id="newText">
+            <i data-lucide="file-text"></i>新建纯文本</button
           ><button id="browse"><i data-lucide="folder-open"></i>打开文档</button
           ><button id="guide">查看示例文档</button>
         </div>
       </div>
       <footer>
-        <span id="path"></span
+        <span id="path"></span>
+        <div id="paging" hidden>
+          <button id="prevPage" title="上一页" aria-label="上一页">‹</button>
+          <span>只读</span>
+          <input
+            id="pageNumber"
+            type="number"
+            min="1"
+            aria-label="页码"
+            title="输入页码后按 Enter 跳转"
+          />
+          <span id="pageTotal"></span>
+          <button id="nextPage" title="下一页" aria-label="下一页">›</button>
+        </div>
+        <span id="encoding" hidden></span>
+        <select
+          id="language"
+          title="语法高亮 · 仅当前标签"
+          aria-label="语法高亮"
+          hidden
+        ></select
         ><button id="autosave" title="切换自动保存"></button
         ><span id="count"></span>
       </footer>

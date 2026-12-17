@@ -18,7 +18,7 @@ module.exports = async ({ appOutDir }) => {
     for (const lang of v.getAllLanguagesForStringValues())
       v.setStringValues(lang, {
         ProductName: 'InkLeaf',
-        FileDescription: 'InkLeaf Markdown Editor',
+        FileDescription: 'InkLeaf Markdown and Text Editor',
         OriginalFilename: 'InkLeaf.exe',
         CompanyName: 'InkLeaf',
         InternalName: 'InkLeaf',

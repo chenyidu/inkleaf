@@ -4,11 +4,12 @@
 
 ## 从哪里开始
 
-InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。使用 Node.js 24、npm、Git 和 PowerShell，在仓库根目录执行命令。首次克隆或锁文件变化后运行 `npm ci`，本地启动用 `npm start`。操作说明见[使用手册](docs/manual/README.md)，构建细节见[开发与构建](docs/build.md)。
+InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器。使用 Node.js 24、npm、Git 和 PowerShell，在仓库根目录执行命令。首次克隆或锁文件变化后运行 `npm ci`，本地启动用 `npm start`。操作说明见[使用手册](docs/manual/README.md)，构建细节见[开发与构建](docs/build.md)。
 
 | 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
 | --- | --- | --- |
 | 窗口、会话、文件读写、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs` |
+| 文本类型、编码、换行、分页与语法高亮 | `src/files.cjs`、`src/ui/text.js`、`src/source-entry.js` | `text.test.cjs` |
 | 阅读、链接、导航 | `src/links.cjs`、`src/ui/reading.js`、`navigation.js` | `reading.test.cjs` |
 | 四种模式、外观、滚动定位 | `src/ui/index.html`、`appearance.js`、`source.js`、`position.js` | `modes.test.cjs` |
 | CodeMirror、选区格式操作 | `src/source-entry.js`、`src/source-format.js`、`src/ui/source-tools.js` | `toolbar.test.cjs` |
@@ -22,7 +23,8 @@ InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。使用 Node.j
 ## 修改时保持的行为
 
 - **文档完整性**。先看 `src/ui/source.js` 的 `documentValue` 和 `project`。源码和分屏从 CodeMirror 取值，即时模式用 Vditor。渲染结果未变时保留原始 Markdown。仅浏览、切换模式或查看批注不能触发重写。自动保存默认关闭，测试时覆盖未保存编辑和多标签页切换。
-- **模式与位置**。`Ctrl+E` 按「即时 → 分屏 → 源码 → 阅读」循环。每个标签页独立记忆模式和阅读位置。分屏按内容锚点双向同步，验证长文、图表和公式异步渲染后的定位。
+- **通用文本**。保留编码、BOM、缩进和换行，源码与只读模式共用 CodeMirror，切勿将配置文件送入 Vditor。大文件分页时只能读取。新增格式时同步检查打开、另存、链接、目录、安装器的打开方式和许可。
+- **Markdown 模式与位置**。`Ctrl+E` 按「即时 → 分屏 → 源码 → 阅读」循环。每个标签页独立记忆模式和阅读位置。分屏按内容锚点双向同步，验证长文、图表和公式异步渲染后的定位。
 - **交互一致性**。三种可编辑模式都支持格式工具栏和撤销。阅读模式只读，保持主题和正常鼠标交互，允许查找、复制和单击链接。即时模式用 Ctrl 加单击打开链接。Markdown 链接默认新建标签，已打开则复用。
 - **表格**。保留未编辑表格的原文和对齐语义。新建表格使用紧凑的 `|---|` 分隔行。英文按单词换行，滚动时检查操作栏未被标签栏遮挡。
 - **Git 批注**。默认比较当前正文（含未保存内容）与 HEAD。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
