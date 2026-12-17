@@ -34,10 +34,19 @@ let app
   }
   const paths = () => page.evaluate(() => tabs.map((t) => t.path))
   const waitCount = (n) => page.waitForFunction((n) => tabs.length === n, n)
-  await app.evaluate(({ clipboard }) => {
+  await app.evaluate(({ clipboard, shell }) => {
+    global.revealed = []
+    shell.showItemInFolder = (file) => global.revealed.push(file)
     global.copied = []
     clipboard.writeText = (value) => global.copied.push(value)
   })
+  for (const index of [1, 2]) {
+    await menu(index)
+    await page.click('#revealFile')
+    await page.waitForSelector('#tabMenu', { state: 'hidden' })
+    assert.equal(await page.evaluate(() => current.path), files[2])
+  }
+  assert.deepEqual(await app.evaluate(() => global.revealed), files.slice(1))
   for (const type of ['path', 'name']) {
     await menu(1)
     await page.click('[data-copy="' + type + '"]')
@@ -125,12 +134,13 @@ let app
   await close(0, 'all')
   await page.waitForFunction(() => tabs.length === 1 && current.home)
   await menu(0)
+  assert.ok(await page.isHidden('#revealFile'))
   assert.ok(await page.isHidden('#deleteFile'))
   assert.equal(await page.locator('#tabMenu [data-copy]:visible').count(), 0)
   assert.ok(await page.isDisabled('[data-close="others"]'))
   assert.deepEqual(errors, [])
   console.log(
-    'PASS tab menu, copy path/name, batch close, cancel and trash handling',
+    'PASS tab menu, reveal file, copy path/name, batch close, cancel and trash handling',
   )
 })()
   .catch((error) => {

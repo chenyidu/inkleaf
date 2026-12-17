@@ -8,11 +8,12 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 
 ## 快速开始
 
-1. 从 [GitHub](https://github.com/chenyidu/inkleaf/releases/tag/v1.1.1) 或 [Gitee](https://gitee.com/chen_yidu/inkleaf/releases/tag/v1.1.1) 下载 InkLeaf 1.1.1 的 Windows x64 安装包 `InkLeaf.Setup.1.1.1.exe`。安装包尚未数字签名，校验方法见[安装说明](docs/manual/getting-started.md)。
+1. 从 [GitHub](https://github.com/chenyidu/inkleaf/releases/tag/v1.1.2) 或 [Gitee](https://gitee.com/chen_yidu/inkleaf/releases/tag/v1.1.2) 下载 InkLeaf 1.1.2 的 Windows x64 安装包 `InkLeaf.Setup.1.1.2.exe`。安装包尚未数字签名，校验方法见[安装说明](docs/manual/getting-started.md)。
 2. 按 `Ctrl+O` 打开文档。按 `Ctrl+T` 后点击「新建文档」，可选 MD、JSON、YAML 或 TXT。`Ctrl+N` 可直接新建 Markdown。
 3. Markdown 文档按 `Ctrl+E` 在「即时 → 分屏 → 源码 → 阅读」间循环。点击标题栏的 **T** 打开格式工具栏，按 `Ctrl+Shift+M` 选择图表或公式。
 4. 打开 TXT、日志、YAML、JSON、TOML、INI、XML 等[通用文本](docs/manual/text.md)时，按 `Ctrl+E` 切换源码和阅读。底栏可更换语言高亮。JSON、YAML、XML 支持语法检查和 `Shift+Alt+F` 格式化。
 5. 按 `Ctrl+S` 保存。自动保存默认关闭，可在底栏开启。
+6. 旧版用户请先手动安装 1.1.2。此后默认从 GitHub 自动更新，可在「设置 → 版本与更新」调整。
 
 [使用手册](docs/manual/README.md) · [快捷键](docs/manual/shortcuts.md) · [更新日志](CHANGELOG.md) · [本地开发与构建](docs/build.md)
 

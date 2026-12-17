@@ -154,3 +154,49 @@
     padding: 12px;
   }
 }
+#updates {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#updateStatus {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+#updateOptions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+#updateOptions h3 {
+  grid-column: 1 / -1;
+}
+#updateOptions label {
+  font-size: 12px;
+  margin: 0;
+}
+#updateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#updates button {
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--active);
+}
+#updates button:disabled {
+  opacity: 0.55;
+}
+#updates summary {
+  cursor: pointer;
+  margin-top: 8px;
+}
+#updateNotes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--fg);
+}

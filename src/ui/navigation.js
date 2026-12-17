@@ -404,6 +404,7 @@ async function init() {
   }
   await openFiles(paths)
   loaded = true
+  configureUpdates()
   schedule()
 }
 init()

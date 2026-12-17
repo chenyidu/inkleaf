@@ -206,7 +206,17 @@ function start() {
       wc.send('quit')
     }
   })
+  const { updates, makeUpdater, releases } = require('./updates.cjs')
+  const installed = app.isPackaged && !process.argv.some(arg => arg.startsWith('--user-data-dir='))
+  const updater = updates(app.getVersion(), (status) => {
+    if (!wc.isDestroyed()) wc.send('update', status)
+  }, installed ? makeUpdater() : null)
   const methods = {
+    updateSettings: updater.configure,
+    update: (action) => {
+      if (action === 'notes') return shell.openExternal(releases)
+      if (action === 'check' || action === 'download') return updater.run(action)
+    },
     gitBase: (file, revision, page) => {
       const opened = originals.get(file)
       if (!opened) throw Error('文件未打开')
@@ -310,7 +320,7 @@ function start() {
       }
       return dest
     },
-    action: (a) => {
+    action: async (a) => {
       switch (a) {
         case 'min':
           win.minimize()
@@ -330,7 +340,15 @@ function start() {
         case 'close':
           win.close()
           break
+        case 'restart':
         case 'exit':
+          if (await updater.install(a === 'restart')) {
+            closing = true
+            return
+          }
+          if (a === 'restart') {
+            throw Error('更新尚未就绪或校验失败，请重新检查更新')
+          }
           closing = true
           win.close()
           break

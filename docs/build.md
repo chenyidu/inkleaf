@@ -20,7 +20,7 @@ npm start
 | `tests/` | 以临时用户目录运行的 Electron 集成测试 |
 | `src/vendor/` | 本地启动与测试使用的离线资源 |
 | `dist/temp/` | 打包用的离线资源、解包目录、调试配置与差分更新文件 |
-| `dist/` 根目录 | 正式安装包与当前版本的 SHA-256 校验文件 |
+| `dist/` 根目录 | 安装包、SHA-256 校验文件和正式发布的签名清单与差量文件 |
 
 ## 验证与分发
 
@@ -37,6 +37,12 @@ Remove-Item Env:INK_BIN
 打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包时，离线资源写入 `dist/temp/vendor/`，在应用内仍使用 `src/vendor/`。打包完成后，`checksum.cjs` 将安装包从 `dist/temp/` 移至 `dist/` 根目录，并生成 `dist/SHA256SUMS.txt`。
 
 分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/temp/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
+
+## Windows 自动更新发布
+
+普通构建无需发布密钥。正式发布时，在本次构建完成后使用 PowerShell 7 运行 `npm run release:sign`，从 CHANGELOG 对应版本提取说明。签名脚本通过 Windows CNG 使用当前用户已有的 InkLeaf.Update.v1 密钥。私钥不写入仓库。客户端在 [manifest.cjs](../src/manifest.cjs) 内置验证公钥，签名不匹配时停止发布。此签名仅用于自动更新清单，不能代替 Windows 代码签名。
+
+将 dist 根目录同一版本的安装包、同名 .exe.blockmap、SHA256SUMS.txt 和 latest.yml 一起上传 GitHub Release。请勿上传 dist/temp 内的未签名清单。差量下载不可用时会尝试完整下载。正式版使用 GitHub Latest，预发布版仅供主动开启预发布的客户端选择。独立分发的派生项目应替换仓库地址并配置自己的密钥对。
 
 ## 构建依赖检查
 

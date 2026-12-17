@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('desktop', {
   onFull: (cb) => ipcRenderer.on('fullscreen', (_, active) => cb(active)),
   onChange: (cb) => ipcRenderer.on('changed', (_, path) => cb(path)),
   onOpen: (cb) => ipcRenderer.on('open', (_, paths) => cb(paths)),
+  onUpdate: (cb) => ipcRenderer.on('update', (_, value) => cb(value)),
   onQuit: (cb) => ipcRenderer.on('quit', () => cb()),
   path: (file) => webUtils.getPathForFile(file),
 })

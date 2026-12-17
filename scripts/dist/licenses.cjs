@@ -29,6 +29,11 @@ module.exports = (metafile, fonts) => {
   ])
     add(name)
 
+  for (const [dir, pkg] of Object.entries(
+    require('../../package-lock.json').packages,
+  ))
+    if (dir && !pkg.dev) dirs.add(dir)
+
   const notices = []
   for (const dir of [...dirs].sort()) {
     const read = (file) =>
@@ -39,6 +44,21 @@ module.exports = (metafile, fonts) => {
       .filter((file) =>
         /^(license|licence|notice|third-party-notices)\b/i.test(file),
       )
+    // lazy-val declares MIT and its author but omits the license file.
+    if (name === 'lazy-val' && license === 'MIT' && !files.length) {
+      const mit = fs.readFileSync(
+        'node_modules/electron-updater/LICENSE',
+        'utf8',
+      )
+      notices.push(
+        name + ' ' + version + ' (MIT)',
+        mit.replace(
+          /^Copyright.*$/m,
+          'Copyright (c) ' + JSON.parse(read('package.json')).author,
+        ),
+      )
+      continue
+    }
     if (!files.some((file) => /^licen[cs]e/i.test(file)))
       throw Error('Missing license for ' + name)
     notices.push(

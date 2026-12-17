@@ -18,6 +18,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 
 | 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
 | --- | --- | --- |
+| [自动更新](.agents/notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、文件读写、外部刷新、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航 | `src/links.cjs`、`src/ui/reading.js`、`navigation.js` | `reading.test.cjs` |
@@ -37,7 +38,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 - **Markdown 模式与位置**。`Ctrl+E` 按「即时 → 分屏 → 源码 → 阅读」循环。每个标签页独立记忆模式和阅读位置。分屏按内容锚点双向同步，验证长文、图表和公式异步渲染后的定位。
 - **交互一致性**。三种可编辑模式都支持格式工具栏和撤销。阅读模式只读，保持主题和正常鼠标交互，允许查找、复制和单击链接。即时模式用 Ctrl 加单击打开链接。Markdown 链接默认新建标签，已打开则复用。
 - **表格**。保留未编辑表格的原文和对齐语义。新建表格使用紧凑的 `|---|` 分隔行。英文按单词换行，滚动时检查操作栏未被标签栏遮挡。
-- **页签操作**。批量关闭复用保存确认，取消后停止。删除文件须在主进程核实路径和当前打开的文件标识，确认后移到回收站。测试用临时文件和回收站替身。
+- **[页签操作](.agents/notes/tab-menu.md)**。右键菜单以命中的页签为目标，定位和复制文件时保留当前文档。批量关闭复用保存确认，取消后停止。删除文件须在主进程核实路径和当前打开的文件标识，确认后移到回收站。测试用临时文件和回收站替身。
 - **Git 批注**。Markdown 按阅读块定位，通用文本使用 CodeMirror 逻辑行，分页时随页刷新。默认比较当前正文（含未保存内容）与 HEAD。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
 - **进程边界**。将打开的文档视为不可信输入。保留沙箱、上下文隔离、关闭 Node 集成、内容安全策略和 Mermaid 严格模式。文件系统、外部链接和 Git 操作放在主进程，通过现有 `desktop` 桥接调用，主进程校验参数和路径。
 
@@ -72,7 +73,7 @@ git status -sb
 ## 构建产物与文档
 
 - 构建和分发实现放在 `scripts/dist/`。`npm start`、`npm test` 和 `npm run dist` 自动准备离线资源。修改上游入口或准备脚本，不直接编辑生成的 `src/vendor/`、`dist/temp/vendor/` 或打包后的文件。
-- 构建中间文件和验证日志放在 `dist/temp/`。`dist/` 根目录只保留安装包与 `SHA256SUMS.txt`。同版本重建可能覆盖旧文件，发布时使用同一次构建的包和校验值。
+- 构建中间文件和验证日志放在 `dist/temp/`。`dist/` 根目录保留安装包与 `SHA256SUMS.txt`，正式签名后还包含同版 `.blockmap` 和 `latest.yml`。同版本重建可能覆盖旧文件，发布时使用同一次构建的包和校验值。
 - 依赖变更同步更新 `package-lock.json`，复核 `overrides` 和 `scripts/dist/licenses.cjs`。保留 Apache-2.0 项目许可，按实际分发内容更新[第三方声明](THIRD_PARTY_NOTICES.md)和[补充许可](licenses/ADDITIONAL-NOTICES.txt)。
 - 用户可见的变化写入 [CHANGELOG.md](CHANGELOG.md) 的「未发布」段，缺少时在顶部新增。首页保留快速入门，具体用法、快捷键和限制按主题更新 `docs/manual/`。
 
@@ -87,5 +88,5 @@ git status -sb
 
 - 按用户指定版本执行 `npm version <版本号> --no-git-tag-version`。将未发布记录整理为带日期的版本条目，更新 README 和安装手册中的文件名、链接，确认 GitHub 和 Gitee 均未占用目标标签。
 - 完整验证通过后，核对安装包和主程序的产品版本、许可文件与 SHA-256。创建一次发布提交和版本标签（如 `v1.2.3`）。确认 `publish` 仅包含 GitHub 和 Gitee 后执行 `git push --atomic publish refs/heads/master:refs/heads/master refs/tags/v1.2.3:refs/tags/v1.2.3`，替换示例版本。原子性仅限单个远端，逐端核对分支和标签。
-- `npm run dist` 只构建本地产物。按授权分别创建 GitHub 和 Gitee 正式发行版，确认非草稿、非预发布。GitHub 上传安装包和校验文件，校验文件内的文件名要与下载名一致。若 Gitee 附件超限，在发行说明中提供 GitHub 同版本直链和哈希值。
+- `npm run dist` 只构建本地产物。按授权分别创建 GitHub 和 Gitee 正式发行版，确认非草稿、非预发布。按[签名与验收步骤](.agents/skills/inkleaf-release/SKILL.md)运行 `npm run release:sign`。GitHub 草稿上传安装包、校验文件、同版差量文件和已签名清单并核对后再公开。若 Gitee 附件超限，在发行说明中提供 GitHub 同版本直链和哈希值。
 - 发布后验证发行页、附件大小和摘要，说明签名状态。向用户报告提交号、测试结果、下载链接和仍存在的限制。

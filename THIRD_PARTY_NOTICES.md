@@ -14,6 +14,7 @@ InkLeaf 自有代码使用 Apache License 2.0。下列组件及其资源由各�
 | 用途 | 组件 | 许可 |
 | --- | --- | --- |
 | 桌面运行时 | Electron | MIT，Chromium 等依赖另见随附声明 |
+| 自动更新与版本比较 | electron-updater、semver | MIT、ISC，传递依赖详见随附声明 |
 | 即时编辑与阅读 | Vditor、markdown-it | MIT |
 | 文本比较 | jsdiff、diff-match-patch | BSD-3-Clause、Apache-2.0 |
 | 源码与通用文本编辑 | CodeMirror、Lezer、语言支持及配套模块 | MIT |

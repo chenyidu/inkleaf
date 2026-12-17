@@ -1,7 +1,8 @@
 const { createHash } = require('node:crypto')
-const { createReadStream, renameSync, writeFileSync } = require('node:fs')
+const { createReadStream, renameSync, writeFileSync, rmSync } = require('node:fs')
 const { version } = require('../../package.json')
-const name = 'InkLeaf Setup ' + version + '.exe'
+const name = require('../../src/manifest.cjs').filename(version)
+rmSync('dist/latest.yml', { force: true })
 const hash = createHash('sha256')
 const installer = 'dist/temp/' + name
 createReadStream(installer)

@@ -303,7 +303,7 @@ main {
 #tabMenu button {
   display: flex;
   justify-content: flex-start;
-  width: 160px;
+  width: 184px;
   height: 32px;
   padding: 0 12px;
 }

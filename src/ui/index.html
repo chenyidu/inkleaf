@@ -39,6 +39,7 @@
     <script defer src="templates.js"></script>
     <script defer src="matching.js"></script>
     <script defer src="find.js"></script>
+    <script defer src="updates.js"></script>
     <script defer src="navigation.js"></script>
   </head>
   <body>
@@ -303,6 +304,9 @@
       <button data-copy="name" role="menuitem">
         <i data-lucide="file-text"></i>复制文件名
       </button>
+      <button id="revealFile" role="menuitem">
+        <i data-lucide="folder-open"></i>在资源管理器中显示
+      </button>
       <button id="deleteFile" role="menuitem">
         <i data-lucide="trash-2"></i>删除文件
       </button>
@@ -347,6 +351,19 @@
               ><span class="hljs-keyword">const</span> page =
               <span class="hljs-number">123</span>;</code
             >
+          </div>
+          <div id="updates">
+            <div id="updateOptions"></div>
+            <p id="updateStatus" role="status"></p>
+            <div id="updateActions">
+              <button id="checkUpdate">检查更新</button>
+              <button id="applyUpdate" hidden></button>
+              <button id="updateLog">更新日志</button>
+            </div>
+            <details id="updateDetails" hidden>
+              <summary>本次更新</summary>
+              <div id="updateNotes"></div>
+            </details>
           </div>
         </div>
         <div id="options"></div>

@@ -11,7 +11,9 @@ module.exports = {
     target: 'nsis',
     signAndEditExecutable: false,
   },
+  publish: { provider: 'github', owner: 'chenyidu', repo: 'inkleaf' },
   nsis: {
+    artifactName: 'InkLeaf.Setup.${version}.exe',
     oneClick: false,
     allowToChangeInstallationDirectory: true,
     include: 'scripts/dist/installer.nsh',

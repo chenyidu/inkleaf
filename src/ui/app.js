@@ -28,6 +28,10 @@ let cfg = {
   lines: false,
   invisibles: false,
   restore: true,
+  checkUpdates: true,
+  downloadUpdates: true,
+  installUpdates: true,
+  previewUpdates: false,
   auto: false,
   side: 260,
   show: true,
@@ -82,6 +86,7 @@ function apply() {
 }
 system.onchange = apply
 function settings() {
+  $('#updateOptions').replaceChildren()
   $('#options').replaceChildren()
   $('#themeChoice').replaceChildren()
   $('#fontChoices').replaceChildren()
@@ -109,16 +114,24 @@ function settings() {
     ['invisibles', '显示不可见字符'],
     ['auto', '自动保存文件和本地草稿'],
     ['restore', '启动时恢复标签页'],
+    ['checkUpdates', '自动检查更新'],
+    ['downloadUpdates', '自动下载更新'],
+    ['installUpdates', '退出时自动安装'],
+    ['previewUpdates', '接收预发布版本'],
   ]) {
-    const holder =
-      key === 'theme'
+    const holder = key.endsWith('Updates')
+      ? $('#updateOptions')
+      : key === 'theme'
         ? $('#themeChoice')
         : ['font', 'latin', 'mono', 'syntax'].includes(key)
           ? $('#fontChoices')
           : $('#options')
-    const group = { wide: '阅读排版', code: '代码显示', auto: '文件与启动' }[
-      key
-    ]
+    const group = {
+      wide: '阅读排版',
+      code: '代码显示',
+      auto: '文件与启动',
+      checkUpdates: '版本与更新',
+    }[key]
     if (group) el('h3', holder, '', group)
     const row = el('label', holder, '', title),
       box = el('span', row)
@@ -165,6 +178,11 @@ function settings() {
           : type === 'range'
             ? Number(input.value)
             : input.value
+      if (key.endsWith('Updates')) {
+        configureUpdates()
+        schedule()
+        return
+      }
       if (key === 'auto') setAuto(cfg.auto)
       if (key === 'invisibles') refreshWhitespace()
       if (key === 'lines' || key === 'wrap')
@@ -729,11 +747,12 @@ function openTabMenu(event, t) {
   if (t.closing || t.composing) return
   const path = t.path
   $('#deleteFile').hidden = !path
-  for (const button of tabMenu.querySelectorAll('[data-copy]')) {
+  for (const button of tabMenu.querySelectorAll('[data-copy], #revealFile')) {
     button.hidden = !path
     button.onclick = async () => {
       tabMenu.hidePopover()
       if (!path || t.path !== path || !tabs.includes(t)) return
+      if (button.id === 'revealFile') return call('reveal', path)
       const full = button.dataset.copy === 'path'
       await call('copy', full ? path : basename(path))
       notice(full ? '文件路径已复制' : '文件名已复制')
@@ -836,7 +855,8 @@ function releaseEditors(t) {
   t.releaseTableToolbar = t.positionObserver = t.observer = null
   t.alignFrame = 0
 }
-desktop.onQuit(async () => {
+desktop.onQuit(() => requestQuit(false))
+async function requestQuit(restart) {
   if (quitting) return
   quitting = true
   try {
@@ -850,12 +870,14 @@ desktop.onQuit(async () => {
       if (!(await mayClose(t))) return
       delete t.draft
     }
+    document.body.inert = true
     await persist()
-    await call('action', 'exit')
+    await call('action', restart ? 'restart' : 'exit')
   } finally {
+    document.body.inert = false
     quitting = false
   }
-})
+}
 desktop.onOpen(openFiles)
 desktop.onChange((path) => {
   const t = tabs.find((tab) => tab.path === path)
