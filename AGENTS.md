@@ -65,16 +65,16 @@ git status -sb
 - 依赖变更同步更新 `package-lock.json`，复核 `overrides` 和 `scripts/dist/licenses.cjs`。保留 Apache-2.0 项目许可，按实际分发内容更新[第三方声明](THIRD_PARTY_NOTICES.md)和[补充许可](licenses/ADDITIONAL-NOTICES.txt)。
 - 用户可见的变化写入 [CHANGELOG.md](CHANGELOG.md) 的「未发布」段，缺少时在顶部新增。首页保留快速入门，具体用法、快捷键和限制按主题更新 `docs/manual/`。
 
-## 提交与三端同步
+## 提交与远端同步
 
 1. 先检查当前分支、差异和待提交文件。核对 `git var GIT_AUTHOR_IDENT` 与 `git var GIT_COMMITTER_IDENT` 使用项目的公开隐私邮箱。仓库会公开，避免提交内部地址、凭据、工作邮箱、日志和构建产物。
-2. **同一改动只提交一次**。按明确路径暂存，执行 `git diff --cached --check` 并检查暂存差异。CodeHub、GitHub、Gitee 的 `master` 应指向同一提交。不要重建独立的公开提交历史，也不要把 CodeHub 的历史归档分支同步到公开仓库。
-3. 推送前检查 `git remote -v`、`git config --get branch.master.pushRemote` 和 `git remote get-url --push --all publish`。本地约定为 `origin` 对应 CodeHub，`github` 和 `gitee` 分别对应 [GitHub](https://github.com/chenyidu/inkleaf) 和 [Gitee](https://gitee.com/chen_yidu/inkleaf)。`publish` 聚合三个推送地址。新克隆不会继承这些本地设置，先核实目标和身份，不能假定普通推送已覆盖三端。
-4. 在已配置的 `master` 上先用 `git push --dry-run --verbose` 核对目标，再执行 `git push`。用 `git ls-remote <远端名> refs/heads/master` 分别核对三个远端与 `git rev-parse HEAD`。跨平台推送可能部分成功，失败时先检查分歧，再向缺失端补推同一提交。不要用强推处理普通同步失败。
+2. **同一改动只提交一次**。按明确路径暂存，执行 `git diff --cached --check` 并检查暂存差异。用户授权推送时，默认仅同步 [GitHub](https://github.com/chenyidu/inkleaf) 和 [Gitee](https://gitee.com/chen_yidu/inkleaf)。除非用户明确指定 CodeHub，否则无需向其推送分支或标签，也无需核验其同步状态。
+3. 本地 `master` 默认推送到 `publish`。推送前用 `git config --get branch.master.pushRemote` 和 `git remote get-url --push --all publish` 确认目标仅为上述 GitHub、Gitee 两个仓库。新克隆不会继承本地配置，若配置缺失或不符，先核实各远端地址，再分别向两个目标推送。
+4. 在已核对配置的 `master` 上执行 `git push --dry-run --verbose`，确认只列出 GitHub 和 Gitee 后执行 `git push`。用 `git ls-remote github refs/heads/master` 和 `git ls-remote gitee refs/heads/master` 分别核对结果与 `git rev-parse HEAD` 一致。若只有一端成功，先检查分歧，再向缺失端补推同一提交。不要用强推处理普通同步失败。
 
 ## 正式发布
 
-- 按用户指定版本执行 `npm version <版本号> --no-git-tag-version`。将未发布记录整理为带日期的版本条目，更新 README 和安装手册中的文件名、链接，确认三个远端均未占用目标标签。
-- 完整验证通过后，核对安装包和主程序的产品版本、许可文件与 SHA-256。创建一次发布提交和版本标签（如 `v1.2.3`）。在已核对的三端配置下执行 `git push --atomic publish refs/heads/master:refs/heads/master refs/tags/v1.2.3:refs/tags/v1.2.3`，替换示例版本。原子性仅限单个远端，逐端核对分支和标签。
+- 按用户指定版本执行 `npm version <版本号> --no-git-tag-version`。将未发布记录整理为带日期的版本条目，更新 README 和安装手册中的文件名、链接，确认 GitHub 和 Gitee 均未占用目标标签。
+- 完整验证通过后，核对安装包和主程序的产品版本、许可文件与 SHA-256。创建一次发布提交和版本标签（如 `v1.2.3`）。确认 `publish` 仅包含 GitHub 和 Gitee 后执行 `git push --atomic publish refs/heads/master:refs/heads/master refs/tags/v1.2.3:refs/tags/v1.2.3`，替换示例版本。原子性仅限单个远端，逐端核对分支和标签。
 - `npm run dist` 只构建本地产物。按授权分别创建 GitHub 和 Gitee 正式发行版，确认非草稿、非预发布。GitHub 上传安装包和校验文件，校验文件内的文件名要与下载名一致。若 Gitee 附件超限，在发行说明中提供 GitHub 同版本直链和哈希值。
 - 发布后验证发行页、附件大小和摘要，说明签名状态。向用户报告提交号、测试结果、下载链接和仍存在的限制。
