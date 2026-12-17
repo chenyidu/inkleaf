@@ -5,7 +5,7 @@
 下载 Windows x64 安装包和同一发行版的 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行以下命令，核对两份结果中的哈希值。将示例文件名替换为实际下载的文件名。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 '.\InkLeaf.Setup.1.1.0.exe'
+Get-FileHash -Algorithm SHA256 '.\InkLeaf.Setup.1.1.1.exe'
 Get-Content .\SHA256SUMS.txt
 ```
 
