@@ -8,7 +8,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 阅读和编辑器。可以在排�
 
 ## 快速开始
 
-1. 从发行版下载并运行 `InkLeaf Setup 1.0.13.exe`。安装包尚未数字签名，校验方法见[安装说明](docs/manual/getting-started.md)。
+1. 从 [GitHub](https://github.com/chenyidu/inkleaf/releases/tag/v1.0.14) 或 [Gitee](https://gitee.com/chen_yidu/inkleaf/releases/tag/v1.0.14) 发行页下载并运行 `InkLeaf.Setup.1.0.14.exe`。安装包尚未数字签名，校验方法见[安装说明](docs/manual/getting-started.md)。
 2. 按 `Ctrl+O` 打开文档，或按 `Ctrl+N` 新建。第一次使用可以在新标签页选择「查看示例文档」。
 3. 按 `Ctrl+E` 在「即时 → 分屏 → 源码 → 阅读」间循环。点击标题栏的 **T** 打开格式工具栏，按 `Ctrl+Shift+M` 选择图表或公式。
 4. 按 `Ctrl+S` 保存。自动保存默认关闭，可在底栏开启。

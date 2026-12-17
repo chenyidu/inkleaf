@@ -1,7 +1,7 @@
 {
   "name": "inkleaf-md",
   "productName": "InkLeaf",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "license": "Apache-2.0",
   "main": "src/main.cjs",
   "description": "InkLeaf Markdown Editor",

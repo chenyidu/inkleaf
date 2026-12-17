@@ -1,7 +1,8 @@
 # 更新日志
 
-## 未发布
+## 1.0.14 · 2026-12-17
 
+- 在项目首页添加 GitHub 和 Gitee 仓库入口。
 - 升级 Windows 打包工具 electron-builder 至 26.18.1，修复 npm audit 报告的构建依赖漏洞。
 - InkLeaf 自有代码采用 Apache License 2.0，Windows 安装包随附项目许可和第三方软件声明。
 - 打包中间文件统一写入 `dist/temp/`，`dist/` 根目录保留安装包和校验文件。
