@@ -76,9 +76,12 @@ let app
   const page = await app.firstWindow()
   page.setDefaultTimeout(6000)
   page.on('pageerror', (e) => {
-    console.log(e.message)
+    console.log(e.stack)
     process.exitCode = 1
   })
+  await page.waitForFunction(
+    () => typeof loaded !== 'undefined' && loaded && !!current?.editor,
+  )
   await page.click('.vditor-wysiwyg h1')
   await page.keyboard.press('End')
   await page.keyboard.insertText('（未保存）')
@@ -228,6 +231,62 @@ let app
     assert(!(await page.isVisible('#note')))
   }
 
+  const config = path.join(dir, '配置.yaml')
+  const configText = Array.from(
+    { length: 200 },
+    (_, i) => 'key' + i + ': ' + i,
+  ).join('\n')
+  const configBytes = (value) => Buffer.from('\ufeff' + value, 'utf16le')
+  const paged = path.join(dir, '大文件.log')
+  fs.writeFileSync(config, configBytes(configText))
+  fs.writeFileSync(paged, 'abc\n'.repeat(2100000))
+  git('add', '--', '文档/配置.yaml', '文档/大文件.log')
+  commit('配置和日志')
+  const fd = fs.openSync(paged, 'r+')
+  fs.writeSync(fd, Buffer.from('xyz'), 0, 3, 256 * 1024)
+  fs.closeSync(fd)
+  fs.writeFileSync(
+    config,
+    configBytes(configText.replace('key199: 199', 'key199: 999')),
+  )
+  await page.evaluate((p) => openFiles([p]), config)
+  await page.locator('.cm-content:visible').click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.insertText('added: true\n')
+  await page.keyboard.press('Control+d')
+  await page.waitForFunction(() => current.review?.changes.length === 2)
+  assert.ok(await page.evaluate(() => current.reading && current.dirty))
+  await page.waitForSelector('.cm-review-add')
+  await page.locator('#annotations button').first().hover()
+  assert.match(await page.innerText('#note'), /added: true/)
+  await page.keyboard.press('F7')
+  await page.waitForSelector('.cm-review-edit')
+  await page.waitForSelector('#note:visible')
+  assert.match(await page.innerText('#note'), /key199: 199/)
+  assert.match(await page.innerText('#note'), /key199: 999/)
+  await page.selectOption('#base', 'index')
+  await page.waitForFunction(() => current.review?.changes.length === 2)
+  await page.click('#sourceMode')
+  assert.ok(await page.isHidden('#comparison'))
+  assert.equal(await page.locator('.cm-review-edit').count(), 0)
+  assert.ok(
+    await page.evaluate(() => documentValue(current).startsWith('added: true')),
+  )
+  assert.deepEqual(
+    fs.readFileSync(config),
+    configBytes(configText.replace('key199: 199', 'key199: 999')),
+  )
+  await page.evaluate((p) => openFiles([p]), paged)
+  await page.click('#compare')
+  await page.waitForFunction(() => current.review && !current.review.busy)
+  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 正文无差异')
+  await page.click('#nextPage')
+  await page.waitForFunction(() => current.review?.changes.length === 1)
+  await page.locator('#annotations button').first().hover()
+  assert.match(await page.innerText('#note'), /xyz/)
+  await page.click('#prevPage')
+  await page.waitForFunction(() => current.page === 0 && !current.review.busy)
+  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 正文无差异')
   const loose = path.join(dir, '未跟踪.md')
   fs.writeFileSync(loose, '# 草稿')
   await page.evaluate((path) => openFiles([path]), loose)

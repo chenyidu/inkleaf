@@ -1,3 +1,5 @@
+import { indentLess, indentMore, undo, redo } from '@codemirror/commands'
+export { validate, beautify } from './structured.js'
 import { formatSource, insertMarkdown } from './source-format.js'
 import { basicSetup, EditorView } from 'codemirror'
 import {
@@ -20,7 +22,7 @@ import {
   unfoldEffect,
 } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { Decoration } from '@codemirror/view'
+import { Decoration, highlightWhitespace } from '@codemirror/view'
 
 const parsers = {
   yaml,
@@ -62,6 +64,15 @@ function languageSupport(name) {
 }
 
 const showHits = StateEffect.define()
+const showReview = StateEffect.define()
+const reviewLines = StateField.define({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(showReview)) return e.value
+    return tr.docChanged ? Decoration.none : value
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
 const hits = StateField.define({
   create: () => Decoration.none,
   update(value, tr) {
@@ -105,8 +116,10 @@ export function mount(
   measured,
   language,
   readonly = false,
+  invisibles = false,
 ) {
-  const syntax = new Compartment(),
+  const spaces = new Compartment(),
+    syntax = new Compartment(),
     access = new Compartment()
   const permissions = (locked) => [
     EditorState.readOnly.of(locked),
@@ -122,10 +135,12 @@ export function mount(
     doc,
     extensions: [
       basicSetup,
+      spaces.of(invisibles ? highlightWhitespace() : []),
       syntax.of(languageSupport(language)),
       access.of(permissions(readonly)),
       syntaxHighlighting(colors),
       hits,
+      reviewLines,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({
         'aria-label': language ? '文本内容' : 'Markdown 源码',
@@ -141,6 +156,11 @@ export function mount(
   })
   return {
     scroll: view.scrollDOM,
+    setWhitespace(enabled) {
+      view.dispatch({
+        effects: spaces.reconfigure(enabled ? highlightWhitespace() : []),
+      })
+    },
     setLanguage(name) {
       view.dispatch({ effects: syntax.reconfigure(languageSupport(name)) })
     },
@@ -150,6 +170,13 @@ export function mount(
     lines: () => view.state.doc.lines,
     text: () => (cachedText ??= view.state.doc.toString()),
     focus: () => view.focus(),
+    selection: () => view.state.selection.main,
+    restoreSelection({ anchor, head }) {
+      const end = view.state.doc.length
+      view.dispatch({
+        selection: { anchor: Math.min(anchor, end), head: Math.min(head, end) },
+      })
+    },
     format: (command) => formatSource(view, command),
     insertTemplate: (markdown, inline) =>
       insertMarkdown(view, markdown, inline),
@@ -172,6 +199,38 @@ export function mount(
         effects.push(EditorView.scrollIntoView(from, { y: 'center' }))
       }
       view.dispatch({ effects })
+    },
+    textCommand(name) {
+      const command = { indentLess, indentMore, undo, redo }[name]
+      if (command && !view.state.readOnly) {
+        command(view)
+        view.focus()
+      }
+    },
+    lineBox(number) {
+      const block = view.lineBlockAt(view.state.doc.line(number).from)
+      const top = view.documentTop + block.top
+      return { top, bottom: top + block.height, height: block.height }
+    },
+    setReview(changes) {
+      const marks = []
+      for (const { kind, number, count } of changes) {
+        if (!count) continue
+        const from = view.state.doc.line(number).from
+        const to = view.state.doc.line(number + count - 1).to
+        if (to > from)
+          marks.push(
+            Decoration.mark({ class: 'cm-review-' + kind }).range(from, to),
+          )
+      }
+      view.dispatch({ effects: showReview.of(Decoration.set(marks)) })
+    },
+    jumpToError(pos) {
+      view.dispatch({
+        selection: { anchor: pos },
+        effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+      })
+      view.focus()
     },
     replaceMatches(changes) {
       if (!view.state.readOnly)

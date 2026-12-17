@@ -2,6 +2,7 @@ const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const fs = require('node:fs')
 const path = require('node:path')
+const { decodeHistory } = require('./files.cjs')
 const run = promisify(execFile)
 const hash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 
@@ -27,7 +28,7 @@ function gitExecutable() {
   }
   throw Error('未找到 Git，请安装 Git 并重启 InkLeaf。')
 }
-async function compareBase(file, revision) {
+async function compareBase(file, revision, page) {
   if (!['HEAD', 'index'].includes(revision) && !hash.test(revision))
     throw Error('无效的 Git 版本')
   const cwd = path.dirname(file),
@@ -68,6 +69,7 @@ async function compareBase(file, revision) {
           encoding: 'buffer',
         },
       )
+      if (args[0] === 'cat-file') return stdout
       return new TextDecoder('utf-8', { fatal: true }).decode(stdout)
     } catch (e) {
       const detail = e.stderr?.toString() || ''
@@ -105,7 +107,9 @@ async function compareBase(file, revision) {
       : revision === 'HEAD'
         ? committed
         : await blobAt(revision)
-  const text = oid ? await git('cat-file', 'blob', oid) : ''
+  const text = oid
+    ? decodeHistory(await git('cat-file', 'blob', oid), page)
+    : ''
   const history = []
   if (hash.test(head) && revision === 'HEAD') {
     const log = await git(

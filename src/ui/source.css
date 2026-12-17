@@ -39,6 +39,16 @@
   padding: 24px 0 30vh;
   caret-color: var(--accent);
 }
+.invisibles
+  .sourceBox
+  .cm-line:not(:last-child):not(:has(> br:only-child))::after,
+.invisibles .sourceBox .cm-line:not(:last-child):has(> br:only-child)::before {
+  content: '↵';
+  position: absolute;
+  color: var(--muted);
+  pointer-events: none;
+  user-select: none;
+}
 .sourceBox .cm-gutters,
 .sourceBox .cm-panels {
   background: var(--panel);

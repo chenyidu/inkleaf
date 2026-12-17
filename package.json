@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --config scripts/dist/electron-builder.cjs --win nsis --x64 --publish never",
-    "test": "node tests/smoke.cjs && node tests/reading.test.cjs && node tests/table.test.cjs && node tests/git.test.cjs && node tests/modes.test.cjs && node tests/templates.test.cjs && node tests/find.test.cjs && node tests/toolbar.test.cjs && node tests/text.test.cjs",
+    "test": "node tests/smoke.cjs && node tests/reading.test.cjs && node tests/table.test.cjs && node tests/git.test.cjs && node tests/modes.test.cjs && node tests/templates.test.cjs && node tests/find.test.cjs && node tests/toolbar.test.cjs && node tests/text.test.cjs && node tests/tabs.test.cjs",
     "pretest": "node scripts/dist/prepare.cjs",
     "predist": "node scripts/dist/prepare.cjs --package",
     "prestart": "node scripts/dist/prepare.cjs",

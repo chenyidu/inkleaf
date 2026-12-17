@@ -52,12 +52,38 @@ const roots = new Set(),
   images = new Map()
 function read(p, page) {
   const file = load(p, page)
-  originals.set(p, file)
+  track(p, file)
   return info(p, file)
 }
-function info(p, file) {
-  const dir = path.dirname(p),
-    id = randomUUID()
+// Watch the path so atomic replacements and delete/recreate cycles are seen.
+function track(p, file) {
+  if (!originals.has(p)) {
+    fs.watchFile(p, { interval: 400, persistent: false }, () => {
+      if (originals.has(p) && !win.isDestroyed())
+        win.webContents.send('changed', p)
+    })
+  }
+  originals.set(p, file)
+}
+function checkDisk(p, page) {
+  const old = originals.get(p)
+  if (!old) throw Error('文件未打开')
+  const file = load(p, page, old.bytes)
+  if (!file) return
+  // Keep the save conflict baseline until the editor accepts the change.
+  const data = info(p, file, old.id)
+  old.candidate = file
+  return data
+}
+function finishReload(p, id, accepted) {
+  const old = originals.get(p)
+  if (!old?.candidate || old.id !== id) return
+  if (accepted) originals.set(p, old.candidate)
+  delete old.candidate
+}
+function info(p, file, id = randomUUID()) {
+  const dir = path.dirname(p)
+  file.id = id
   roots.add(dir)
   images.set(id, dir)
   return {
@@ -67,12 +93,12 @@ function info(p, file) {
     text: file.text,
     language: language(p),
     encoding: file.encoding + (file.bom === 3 ? ' BOM' : ''),
-    eol: lineStyle(file.text),
+    eol: file.preferredEol || lineStyle(file.text),
     pages: file.pages,
     page: file.page,
   }
 }
-async function save(p, text, as, extension) {
+async function save(p, text, as, extension, automatic, targetEol) {
   const source = originals.get(p)
   if (p && !source) throw Error('文件未打开')
   if (source?.pages) throw Error('大文件分页只读')
@@ -109,6 +135,7 @@ async function save(p, text, as, extension) {
     old !== undefined &&
     (!fs.existsSync(p) || !fs.readFileSync(p).equals(old.bytes))
   ) {
+    if (automatic) return
     if (
       dialog.showMessageBoxSync(win, {
         type: 'warning',
@@ -120,7 +147,7 @@ async function save(p, text, as, extension) {
     )
       return
   }
-  const file = encode(text, source)
+  const file = encode(text, source, targetEol)
   const target = fs.existsSync(p) ? fs.realpathSync(p) : p
   const tmp = target + '.' + randomUUID() + '.tmp'
   try {
@@ -133,7 +160,7 @@ async function save(p, text, as, extension) {
   } finally {
     fs.rmSync(tmp, { force: true })
   }
-  originals.set(p, file)
+  track(p, file)
   return info(p, file)
 }
 function start() {
@@ -180,9 +207,19 @@ function start() {
     }
   })
   const methods = {
-    gitBase: (file, revision) => {
-      if (!originals.has(file)) throw Error('文件未打开')
-      return require('./git.cjs')(file, revision)
+    gitBase: (file, revision, page) => {
+      const opened = originals.get(file)
+      if (!opened) throw Error('文件未打开')
+      if (
+        opened.pages &&
+        (!Number.isInteger(page) || page < 0 || page >= opened.pages)
+      )
+        throw Error('无效页码')
+      return require('./git.cjs')(
+        file,
+        revision,
+        opened.pages ? page : undefined,
+      )
     },
     init: () => {
       ready = true
@@ -210,7 +247,11 @@ function start() {
       return readPage(p, file, index)
     },
     save,
-    release: (p) => originals.delete(p),
+    checkDisk,
+    finishReload,
+    release: (p) => {
+      if (originals.delete(p)) fs.unwatchFile(p)
+    },
     list: (dir) => {
       if (!roots.has(dir)) return []
       return fs
@@ -229,6 +270,21 @@ function start() {
             Number(b.folder) - Number(a.folder) ||
             a.name.localeCompare(b.name, 'zh-CN', { numeric: true }),
         )
+    },
+    trash: async (p,id,dirty) => {
+      const opened = originals.get(p)
+      if (!opened || opened.id !== id) throw Error('文件已关闭或切换')
+      const confirmed = dialog.showMessageBoxSync(win, {
+        type:'warning',
+        message:'将「'+path.basename(p)+'」移到回收站？',
+        detail:p + (dirty ? '\n\n未保存的编辑将丢失。需要保留时请取消并先另存。' : ''),
+        buttons:['取消','移到回收站'],
+        cancelId:0,defaultId:0,
+      })
+      if (confirmed!==1) return false
+      if (originals.get(p)!==opened || !fs.lstatSync(p).isFile()) throw Error('只能删除当前打开的普通文件')
+      await shell.trashItem(p)
+      return true
     },
     confirm: (name) =>
       dialog.showMessageBoxSync(win, {

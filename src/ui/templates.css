@@ -144,10 +144,6 @@
   filter: brightness(1.1);
 }
 
-/* When the formatting toolbar is available, use its two insert controls. */
-.tools:not(.reading):has(.docPane:not([hidden])) #templates {
-  display: none;
-}
 .templateReference {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);

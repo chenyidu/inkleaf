@@ -26,11 +26,13 @@ let cfg = {
   syntax: '自动',
   wrap: false,
   lines: false,
+  invisibles: false,
   restore: true,
   auto: false,
   side: 260,
   show: true,
   tools: false,
+  textTools: true,
 }
 let recent = [],
   stars = [],
@@ -60,7 +62,11 @@ function apply() {
   $('main').style.gridColumn = '2'
   document.body.classList.toggle('wrap', cfg.wrap)
   document.body.classList.toggle('tools', cfg.tools)
-  $('#format').classList.toggle('on', cfg.tools)
+  $('#format').classList.toggle(
+    'on',
+    (current?.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
+  )
+  queueWhitespace()
   const themeKey = [dark(), syntax()].join('/')
   if (themeKey === appliedTheme) return
   appliedTheme = themeKey
@@ -99,7 +105,8 @@ function settings() {
     ['code', '代码字号', [11, 26, 1]],
     ['syntax', '代码主题', codeStyles],
     ['wrap', '代码自动换行'],
-    ['lines', '代码行号（下次打开生效）'],
+    ['lines', '显示代码行号'],
+    ['invisibles', '显示不可见字符'],
     ['auto', '自动保存文件和本地草稿'],
     ['restore', '启动时恢复标签页'],
   ]) {
@@ -159,6 +166,9 @@ function settings() {
             ? Number(input.value)
             : input.value
       if (key === 'auto') setAuto(cfg.auto)
+      if (key === 'invisibles') refreshWhitespace()
+      if (key === 'lines' || key === 'wrap')
+        for (const t of tabs) if (t.body) syncCodeLines(t, true)
       if ((key === 'theme' || key === 'syntax') && !current.editor)
         Vditor.setCodeTheme(syntax(), cdn)
       if (output) output.value = input.value
@@ -194,6 +204,7 @@ function persist() {
         name: t.name,
         mode: t.mode,
         text: t.draft,
+        targetEol: t.targetEol,
         language: t.language,
         syntaxMode: t.syntaxMode,
       })),
@@ -230,6 +241,7 @@ function drawTabs() {
       closeTab(t)
     }
     tab.onclick = () => activate(t)
+    tab.oncontextmenu = (event) => openTabMenu(event, t)
     tab.onauxclick = (e) => {
       if (e.button === 1) closeTab(t)
     }
@@ -251,7 +263,7 @@ function drawTabs() {
   $('#title').textContent = document.title =
     (current.dirty ? '● ' : '') + name(current) + ' - InkLeaf'
   $('#path').textContent = current.path || ''
-  $('#compare').disabled = !current.path || !!current.language
+  $('#compare').disabled = !current.path
   $('#star').disabled = !current.path
   $('#star').classList.toggle('on', stars.includes(current.path))
   showSaveState()
@@ -262,19 +274,22 @@ function showSaveState() {
   const b = $('#autosave')
   b.classList.toggle('on', cfg.auto)
   b.setAttribute('aria-pressed', String(cfg.auto))
+  $('#diskStatus').hidden = !current?.external
   b.textContent = !cfg.auto
     ? '自动保存：关'
-    : current?.saveError
-      ? '保存失败'
-      : current?.saving
-        ? '保存中…'
-        : current?.dirty
-          ? current.path || current.draft !== documentValue(current)
-            ? '待保存'
-            : '草稿已保存'
-          : current?.saved
-            ? '已自动保存'
-            : '自动保存：开'
+    : current?.external
+      ? '自动保存已暂停'
+      : current?.saveError
+        ? '保存失败'
+        : current?.saving
+          ? '保存中…'
+          : current?.dirty
+            ? current.path || current.draft !== documentValue(current)
+              ? '待保存'
+              : '草稿已保存'
+            : current?.saved
+              ? '已自动保存'
+              : '自动保存：开'
 }
 function setAuto(enabled) {
   cfg.auto = enabled
@@ -295,12 +310,13 @@ async function flushAuto(t) {
     !tabs.includes(t) ||
     t.closing ||
     t.composing ||
+    t.external ||
     t.saveError
   )
     return
   clearTimeout(t.timer)
   const value = documentValue(t)
-  if (value === t.savedText) {
+  if (!modified(t, value)) {
     if (t.draft && !t.path) {
       delete t.draft
       await persist()
@@ -308,7 +324,8 @@ async function flushAuto(t) {
     return
   }
   if (t.path) return save(t, false, true)
-  if (t.draft === value && !t.saveError) return
+  if (t.draft === value && t.draftEol === t.targetEol && !t.saveError) return
+  t.draftEol = t.targetEol
   t.draft = value
 
   try {
@@ -355,13 +372,18 @@ function count() {
       ).replace(/\s/g, '').length
     : ''
 }
+function modified(t, value = documentValue(t)) {
+  return value !== t.savedText || !!t.targetEol
+}
 function dirty(t) {
   if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
   const value = documentValue(t)
+  if (t === current && t.language) updateSyntax(t)
   if (t === current && !t.reading) queueFind(value)
   t.saved = false
   t.saveError = false
-  const changed = value !== t.savedText
+  const changed = modified(t, value)
+  if (t.external && !changed && t.dirty) queueReload(t)
   if (changed !== t.dirty) {
     t.dirty = changed
     drawTabs()
@@ -371,9 +393,29 @@ function dirty(t) {
     if (!panel && !t.language) outline()
   }
   clearTimeout(t.timer)
-  if (cfg.auto && (changed || t.draft) && !t.composing)
+  if (cfg.auto && !t.external && (changed || t.draft) && !t.composing)
     t.timer = setTimeout(() => flushAuto(t), 1000)
   showSaveState()
+}
+// Vditor highlights asynchronously. Decorate its finished previews without
+// rebuilding the editor or feeding line numbers back into the Markdown.
+function syncCodeLines(t, reset = false) {
+  for (const code of t.body.querySelectorAll('pre > code.hljs')) {
+    const old = code.querySelector(':scope > .vditor-linenumber__rows')
+    if (old && !reset) continue
+    old?.remove()
+    code.classList.toggle('vditor-linenumber', cfg.lines)
+    if (!cfg.lines) continue
+    const rows = document.createElement('span')
+    rows.className = 'vditor-linenumber__rows'
+    rows.setAttribute('aria-hidden', 'true')
+    for (const line of code.textContent.replace(/\n$/, '').split('\n')) {
+      const row = document.createElement('span')
+      if (cfg.wrap) row.dataset.line = line
+      rows.append(row)
+    }
+    code.append(rows)
+  }
 }
 function updateImages(t) {
   if (!t.id) return
@@ -392,7 +434,13 @@ function updateImages(t) {
 async function create(data = {}, top = 0) {
   const t = {
     ...data,
-    name: data.name || '未命名 ' + ++sequence,
+    name:
+      data.name ||
+      '未命名 ' +
+        ++sequence +
+        (data.language
+          ? '.' + (data.language === 'plain' ? 'txt' : data.language)
+          : '.md'),
     dirty: false,
     fold: new Set(),
   }
@@ -449,7 +497,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
           current: dark() ? 'dark' : 'light',
           path: cdn + '/dist/css/content-theme',
         },
-        hljs: { style: syntax(), lineNumber: cfg.lines },
+        hljs: { style: syntax(), lineNumber: false },
         markdown: {
           sanitize: true,
           mark: true,
@@ -502,7 +550,11 @@ async function mountMarkdown(t, initialMode, top = 0) {
               schedule()
             }
           }
-          t.observer = new MutationObserver(() => updateImages(t))
+          t.observer = new MutationObserver(() => {
+            if (t === current) queueWhitespace()
+            updateImages(t)
+            if (cfg.lines) syncCodeLines(t)
+          })
           t.observer.observe(t.body, {
             childList: true,
             subtree: true,
@@ -510,6 +562,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
             attributeFilter: ['src'],
           })
           updateImages(t)
+          if (cfg.lines) syncCodeLines(t)
           if (t === current) {
             renderNav()
             count()
@@ -566,14 +619,15 @@ function openFiles(paths, restore = false) {
   return queue
 }
 async function save(t = current, as = false, automatic = false) {
-  if (!hasDocument(t) || t.pages) return false
+  if (!hasDocument(t) || t.pages || t.trashing) return false
   if (t.saving) {
     const ok = await t.saving
     if (!as && (!t.dirty || t.saveError || !ok)) return ok
   }
   clearTimeout(t.timer)
   const value = documentValue(t),
-    old = t.path
+    old = t.path,
+    targetEol = t.targetEol
   t.saving = (async () => {
     try {
       const language = t.syntaxMode || t.language
@@ -583,12 +637,16 @@ async function save(t = current, as = false, automatic = false) {
         value,
         as,
         language === 'plain' ? 'txt' : language,
+        automatic,
+        targetEol,
       )
       if (!result) {
         if (automatic) t.saveError = true
         return false
       }
       delete t.draft
+      if (t.targetEol === targetEol) delete t.targetEol
+      t.external = false
       t.saveError = false
       t.saved = automatic
       if (old && old !== result.path) await call('release', old)
@@ -621,7 +679,7 @@ async function save(t = current, as = false, automatic = false) {
         t.baseline = t.editor.getValue()
         t.serialized = null
       }
-      t.dirty = documentValue(t) !== value
+      t.dirty = modified(t)
       if (!automatic) touch(t.path)
       if (t === current) {
         reflectMode(t)
@@ -647,22 +705,110 @@ async function save(t = current, as = false, automatic = false) {
 }
 async function mayClose(t) {
   if (t.saving) await t.saving
-  if (hasDocument(t) && !t.pages) t.dirty = documentValue(t) !== t.savedText
+  if (hasDocument(t) && !t.pages) t.dirty = modified(t)
   if (!t.dirty) return true
-  if (cfg.auto && t.path && !t.saveError && (await save(t, false, true)))
+  if (
+    cfg.auto &&
+    t.path &&
+    !t.external &&
+    !t.saveError &&
+    (await save(t, false, true))
+  )
     return true
   const choice = await call('confirm', name(t))
   return choice === 1 || (choice === 0 && (await save(t)))
 }
+const tabMenu = $('#tabMenu')
+tabMenu.ontoggle = () => {
+  if (!tabMenu.matches(':popover-open'))
+    for (const button of tabMenu.querySelectorAll('button'))
+      button.onclick = null
+}
+function openTabMenu(event, t) {
+  event.preventDefault()
+  if (t.closing || t.composing) return
+  const path = t.path
+  $('#deleteFile').hidden = !path
+  for (const button of tabMenu.querySelectorAll('[data-copy]')) {
+    button.hidden = !path
+    button.onclick = async () => {
+      tabMenu.hidePopover()
+      if (!path || t.path !== path || !tabs.includes(t)) return
+      const full = button.dataset.copy === 'path'
+      await call('copy', full ? path : basename(path))
+      notice(full ? '文件路径已复制' : '文件名已复制')
+    }
+  }
+  const groups = {
+    current: [t],
+    others: tabs.filter((item) => item !== t),
+    right: tabs.slice(tabs.indexOf(t) + 1),
+    all: [...tabs],
+  }
+  for (const button of tabMenu.querySelectorAll('[data-close]')) {
+    const group = groups[button.dataset.close]
+    button.disabled = !group.length
+    button.onclick = async () => {
+      tabMenu.hidePopover()
+      if (!tabs.includes(t)) return
+      for (const item of group) {
+        if (!tabs.includes(item)) continue
+        await closeTab(item)
+        if (tabs.includes(item)) break
+      }
+    }
+  }
+  tabMenu.showPopover()
+  tabMenu.style.left =
+    Math.min(event.clientX, innerWidth - tabMenu.offsetWidth) + 'px'
+  tabMenu.style.top =
+    Math.min(event.clientY, innerHeight - tabMenu.offsetHeight) + 'px'
+  $('#deleteFile').onclick = async () => {
+    tabMenu.hidePopover()
+    if (t.saving) await t.saving
+    if (
+      !tabs.includes(t) ||
+      t.path !== path ||
+      t.closing ||
+      t.composing ||
+      !hasDocument(t)
+    )
+      return
+    t.closing = t.trashing = true
+    clearTimeout(t.timer)
+    t.pane.inert = true
+    try {
+      const dirtyBuffer = !t.pages && modified(t)
+      if (!(await call('trash', path, t.id, dirtyBuffer))) return
+      const keep = (item) => item.toLowerCase() !== path.toLowerCase()
+      stars = stars.filter(keep)
+      recent = recent.filter(keep)
+      removeTab(t)
+      notice('文件已移到回收站')
+    } catch (error) {
+      notice('删除失败 · ' + error.message)
+    } finally {
+      if (tabs.includes(t)) {
+        t.closing = t.trashing = false
+        t.pane.inert = false
+        if (!t.pages) dirty(t)
+      }
+    }
+  }
+}
 async function closeTab(t) {
-  if (t.closing) return
+  if (t.closing || !tabs.includes(t)) return
   t.closing = true
   clearTimeout(t.timer)
   if (!(await mayClose(t))) {
     t.closing = false
     return
   }
+  removeTab(t)
+}
+function removeTab(t) {
   const i = tabs.indexOf(t)
+  if (i < 0) return
   tabs.splice(i, 1)
   if (t === current) hideFind()
   releaseEditors(t)
@@ -696,12 +842,7 @@ desktop.onQuit(async () => {
   try {
     for (const t of tabs) {
       clearTimeout(t.timer)
-      if (
-        cfg.auto &&
-        hasDocument(t) &&
-        !t.path &&
-        documentValue(t) !== t.savedText
-      ) {
+      if (cfg.auto && hasDocument(t) && !t.path && modified(t)) {
         t.draft = documentValue(t)
 
         continue
@@ -716,6 +857,94 @@ desktop.onQuit(async () => {
   }
 })
 desktop.onOpen(openFiles)
+desktop.onChange((path) => {
+  const t = tabs.find((tab) => tab.path === path)
+  if (t) queueReload(t)
+})
+function queueReload(t) {
+  clearTimeout(t.reloadTimer)
+  t.reloadTimer = setTimeout(() => reloadDisk(t), 100)
+}
+async function reloadDisk(t) {
+  if (!tabs.includes(t) || !t.path) return
+  const busy = () =>
+    t.composing || t.saving || t.loadingPage || t.closing || !hasDocument(t)
+  if (t.reloading || busy()) return queueReload(t)
+  const { path, page, id } = t
+  t.reloading = true
+  let accepted = false
+  try {
+    const data = await call('checkDisk', path, page)
+    if (!tabs.includes(t) || path !== t.path) return
+    if (busy() || page !== t.page || id !== t.id) return queueReload(t)
+    if (data && !t.pages && modified(t)) {
+      throw Error('有未保存的编辑，已暂停自动保存。请另存或手动保存。')
+    }
+    const resume = t.external && !data
+    t.external = false
+    if (resume) dirty(t)
+    if (data) {
+      applyDisk(t, data)
+      accepted = true
+    }
+  } catch (error) {
+    if (!tabs.includes(t) || path !== t.path || t.id !== id) return
+    clearTimeout(t.timer)
+    if (t === current && !t.external)
+      notice('磁盘文件已更改或无法读取。' + error.message)
+    t.external = true
+  } finally {
+    call('finishReload', path, id, accepted).catch(notice)
+    t.reloading = false
+    showSaveState()
+  }
+}
+function applyDisk(t, data) {
+  const searching = t === current && !findBar.hidden
+  const focused = t === current && t.sourceBox?.contains(document.activeElement)
+  const selection = usesSource(t) && t.sourceView.selection()
+  const top = t.restoreTop || t.scroll.scrollTop
+  if (searching) hideFind()
+  clearTimeout(t.timer)
+  Object.assign(t, data, {
+    saved: false,
+    targetEol: undefined,
+    dirty: false,
+    saveError: false,
+    position: null,
+  })
+  if (t.language) {
+    mountText(t, t.mode)
+    t.sourceView.setReadonly(t.reading)
+  } else {
+    const text = normalizeText(data.text)
+    project(t, text)
+    t.previewTimer = 0
+    t.savedText = text
+    if (usesSource(t)) {
+      ensureSource(t, text)
+      t.scroll = t.sourceView.scroll
+    }
+    if (t.mode !== 'source') indexPreview(t, text)
+  }
+  if (t.review) loadReview(t, t.review.revision)
+  if (selection) t.sourceView.restoreSelection(selection)
+  if (focused) t.sourceView.focus()
+  t.restoreTop = top
+  restoreScroll(t)
+  if (t.mode === 'split' && !top) t.body.scrollTop = 0
+  if (t === current) {
+    reflectMode(t)
+    renderNav()
+    count()
+    if (searching) {
+      findBar.hidden = false
+      find(false)
+    }
+  }
+  drawTabs()
+  schedule()
+}
 
 function restoreScroll(t) {
   if (t === current && t.restoreTop)
@@ -728,6 +957,12 @@ function restoreScroll(t) {
 }
 function inserts() {
   return [
+    {
+      name: 'whitespace',
+      tip: '空白符与换行符',
+      icon: '<b>¶</b>',
+      click: openWhitespace,
+    },
     {
       name: 'diagram',
       tip: '插入 Mermaid 图表',

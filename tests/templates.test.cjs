@@ -115,7 +115,11 @@ async function stop() {
     () => current.body.querySelectorAll('.katex').length >= 2,
   )
   await p.click('#mode')
-  await p.click('#templates')
+  assert.equal(
+    await p.locator('header [aria-label="图表与公式模板"]').count(),
+    0,
+  )
+  await p.keyboard.press('Control+Shift+m')
   assert(await p.isDisabled('#insertTemplate'))
   await app.evaluate(({ clipboard }) => {
     clipboard.writeText = (value) => (global.copied = value)

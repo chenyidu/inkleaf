@@ -234,17 +234,29 @@ $('#grip').onpointerdown = (e) => {
   }
 }
 $('#format').onclick = () => {
-  cfg.tools = !cfg.tools
-  apply()
+  if (current.language) {
+    cfg.textTools = !cfg.textTools
+    reflectMode(current)
+  } else {
+    cfg.tools = !cfg.tools
+    apply()
+  }
   schedule()
 }
 $('#star').onclick = toggleStar
 $('#open').onclick = $('#browse').onclick = async () =>
   openFiles(await call('choose'))
 $('#add').onclick = home
-$('#create').onclick = () => create()
+const newDocument = $('#newDocument')
+$('#create').onclick = () => newDocument.showModal()
+newDocument.onclick = (event) => {
+  const type = event.target.closest('button')?.dataset.type
+  if (!type) return
+  newDocument.close()
+  if (type === 'md') create()
+  else create({ language: type === 'txt' ? 'plain' : type, text: '' })
+}
 $('#save').onclick = () => save()
-$('#guide').onclick = () => create({ name: '使用指南', text: example })
 desktop.onFull((active) => {
   document.body.classList.toggle('fullscreen', active)
   if (active) {
@@ -297,12 +309,23 @@ window.addEventListener(
 window.addEventListener(
   'keydown',
   (e) => {
-    if ($('dialog[open]') || e.isComposing) return
+    if (
+      !current ||
+      $('dialog[open]') ||
+      tabMenu.matches(':popover-open') ||
+      e.isComposing
+    )
+      return
     const key = e.key.toLowerCase()
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'm') {
       e.preventDefault()
       e.stopPropagation()
       openTemplates()
+      return
+    }
+    if (e.altKey && e.shiftKey && key === 'f' && !$('#pretty').hidden) {
+      e.preventDefault()
+      $('#pretty').click()
       return
     }
     if (key === 'f3' && !findBar.hidden) {

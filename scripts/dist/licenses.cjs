@@ -36,7 +36,9 @@ module.exports = (metafile, fonts) => {
     const { name, version, license } = JSON.parse(read('package.json'))
     const files = fs
       .readdirSync(dir)
-      .filter((file) => /^(license|licence|notice)\b/i.test(file))
+      .filter((file) =>
+        /^(license|licence|notice|third-party-notices)\b/i.test(file),
+      )
     if (!files.some((file) => /^licen[cs]e/i.test(file)))
       throw Error('Missing license for ' + name)
     notices.push(

@@ -38,6 +38,17 @@ async function stop() {
 ;(async () => {
   await start()
   const toolbar = p.locator('#sourceToolbar')
+  const checkLeft = async (bar) => {
+    const offset = await bar.evaluate((node) => {
+      const first = [...node.querySelectorAll('button')].find(
+        (b) => b.getClientRects().length,
+      )
+      return (
+        first.getBoundingClientRect().left - node.getBoundingClientRect().left
+      )
+    })
+    assert.ok(Math.abs(offset - 10) <= 2, '工具栏首按钮左边距 ' + offset)
+  }
   const command = (type) =>
     toolbar.locator('[data-type="' + type + '"]').click()
   const value = () => p.evaluate(() => documentValue(current))
@@ -50,6 +61,7 @@ async function stop() {
   assert(await p.isEnabled('#format'))
   await p.click('#format')
   await toolbar.waitFor({ state: 'visible' })
+  await checkLeft(toolbar)
   await select()
   await command('bold')
   assert.equal(await value(), '**正文**\n\n末尾')
@@ -119,7 +131,50 @@ async function stop() {
   assert(!(await toolbar.isVisible()))
   await p.click('#editMode')
   assert(await p.isVisible('.vditor:visible .vditor-toolbar'))
+  await checkLeft(p.locator('.vditor:visible .vditor-toolbar'))
   assert(!(await toolbar.isVisible()))
+  await p.click('#sourceMode')
+  await toolbar.waitFor({ state: 'visible' })
+  await command('whitespace')
+  const beforeMarkers = await value()
+  await p.check('#showSpaces')
+  await p.waitForSelector('.cm-highlightSpace')
+  assert.equal(await value(), beforeMarkers)
+  await p.click('[data-eol="CR"]')
+  assert.equal(await p.evaluate(() => current.targetEol), 'CR')
+  await p.click('#editMode')
+  await p.click('.vditor:visible [data-type="whitespace"]')
+  await p.click('#resetEol')
+  await p.waitForSelector('#spaceOverlay')
+  await p.click('#mode')
+  await p.waitForSelector('#spaceOverlay')
+  assert.ok(await p.evaluate(() => !current.body.isContentEditable))
+  assert.equal(await value(), beforeMarkers)
+  await p.click('#sourceMode')
+  await p.click('#add')
+  await p.click('#create')
+  const bounds = await p.locator('#work').boundingBox()
+  const dialog = await p.locator('#newDocument').boundingBox()
+  assert.ok(
+    Math.abs(dialog.x + dialog.width / 2 - bounds.x - bounds.width / 2) < 1,
+    JSON.stringify({ dialog, bounds }),
+  )
+  assert.ok(
+    Math.abs(dialog.y + dialog.height / 2 - bounds.y - bounds.height / 2) < 1,
+  )
+  await p.click('#newDocument [data-type="json"]')
+  assert.equal(await toolbar.locator('button').count(), 0)
+  assert.ok(await p.isVisible('#compact'))
+  for (const language of ['json', 'yaml', 'plain']) {
+    await p.selectOption('#language', language)
+    await checkLeft(p.locator('#textToolbar'))
+  }
+  assert.equal(await p.locator('#sourceToolbar [data-type=diagram]').count(), 0)
+  await p.keyboard.press('Control+Shift+m')
+  assert.ok(await p.isHidden('#library'))
+  await p.keyboard.press('Control+Tab')
+  assert.ok(await p.isHidden('#textToolbar'))
+  assert.ok(await toolbar.locator('[data-type="bold"]').isVisible())
   assert(!errors.length)
   console.log('PASS source and split toolbar')
 })()

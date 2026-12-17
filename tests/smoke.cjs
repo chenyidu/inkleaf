@@ -138,7 +138,15 @@ async function launch(args) {
   assert.deepEqual(restored.slice(0, 4), [2, file, 810, 1])
   assert(restored[4] > 100)
   await page.click('#add')
+  assert.deepEqual(
+    await page
+      .locator('#home > button')
+      .allTextContents()
+      .then((labels) => labels.map((s) => s.trim())),
+    ['新建文档', '打开文档'],
+  )
   await page.click('#create')
+  await page.click('[data-type="md"]')
   await page.locator('.vditor-wysiwyg:visible .vditor-reset').click()
   await page.keyboard.insertText('新建测试')
   await page.waitForTimeout(450)

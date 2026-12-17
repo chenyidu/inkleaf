@@ -113,6 +113,72 @@ function diffBlocks(t, text) {
   return changes
 }
 
+// CodeMirror virtualizes its DOM. Keep logical line numbers across scrolls
+// and group adjacent changes into a single note.
+function diffText(t, base) {
+  const lines = (text) => (text ? normalizeText(text).split('\n') : [])
+  const present = lines(documentValue(t))
+  // Trim equal ends first so a changed line in a repetitive log stays at its actual position.
+  const previous = lines(base)
+  let offset = 0,
+    end = present.length,
+    oldEnd = previous.length
+  while (offset < end && present[offset] === previous[offset]) offset++
+  while (
+    oldEnd > offset &&
+    end > offset &&
+    previous[oldEnd - 1] === present[end - 1]
+  ) {
+    oldEnd--
+    end--
+  }
+  const delta = Diff.diffArrays(
+    previous.slice(offset, oldEnd),
+    present.slice(offset, end),
+    { timeout: 1200 },
+  )
+  if (!delta) throw Error('文档变更过多，请选择更近的提交。')
+  const changes = []
+  const block = (part) =>
+    part.length ? { text: part.join('\n'), links: [] } : null
+  for (let i = 0; i < delta.length; i++) {
+    const part = delta[i]
+    if (!part.added && !part.removed) {
+      offset += part.count
+      continue
+    }
+    const old = part.removed ? part.value : []
+    const fresh = part.added
+      ? part.value
+      : delta[i + 1]?.added
+        ? delta[++i].value
+        : []
+    const before = block(old),
+      after = block(fresh)
+    const number = Math.min(offset + 1, t.sourceView.lines())
+    const kind = !before ? 'add' : !after ? 'remove' : 'edit'
+    const pieces =
+      before && after && before.text.length + after.text.length < 5000
+        ? Diff.diffChars(before.text, after.text, { maxEditLength: 300 })
+        : null
+    changes.push({
+      kind,
+      before,
+      after,
+      pieces,
+      number,
+      count: fresh.length,
+      atEnd: offset >= present.length,
+      anchor: {
+        getBoundingClientRect: () => t.sourceView.lineBox(number),
+        scrollIntoView: () => t.sourceView.goto(number),
+      },
+    })
+    offset += fresh.length
+  }
+  return changes
+}
+
 // Highlight with ranges so undo, serialization, links and selection stay intact.
 function ranges(change) {
   const block = change.after
@@ -160,7 +226,7 @@ function layoutNotes() {
   const review = current?.review
   if (!review || review.busy) return
   const area = margin.getBoundingClientRect(),
-    body = current.body.getBoundingClientRect()
+    body = current.scroll.getBoundingClientRect()
   const right = Math.min(area.width - 31, body.right - area.left - 35)
   // Read all anchor rectangles before changing visibility or positioning.
   const boxes = review.changes.map((change) =>
@@ -252,7 +318,8 @@ function showNote(change, lock) {
         if (old ? piece.added : piece.removed) continue
         el(piece.added || piece.removed ? 'mark' : 'span', box, '', piece.value)
       }
-    } else el('mark', box, '', block.text)
+    } else
+      el('mark', box, '', block.text || (current.language ? '（空行）' : ''))
     if (
       block.links.length &&
       String(change.before?.links) !== String(change.after?.links)
@@ -285,14 +352,16 @@ document.addEventListener(
 function statusReview() {
   const r = current.review,
     n = r.changes.length
-  $('#reviewStatus').textContent = r.busy
-    ? '读取中…'
-    : r.error ||
-      (!n
-        ? '正文无差异'
-        : r.index < 0
-          ? n + ' 处变更'
-          : r.index + 1 + ' / ' + n + ' 处')
+  $('#reviewStatus').textContent =
+    (current.pages ? '当前页 · ' : '') +
+    (r.busy
+      ? '读取中…'
+      : r.error ||
+        (!n
+          ? '正文无差异'
+          : r.index < 0
+            ? n + ' 处变更'
+            : r.index + 1 + ' / ' + n + ' 处'))
   $('#reviewStatus').title = r.error || '悬停查看，点击固定批注'
   $('#diffPrev').disabled = $('#diffNext').disabled = !n || r.busy
 }
@@ -306,6 +375,7 @@ function syncReview(t) {
   const r = t.review
   $('#comparison').hidden = margin.hidden = !r
   $('#compare').classList.toggle('on', !!r)
+  if (t.language) t.sourceView.setReview(r?.changes || [])
   if (!r) return
   baseSelect.replaceChildren()
   for (const [id, title, disabled] of r.options) {
@@ -330,15 +400,16 @@ function syncReview(t) {
       displayed === c && pinned ? closeNote() : showNote(c, true)
     c.button = button
     if (c.kind === 'remove') c.line = el('div', margin, 'deletionLine')
+    if (t.language) continue
     for (const range of ranges(c))
       (c.kind === 'add' ? added : changed).add(range)
   }
   CSS.highlights.set('reviewAdded', added)
   CSS.highlights.set('reviewChanged', changed)
-  observed = t.body
+  observed = t.scroll
   observed.addEventListener('scroll', scheduleLayout)
-  resizeReview.observe(t.body)
-  for (const child of t.body.children) resizeReview.observe(child)
+  resizeReview.observe(observed)
+  if (t.body) for (const child of t.body.children) resizeReview.observe(child)
   layoutNotes()
 }
 function jumpChange(step) {
@@ -348,7 +419,7 @@ function jumpChange(step) {
   const i = r.index < 0 ? (step > 0 ? 0 : n - 1) : (r.index + step + n) % n
   const change = r.changes[i]
   const tall =
-    change.anchor.getBoundingClientRect().height >= current.body.clientHeight
+    change.anchor.getBoundingClientRect().height >= current.scroll.clientHeight
   change.anchor.scrollIntoView({
     block: tall ? (change.atEnd ? 'end' : 'start') : 'center',
   })
@@ -356,15 +427,15 @@ function jumpChange(step) {
   showNote(change, true)
 }
 async function loadReview(t, revision) {
-  const r = t.review
+  const r = (t.review = { ...t.review })
   r.busy = true
   r.changes = []
   r.index = -1
   r.revision = revision
   r.error = ''
-  syncReview(t)
+  if (t === current) syncReview(t)
   try {
-    const base = await call('gitBase', t.path, revision)
+    const base = await call('gitBase', t.path, revision, t.page)
     if (r !== t.review) return
     if (revision === 'HEAD') {
       const latest = base.latest
@@ -391,7 +462,7 @@ async function loadReview(t, revision) {
         : revision === 'index'
           ? '暂存区'
           : '提交 · ' + revision.slice(0, 7)
-    r.changes = diffBlocks(t, base.text)
+    r.changes = t.language ? diffText(t, base.text) : diffBlocks(t, base.text)
   } catch (e) {
     if (r !== t.review) return
     r.error = e.message.split('Error: ').pop()
@@ -412,8 +483,8 @@ function compare() {
     endReview(t)
     return
   }
-  if (!t.path || !t.editor || t.composing) {
-    notice('请先打开 Git 管理的 Markdown 文件')
+  if (!t.path || !hasDocument(t) || t.composing) {
+    notice('请先打开 Git 管理的文件')
     return
   }
   hideFind()

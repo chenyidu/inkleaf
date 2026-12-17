@@ -132,6 +132,17 @@
 #note .previous mark {
   text-decoration: line-through;
 }
+.cm-review-add {
+  background: rgba(28, 175, 117, 0.14);
+  text-decoration: underline #24a478;
+}
+.cm-review-edit {
+  background: rgba(64, 137, 246, 0.16);
+  text-decoration: underline #5487df;
+}
+.textActive #note .noteText {
+  font-family: var(--mono);
+}
 ::highlight(reviewAdded) {
   background: rgba(28, 175, 117, 0.14);
   text-decoration: underline #24a478;

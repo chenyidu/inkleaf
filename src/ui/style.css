@@ -219,6 +219,7 @@ main {
   font-size: 15px;
 }
 #work {
+  anchor-name: --workspace;
   flex: 1;
   min-height: 0;
   position: relative;
@@ -239,11 +240,122 @@ main {
   border-radius: 7px;
   font-size: 14px;
 }
-#home #guide {
-  border: none;
-  background: none;
+#newDocument {
+  position: fixed;
+  position-anchor: --workspace;
+  inset: auto;
+  left: anchor(center);
+  top: anchor(center);
+  translate: -50% -50%;
+  margin: 0;
+}
+#newDocument > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#home #newDocument button {
+  width: 172px;
+  height: 50px;
+  padding: 0 12px;
+  justify-content: flex-start;
+}
+#newDocument svg {
+  color: var(--accent);
+}
+#newDocument small {
+  margin-left: auto;
   color: var(--muted);
+}
+#textToolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
   font-size: 12px;
+}
+#textToolbar button {
+  gap: 5px;
+}
+#textToolbar button:hover {
+  color: var(--accent);
+}
+:is(.fullscreen, .reading) #textToolbar,
+.textActive #sourceToolbar {
+  display: none !important;
+}
+#spaceOverlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+#tabMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--fg);
+  padding: 4px;
+  box-shadow: 0 4px 16px #0002;
+}
+#tabMenu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 160px;
+  height: 32px;
+  padding: 0 12px;
+}
+#tabMenu [data-copy='path'],
+#deleteFile {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+}
+#deleteFile {
+  color: light-dark(#b42318, #ff958b);
+}
+#spaces {
+  width: 360px;
+}
+#closeSpaces {
+  float: right;
+}
+#spaces > div {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+#spaces > div > * {
+  flex: 1;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+#spaces select {
+  background: var(--panel);
+  padding: 0 6px;
+}
+#spaces p {
+  border-top: 1px solid var(--line);
+  margin: 18px 0 0;
+  padding-top: 14px;
+}
+#resetEol {
+  color: var(--muted);
+  width: 100%;
+}
+#syntaxStatus {
+  max-width: 35vw;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  height: 22px;
+}
+#syntaxStatus.error {
+  color: light-dark(#b42318, #ff958b);
+  background: color-mix(in srgb, currentColor 9%, transparent);
 }
 #home button:hover {
   color: var(--accent);
@@ -316,6 +428,26 @@ footer {
   border-radius: 7px;
   padding: 16px;
 }
+#work code.hljs > .vditor-linenumber__rows {
+  top: 16px;
+  left: 4em;
+  right: 16px;
+  width: auto;
+}
+#work .vditor-linenumber__rows > span {
+  position: relative;
+  min-height: 1lh;
+}
+#work .vditor-linenumber__rows > span::before {
+  position: absolute;
+  right: 100%;
+  color: var(--muted);
+}
+/* Match the code's wrapping without adding text to the selection or clipboard. */
+.wrap #work .vditor-linenumber__rows > span::after {
+  content: attr(data-line);
+  visibility: hidden;
+}
 .wrap #work pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -323,9 +455,9 @@ footer {
 body:not(.tools) :is(#work .vditor-toolbar, #sourceToolbar) {
   display: none;
 }
-:is(#work .vditor-toolbar, #sourceToolbar) {
+:is(#work .vditor-toolbar, #sourceToolbar, #textToolbar) {
   padding: 3px 10px !important;
-  justify-content: center;
+  justify-content: flex-start;
   background: var(--panel);
   border-color: var(--line);
 }

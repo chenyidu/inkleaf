@@ -21,14 +21,13 @@ function openTemplates(math = mathCategory) {
   listTemplates(math)
   queryTemplate.focus()
 }
-$('#templates').onclick = () => openTemplates()
 // Keep the document selection until the picker can save the insertion range.
 document.addEventListener(
   'mousedown',
   (e) => {
     if (
       e.target.closest(
-        '#format, #templates, .vditor-toolbar [data-type="diagram"], .vditor-toolbar [data-type="equation"]',
+        '#format, .vditor-toolbar [data-type="diagram"], .vditor-toolbar [data-type="equation"]',
       )
     )
       e.preventDefault()

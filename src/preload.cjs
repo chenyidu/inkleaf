@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 contextBridge.exposeInMainWorld('desktop', {
   call: (key, ...args) => ipcRenderer.invoke('ink', key, ...args),
   onFull: (cb) => ipcRenderer.on('fullscreen', (_, active) => cb(active)),
+  onChange: (cb) => ipcRenderer.on('changed', (_, path) => cb(path)),
   onOpen: (cb) => ipcRenderer.on('open', (_, paths) => cb(paths)),
   onQuit: (cb) => ipcRenderer.on('quit', () => cb()),
   path: (file) => webUtils.getPathForFile(file),

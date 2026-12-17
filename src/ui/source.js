@@ -20,10 +20,10 @@ function documentValue(t) {
     }
   return t.serialized.text
 }
-function project(t, text) {
+function project(t, text, clearStack = true) {
   clearTimeout(t.previewTimer)
   if (text === t.raw && t.editor.getValue() === t.baseline) return
-  t.editor.setValue(text, true)
+  t.editor.setValue(text, clearStack)
   t.raw = text
   t.baseline = t.editor.getValue()
   t.serialized = null
@@ -62,9 +62,13 @@ function ensureSource(t, text) {
           if (t === current) placePosition(t, t.body, t.position)
         }, 150)
     },
-    () => queueAlignment(t),
+    () => {
+      queueAlignment(t)
+      if (t === current && t.review) scheduleLayout()
+    },
     t.language ? t.syntaxMode || t.language : undefined,
     t.reading && !!t.language,
+    cfg.invisibles,
   )
   t.sourceView.scroll.addEventListener('scroll', () => {
     if (t === current && usesSource(t)) {
@@ -75,6 +79,7 @@ function ensureSource(t, text) {
   })
 }
 function reflectMode(t) {
+  queueWhitespace()
   const index = modes.indexOf(t.mode || 'edit')
   modeButtons.forEach((id, i) => {
     const button = $('#' + id)
@@ -89,8 +94,12 @@ function reflectMode(t) {
   reflectText(t)
   toggleHeadingMenu()
   if (usesSource(t) && t.editor) setupSourceToolbar(t)
-  $('#format').disabled = !t.editor || t.reading
-  $('#format').classList.toggle('on', cfg.tools && !$('#format').disabled)
+  if (t.language) sourceToolbar.replaceChildren()
+  $('#format').disabled = !hasDocument(t) || t.reading
+  $('#format').classList.toggle(
+    'on',
+    (t.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
+  )
   $('#search').title = t.reading ? '查找 Ctrl+F' : '查找替换 Ctrl+F'
 }
 function setMode(t, mode, focus = true) {

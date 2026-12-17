@@ -29,6 +29,7 @@
     <script defer src="source-tools.js"></script>
     <script defer src="source.js"></script>
     <script defer src="text.js"></script>
+    <script defer src="whitespace.js"></script>
     <script defer src="reading.js"></script>
     <link rel="stylesheet" href="compare.css" />
     <script defer src="../vendor/diff.js"></script>
@@ -69,13 +70,6 @@
       </div>
       <button id="format" title="格式工具栏">
         <i data-lucide="type"></i>
-      </button>
-      <button
-        id="templates"
-        title="图表与公式模板 Ctrl+Shift+M"
-        aria-label="图表与公式模板"
-      >
-        <i data-lucide="layout-template"></i>
       </button>
       <button id="search" title="查找替换 Ctrl+F">
         <i data-lucide="search"></i>
@@ -119,17 +113,57 @@
         role="toolbar"
         aria-label="源码格式工具栏"
       ></div>
+      <div id="textToolbar" role="toolbar" aria-label="文本格式工具栏" hidden>
+        <button id="pretty" title="格式化文档 Shift+Alt+F">
+          <i data-lucide="braces"></i>格式化
+        </button>
+        <button id="compact" title="移除 JSON 中的非必要空白">
+          <i data-lucide="minimize-2"></i>压缩
+        </button>
+        <button id="validate"><i data-lucide="list-checks"></i>语法检查</button>
+        <button id="whitespace" title="空白符与换行符">
+          <i data-lucide="pilcrow"></i>空白符
+        </button>
+        <button data-action="indentLess" title="减少缩进" aria-label="减少缩进">
+          <i data-lucide="outdent"></i>
+        </button>
+        <button data-action="indentMore" title="增加缩进" aria-label="增加缩进">
+          <i data-lucide="indent"></i>
+        </button>
+        <button data-action="undo" title="撤销 Ctrl+Z" aria-label="撤销">
+          <i data-lucide="undo-2"></i>
+        </button>
+        <button data-action="redo" title="重做 Ctrl+Y" aria-label="重做">
+          <i data-lucide="redo-2"></i>
+        </button>
+      </div>
       <div id="work">
+        <canvas id="spaceOverlay" hidden aria-hidden="true"></canvas>
         <div id="annotations" hidden></div>
         <div id="note" role="region" aria-label="变更批注" hidden></div>
         <div id="widthGrip" title="拖动调整正文宽度，双击铺满或还原"></div>
         <div id="home">
-          <button id="create">
-            <i data-lucide="file-plus"></i>新建 Markdown</button
-          ><button id="newText">
-            <i data-lucide="file-text"></i>新建纯文本</button
-          ><button id="browse"><i data-lucide="folder-open"></i>打开文档</button
-          ><button id="guide">查看示例文档</button>
+          <button id="create"><i data-lucide="file-plus"></i>新建文档</button
+          ><button id="browse">
+            <i data-lucide="folder-open"></i>打开文档
+          </button>
+          <dialog id="newDocument" aria-labelledby="newHeading" closedby="any">
+            <h2 id="newHeading">新建文档</h2>
+            <div>
+              <button data-type="md" autofocus>
+                <i data-lucide="file-pen-line"></i>Markdown <small>.md</small>
+              </button>
+              <button data-type="json">
+                <i data-lucide="braces"></i>JSON <small>.json</small>
+              </button>
+              <button data-type="yaml">
+                <i data-lucide="list-tree"></i>YAML <small>.yaml</small>
+              </button>
+              <button data-type="txt">
+                <i data-lucide="file-text"></i>纯文本 <small>.txt</small>
+              </button>
+            </div>
+          </dialog>
         </div>
       </div>
       <footer>
@@ -147,6 +181,8 @@
           <span id="pageTotal"></span>
           <button id="nextPage" title="下一页" aria-label="下一页">›</button>
         </div>
+        <button id="syntaxStatus" aria-live="polite" hidden></button>
+        <span id="diskStatus" role="status" hidden>磁盘已变更</span>
         <span id="encoding" hidden></span>
         <select
           id="language"
@@ -247,6 +283,55 @@
           <button id="insertTemplate">插入模板</button>
         </div>
       </div>
+    </dialog>
+    <div id="tabMenu" popover="auto" role="menu">
+      <button data-close="current" role="menuitem">
+        <i data-lucide="x"></i>关闭当前页签
+      </button>
+      <button data-close="others" role="menuitem">
+        <i data-lucide="panel-top-close"></i>关闭其他页签
+      </button>
+      <button data-close="right" role="menuitem">
+        <i data-lucide="arrow-right-to-line"></i>关闭右侧页签
+      </button>
+      <button data-close="all" role="menuitem">
+        <i data-lucide="list-x"></i>关闭所有页签
+      </button>
+      <button data-copy="path" role="menuitem">
+        <i data-lucide="copy"></i>复制文件路径
+      </button>
+      <button data-copy="name" role="menuitem">
+        <i data-lucide="file-text"></i>复制文件名
+      </button>
+      <button id="deleteFile" role="menuitem">
+        <i data-lucide="trash-2"></i>删除文件
+      </button>
+    </div>
+    <dialog id="spaces" closedby="any" aria-labelledby="spacesTitle">
+      <h2 id="spacesTitle">
+        空白符与换行符<button id="closeSpaces" aria-label="关闭">×</button>
+      </h2>
+      <label>显示不可见字符<input type="checkbox" id="showSpaces" /></label>
+      <div>
+        <select id="spaceScope" aria-label="转换范围">
+          <option value="indent">仅行首缩进</option>
+          <option value="all">全文（含正文）</option>
+        </select>
+        <select id="tabSize" aria-label="Tab 宽度">
+          <option value="2">1 Tab = 2 空格</option>
+          <option value="4">1 Tab = 4 空格</option>
+        </select>
+      </div>
+      <div>
+        <button data-space="tabs">空格转 Tab</button>
+        <button data-space="spaces">Tab 转空格</button>
+      </div>
+      <p>换行符 · 全文</p>
+      <div>
+        <button data-eol="LF">LF</button><button data-eol="CRLF">CRLF</button
+        ><button data-eol="CR">CR</button>
+      </div>
+      <button id="resetEol">保留原换行符</button>
     </dialog>
     <dialog id="prefs" closedby="any">
       <h2>设置<button id="done">×</button></h2>

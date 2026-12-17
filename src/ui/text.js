@@ -18,21 +18,160 @@ languageBox.onchange = () => {
   if (!current.language) return
   current.syntaxMode = languageBox.value
   current.sourceView.setLanguage(current.syntaxMode)
+  updateSyntax(current)
   current.sourceView.focus()
   schedule()
 }
-$('#newText').onclick = () => create({ language: 'plain', text: '' })
+
+const spaces = $('#spaces')
+let spacingTab
+function openWhitespace() {
+  if (
+    !hasDocument(current) ||
+    current.reading ||
+    current.composing ||
+    current.saving
+  )
+    return
+  spacingTab = current
+  $('#showSpaces').checked = cfg.invisibles
+  $('#spaceScope').value = 'indent'
+  const style = current.targetEol || current.eol || 'LF'
+  for (const button of spaces.querySelectorAll('[data-eol]')) {
+    button.classList.toggle('on', button.dataset.eol === style)
+    button.setAttribute('aria-pressed', String(button.dataset.eol === style))
+  }
+  $('#resetEol').textContent = '保留原换行符（' + (current.eol || 'LF') + '）'
+  spaces.showModal()
+}
+$('#whitespace').onclick = openWhitespace
+$('#closeSpaces').onclick = () => spaces.close()
+spaces.onclick = (event) => {
+  const button = event.target.closest('button')
+  if (!button || button.id === 'closeSpaces') return
+  const t = current
+  spaces.close()
+  if (
+    spacingTab !== t ||
+    !hasDocument(t) ||
+    t.reading ||
+    t.composing ||
+    t.saving
+  )
+    return
+  const { space, eol } = button.dataset
+  if (!space) {
+    t.targetEol = eol === (t.eol || 'LF') ? undefined : eol
+    dirty(t)
+    reflectText(t)
+    notice('换行符 · ' + (t.targetEol || t.eol || 'LF'))
+    return
+  }
+  const size = Number($('#tabSize').value)
+  const text = documentValue(t)
+  const range = $('#spaceScope').value === 'indent' ? /^[ \t]+/gm : /[ \t]+/g
+  const unit = ' '.repeat(size)
+  const result = text.replace(range, (run) =>
+    space === 'tabs' ? run.replaceAll(unit, '\t') : run.replaceAll('\t', unit),
+  )
+  if (text === result) return notice('没有需要转换的空白符')
+  if (usesSource(t)) {
+    t.sourceView.replaceMatches({ from: 0, to: text.length, insert: result })
+    t.sourceView.focus()
+  } else {
+    const top = t.scroll.scrollTop
+    project(t, result, false)
+    t.scroll.scrollTop = top
+    dirty(t)
+  }
+}
+
+const syntaxStatus = $('#syntaxStatus')
+const pretty = $('#pretty')
+const syntaxOf = (t) => t.syntaxMode || t.language
+let syntaxTimer
+function updateSyntax(t) {
+  clearTimeout(syntaxTimer)
+  const active = !t.pages && ['json', 'yaml', 'xml'].includes(syntaxOf(t))
+  $('#textToolbar').hidden = !t.language || !cfg.textTools || t.reading
+  $('#compact').hidden = !active || syntaxOf(t) !== 'json'
+  $('#validate').hidden = pretty.hidden = syntaxStatus.hidden = !active
+  pretty.disabled = t.reading
+  if (!active) return
+  syntaxStatus.textContent = '检查语法'
+  syntaxStatus.title = '检查语法'
+  syntaxStatus.classList.remove('error')
+  if (!t.composing)
+    syntaxTimer = setTimeout(() => {
+      if (t === current && t.sourceView?.text().trim()) checkSyntax(t)
+    }, 400)
+}
+function checkSyntax(t, jump = false) {
+  clearTimeout(syntaxTimer)
+  const error = SourceEditor.validate(syntaxOf(t), t.sourceView.text())
+  syntaxStatus.classList.toggle('error', !!error)
+  syntaxStatus.textContent = error
+    ? '第 ' + error.line + ' 行，第 ' + error.column + ' 列 · ' + error.message
+    : '语法正确'
+  syntaxStatus.title = error
+    ? syntaxStatus.textContent + ' · 点击定位'
+    : '重新检查语法'
+  if (jump && error) {
+    t.sourceView.jumpToError(error.pos)
+    notice(syntaxStatus.textContent)
+  }
+  return !error
+}
+syntaxStatus.onclick = () => checkSyntax(current, true)
+$('#validate').onclick = () => {
+  if (checkSyntax(current, true)) notice('语法正确')
+}
+$('#textToolbar').onmousedown = (event) => event.preventDefault()
+$('#textToolbar').onclick = (event) => {
+  const action = event.target.closest('button')?.dataset.action
+  if (action && current.language && !current.reading && !current.composing)
+    current.sourceView.textCommand(action)
+}
+pretty.onclick = () => formatDocument(false)
+$('#compact').onclick = () => formatDocument(true)
+async function formatDocument(compact) {
+  const t = current,
+    view = t.sourceView,
+    language = syntaxOf(t)
+  if (!view || t.reading || t.composing || !checkSyntax(t, true)) return
+  const text = view.text()
+  if (!text.trim()) return
+  try {
+    const result = await SourceEditor.beautify(language, text, compact)
+    if (
+      current !== t ||
+      view !== t.sourceView ||
+      language !== syntaxOf(t) ||
+      t.reading ||
+      t.composing ||
+      text !== view.text()
+    )
+      return
+    if (result === text) return notice('文档已完成格式化')
+    if (SourceEditor.validate(language, result))
+      return notice('格式化结果未通过语法检查，已保留原文')
+    view.replaceMatches({ from: 0, to: text.length, insert: result })
+    view.focus()
+  } catch (error) {
+    notice('格式化失败，已保留原文。' + error.message)
+  }
+}
 
 function reflectText(t) {
+  updateSyntax(t)
   const active = !!t.language
   document.body.classList.toggle('textActive', active)
-  for (const id of ['templates', 'format', 'compare'])
-    $('#' + id).hidden = active
   $('#paging').hidden = !t.pages
   $('#encoding').hidden = languageBox.hidden = !active
   if (!active) return
   languageBox.value = t.syntaxMode || t.language
-  $('#encoding').textContent = (t.encoding || 'UTF-8') + ' · ' + (t.eol || 'LF')
+  $('#encoding').textContent =
+    (t.encoding || 'UTF-8') + ' · ' + (t.targetEol || t.eol || 'LF')
   if (t.pages) {
     $('#pageNumber').value = t.page + 1
     $('#pageNumber').max = t.pages
@@ -54,6 +193,7 @@ function mountText(t, mode) {
 }
 function textMode(t, mode, focus) {
   if (t.pages || !['source', 'reading'].includes(mode)) return
+  if (t.review && mode !== 'reading') endReview(t)
   t.mode = t.pane.dataset.mode = mode
   t.reading = mode === 'reading'
   t.sourceView.setReadonly(t.reading)
@@ -81,6 +221,7 @@ async function turnPage(step) {
     t.sourceView.destroy()
     t.sourceView = null
     mountText(t, 'reading')
+    if (t.review) loadReview(t, t.review.revision)
     reflectText(t)
     count()
     schedule()

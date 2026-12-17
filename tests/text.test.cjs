@@ -154,9 +154,27 @@ const saveTo = async (name) => {
     iconv.decode(fs.readFileSync(file('gb18030.txt')), 'gb18030'),
     '保存中文\r\né\n\tthree\r尾行  ',
   )
+  await p.click('#autosave')
+  await p.locator('.textFile:visible .cm-content').focus()
+  const beforeConflict = await text()
+  await p.keyboard.insertText('本地')
+  const local = await text()
   fs.writeFileSync(file('gb18030.txt'), 'external edit')
+  await p.waitForFunction(() => current.external)
+  assert.equal(await text(), local)
+  await p.evaluate(() => flushAuto(current))
+  assert.ok(await p.isVisible('#diskStatus'))
+  assert.equal(await p.textContent('#autosave'), '自动保存已暂停')
+  await p.click('#autosave')
   assert.equal(await p.evaluate(() => save()), false)
   assert.equal(fs.readFileSync(file('gb18030.txt'), 'utf8'), 'external edit')
+  assert.equal(await text(), local)
+  await p.locator('.textFile:visible .cm-content').press('Control+a')
+  await p.keyboard.insertText(beforeConflict)
+  await p.waitForFunction(
+    () => documentValue(current) === 'external edit' && !current.external,
+  )
+  assert.ok(await p.isHidden('#diskStatus'))
   await open('raw.txt')
   assert.equal(await p.locator('.cm-content script').count(), 0)
   await p.selectOption('#language', 'yaml')
@@ -170,6 +188,38 @@ const saveTo = async (name) => {
     await p.evaluate(() => tabs.filter((t) => t.language === 'yaml').length),
     1,
   )
+  const md = file('read.md')
+  fs.writeFileSync(md + '.tmp', '# Updated')
+  fs.renameSync(md + '.tmp', md)
+  await p.waitForFunction(() =>
+    tabs.some(
+      (t) =>
+        t.path?.endsWith('read.md') &&
+        t.body?.querySelector('h1')?.textContent === 'Updated',
+    ),
+  )
+  assert.equal(await p.evaluate(() => current.language), 'yaml')
+  await open('read.md')
+  for (const mode of ['reading', 'split', 'source', 'edit']) {
+    await p.evaluate((mode) => setMode(current, mode), mode)
+    const value = '# ' + mode
+    fs.writeFileSync(md, value)
+    await p.waitForFunction((value) => documentValue(current) === value, value)
+    assert.ok(
+      await p.evaluate((mode) => current.mode === mode && !current.dirty, mode),
+    )
+  }
+  const txt = file('live.txt')
+  fs.writeFileSync(txt, 'first')
+  await open('live.txt')
+  fs.unlinkSync(txt)
+  await p.waitForFunction(() => current.external)
+  assert.equal(await text(), 'first')
+  fs.writeFileSync(txt, 'other')
+  await p.waitForFunction(() => documentValue(current) === 'other')
+  fs.writeFileSync(txt, 'third')
+  await p.waitForFunction(() => documentValue(current) === 'third')
+  assert.ok(await p.evaluate(() => save()))
   await open('events.log')
   assert.ok(await p.isDisabled('#save'))
   assert.equal(await content().getAttribute('contenteditable'), 'false')
@@ -184,8 +234,146 @@ const saveTo = async (name) => {
   assert.ok(await p.isDisabled('#nextPage'))
   assert.equal(await p.evaluate(() => save()), false)
   assert.equal(fs.statSync(large).size, log.size)
+  fs.appendFileSync(large, 'latest entry')
+  await p.waitForFunction(() => documentValue(current).endsWith('latest entry'))
+  assert.equal(await p.inputValue('#pageNumber'), String(log.pages))
+  const spacing = file('spacing.txt')
+  fs.writeFileSync(spacing, '\ufeff    a  b\r\n  c\nd\r')
+  await open('spacing.txt')
+  const spacingBytes = fs.readFileSync(spacing)
+  await p.click('#whitespace')
+  await p.check('#showSpaces')
+  await p.click('#closeSpaces')
+  await p.waitForSelector('.textFile:visible .cm-highlightSpace')
+  await p.click('#mode')
+  assert.ok(await p.isVisible('.textFile:visible .cm-highlightSpace'))
+  assert.ok(await p.isHidden('#textToolbar'))
+  await p.click('#sourceMode')
+  assert.ok(await p.evaluate(() => !current.dirty))
+  assert.ok(await p.evaluate(() => save()))
+  assert.deepEqual(fs.readFileSync(spacing), spacingBytes)
+  await p.click('#whitespace')
+  await p.click('[data-space="tabs"]')
+  assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
+  await p.waitForSelector('.textFile:visible .cm-highlightTab')
+  await p.click('#settings')
+  await p.uncheck('#opt-invisibles')
+  await p.click('#done')
+  assert.equal(
+    await p.locator('.cm-highlightTab,.cm-highlightSpace').count(),
+    0,
+  )
+  await p.click('#whitespace')
+  await p.selectOption('#tabSize', '4')
+  await p.click('[data-space="spaces"]')
+  assert.equal(await text(), '        a  b\n    c\nd\n')
+  await p.click('[data-action="undo"]')
+  await p.click('[data-action="undo"]')
+  assert.equal(await text(), '    a  b\n  c\nd\n')
+  await p.click('#whitespace')
+  await p.click('[data-eol="LF"]')
+  assert.ok(await p.evaluate(() => current.dirty))
+  await p.click('#whitespace')
+  await p.click('#resetEol')
+  assert.ok(await p.evaluate(() => !current.dirty))
+  for (const [style, separator] of Object.entries({
+    CRLF: '\r\n',
+    CR: '\r',
+    LF: '\n',
+  })) {
+    await p.click('#whitespace')
+    await p.click('[data-eol="' + style + '"]')
+    assert.ok(await p.evaluate(() => current.dirty))
+    assert.ok(await p.evaluate(() => save()))
+    assert.equal(
+      fs.readFileSync(spacing, 'utf8'),
+      '\ufeff' + (await text()).replaceAll('\n', separator),
+    )
+    assert.ok(await p.evaluate(() => !current.dirty))
+  }
+  await p.click('#autosave')
+  await p.click('#whitespace')
+  await p.click('[data-eol="CRLF"]')
+  await p.waitForFunction(
+    () => current.saved && !current.dirty && !current.saving,
+  )
+  assert.equal(
+    fs.readFileSync(spacing, 'utf8'),
+    '\ufeff    a  b\r\n  c\r\nd\r\n',
+  )
+  await p.click('#autosave')
+  const newType = async (type) => {
+    await p.keyboard.press('Control+t')
+    await p.click('#create')
+    await p.click('[data-type="' + type + '"]')
+    assert.equal(await p.inputValue('#language'), type)
+    assert.ok(await p.isHidden('#sourceToolbar'))
+    assert.equal(
+      await p.locator('#sourceToolbar [data-type=diagram]').count(),
+      0,
+    )
+    assert.ok(await p.isVisible('#textToolbar'))
+  }
+  const input = async (value) => {
+    await content().focus()
+    await p.keyboard.press('Control+a')
+    await p.keyboard.insertText(value)
+  }
+  await newType('json')
+  await p.click('#format')
+  assert.ok(await p.isHidden('#textToolbar'))
+  await p.click('#format')
+  const json = '{"id":9007199254740993,"values":[true,{},",:"],"id":2}'
+  await input(json)
+  await p.click('#pretty')
+  assert.ok((await text()).startsWith('{\n  "id": 9007199254740993,'))
+  await p.click('[data-action="undo"]')
+  assert.equal(await text(), json)
+  await p.keyboard.press('Alt+Shift+f')
+  await p.waitForFunction(() => documentValue(current).includes('\n'))
+  await p.click('#compact')
+  assert.equal(await text(), json)
+  await input('{\n  "id": }')
+  await p.waitForSelector('#syntaxStatus.error')
+  await p.click('#syntaxStatus')
+  assert.equal(
+    await p.evaluate(() => current.sourceView.selection().head),
+    (await text()).length - 1,
+  )
+  await input('{\n  "id": 2,\n}')
+  await p.waitForSelector('#syntaxStatus.error')
+  await p.click('#pretty')
+  assert.equal(await text(), '{\n  "id": 2,\n}')
+  assert.match(await p.innerText('#syntaxStatus'), /第 3 行/)
+  assert.equal(
+    await p.evaluate(() => current.sourceView.selection().head),
+    (await text()).length - 1,
+  )
+  await p.click('#mode')
+  assert.ok(await p.isHidden('#textToolbar'))
+  await newType('yaml')
+  assert.ok(await p.isHidden('#compact'))
+  await input('tags: [one,two] # keep')
+  await p.click('#pretty')
+  await p.waitForFunction(() =>
+    documentValue(current).includes('[one, two] # keep'),
+  )
+  await input('tags: [one,')
+  await p.click('#validate')
+  await p.waitForSelector('#syntaxStatus.error')
+  assert.equal(await text(), 'tags: [one,')
+  await p.selectOption('#language', 'xml')
+  await input('<root><a>keep <b/> text</a><c/></root>')
+  await p.click('#pretty')
+  assert.equal(await text(), '<root>\n  <a>keep <b/> text</a>\n  <c/>\n</root>')
+  await input('<root><a></root>')
+  await p.click('#validate')
+  await p.waitForSelector('#syntaxStatus.error')
   await p.keyboard.press('Control+t')
-  await p.click('#newText')
+  await p.click('#create')
+  await p.click('[data-type="txt"]')
+  assert.ok(await p.isHidden('#pretty'))
+  assert.ok(await p.isHidden('#syntaxStatus'))
   await p.keyboard.insertText('name: test')
   await saveTo('draft.yaml')
   assert.equal(await p.inputValue('#language'), 'yaml')
@@ -208,7 +396,7 @@ const saveTo = async (name) => {
   assert.equal(await p.inputValue('#pageNumber'), String(log.pages))
   assert.deepEqual(errors, [])
   console.log(
-    'PASS text formats, encoding, autosave, read-only, paging, save as and session',
+    'PASS text formats, encoding, autosave, external changes, read-only, paging, save as and session',
   )
 })()
   .catch(async (e) => {

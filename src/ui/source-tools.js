@@ -39,7 +39,15 @@ function toggleHeadingMenu(open = false) {
 sourceToolbar.onmousedown = (e) => e.preventDefault()
 sourceToolbar.onclick = (e) => {
   const command = e.target.closest('button')?.dataset.type
-  if (!command || !usesSource(current) || current.composing) return
+  if (
+    !command ||
+    !current.editor ||
+    current.reading ||
+    !usesSource(current) ||
+    current.composing
+  )
+    return
+  if (command === 'whitespace') return openWhitespace()
   if (command === 'headings')
     return toggleHeadingMenu(
       sourceToolbar.querySelector('.sourceHeadings').hidden,

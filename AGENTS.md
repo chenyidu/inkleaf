@@ -2,17 +2,27 @@
 
 本文件适用于整个仓库。默认用中文与用户沟通，保留界面中的中文术语。先查看 `git status -sb`、相关实现和测试，保留用户已有改动。按任务范围修改，提交、推送和发布遵循用户本次授权。
 
+## 持续维护项目知识
+
+每次修改前，按任务查阅相关笔记和技能。完成验证后，检查本次改动是否改变了已有结论或产生了可复用的经验，按需更新以下内容。
+
+- **AGENTS.md** 保留全仓约定、模块入口和验证要求。开发流程或测试入口发生变化时同步修订。
+- **[.agents/notes](.agents/notes/)** 按主题记录已核实的机制、约束、易错点和验证依据。先更新同主题笔记，删除过时结论。文件读写可参考[保存与外部刷新](.agents/notes/document-persistence.md)。
+- **[.agents/skills](.agents/skills/)** 将可重复执行的工作流写入 `<技能名>/SKILL.md`。写明适用场景、操作步骤和验收条件，必要时附可运行的脚本。修改读写或格式转换时可使用[文档保存回归](.agents/skills/inkleaf-verify-persistence/SKILL.md)。
+
+以当前实现和测试为准。避免重复记录、逐次追加工作日志或写入用户数据、凭据和本机路径。没有新增知识时沿用已有内容。变更后检查链接、命令及技能元数据，新增或修改脚本时实际运行验证。
+
 ## 从哪里开始
 
 InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器。使用 Node.js 24、npm、Git 和 PowerShell，在仓库根目录执行命令。首次克隆或锁文件变化后运行 `npm ci`，本地启动用 `npm start`。操作说明见[使用手册](docs/manual/README.md)，构建细节见[开发与构建](docs/build.md)。
 
 | 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
 | --- | --- | --- |
-| 窗口、会话、文件读写、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs` |
-| 文本类型、编码、换行、分页与语法高亮 | `src/files.cjs`、`src/ui/text.js`、`src/source-entry.js` | `text.test.cjs` |
+| 窗口、会话、文件读写、外部刷新、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
+| 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航 | `src/links.cjs`、`src/ui/reading.js`、`navigation.js` | `reading.test.cjs` |
-| 四种模式、外观、滚动定位 | `src/ui/index.html`、`appearance.js`、`source.js`、`position.js` | `modes.test.cjs` |
-| CodeMirror、选区格式操作 | `src/source-entry.js`、`src/source-format.js`、`src/ui/source-tools.js` | `toolbar.test.cjs` |
+| 四种模式、外观、[代码行号](.agents/notes/code-line-numbers.md)、滚动定位 | `src/ui/index.html`、`app.js`、`appearance.js`、`source.js`、`position.js` | `modes.test.cjs` |
+| [格式工具栏](.agents/notes/format-toolbars.md)、选区格式操作 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
 | Git 基线与正文批注 | `src/git.cjs`、`src/ui/compare.js`、`compare.css` | `git.test.cjs` |
 | Mermaid 和 LaTeX 模板 | `src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs` |
@@ -27,7 +37,8 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 - **Markdown 模式与位置**。`Ctrl+E` 按「即时 → 分屏 → 源码 → 阅读」循环。每个标签页独立记忆模式和阅读位置。分屏按内容锚点双向同步，验证长文、图表和公式异步渲染后的定位。
 - **交互一致性**。三种可编辑模式都支持格式工具栏和撤销。阅读模式只读，保持主题和正常鼠标交互，允许查找、复制和单击链接。即时模式用 Ctrl 加单击打开链接。Markdown 链接默认新建标签，已打开则复用。
 - **表格**。保留未编辑表格的原文和对齐语义。新建表格使用紧凑的 `|---|` 分隔行。英文按单词换行，滚动时检查操作栏未被标签栏遮挡。
-- **Git 批注**。默认比较当前正文（含未保存内容）与 HEAD。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
+- **页签操作**。批量关闭复用保存确认，取消后停止。删除文件须在主进程核实路径和当前打开的文件标识，确认后移到回收站。测试用临时文件和回收站替身。
+- **Git 批注**。Markdown 按阅读块定位，通用文本使用 CodeMirror 逻辑行，分页时随页刷新。默认比较当前正文（含未保存内容）与 HEAD。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
 - **进程边界**。将打开的文档视为不可信输入。保留沙箱、上下文隔离、关闭 Node 集成、内容安全策略和 Mermaid 严格模式。文件系统、外部链接和 Git 操作放在主进程，通过现有 `desktop` 桥接调用，主进程校验参数和路径。
 
 ## 测试与构建
@@ -68,7 +79,7 @@ git status -sb
 ## 提交与远端同步
 
 1. 先检查当前分支、差异和待提交文件。核对 `git var GIT_AUTHOR_IDENT` 与 `git var GIT_COMMITTER_IDENT` 使用项目的公开隐私邮箱。仓库会公开，避免提交内部地址、凭据、工作邮箱、日志和构建产物。
-2. **同一改动只提交一次**。按明确路径暂存，执行 `git diff --cached --check` 并检查暂存差异。用户授权推送时，默认仅同步 [GitHub](https://github.com/chenyidu/inkleaf) 和 [Gitee](https://gitee.com/chen_yidu/inkleaf)。除非用户明确指定 CodeHub，否则无需向其推送分支或标签，也无需核验其同步状态。
+2. **同一改动只提交一次**。按明确路径暂存，执行 `git diff --cached --check` 并检查暂存差异。用户授权推送时，默认仅同步 [GitHub](https://github.com/chenyidu/inkleaf) 和 [Gitee](https://gitee.com/chen_yidu/inkleaf)。
 3. 本地 `master` 默认推送到 `publish`。推送前用 `git config --get branch.master.pushRemote` 和 `git remote get-url --push --all publish` 确认目标仅为上述 GitHub、Gitee 两个仓库。新克隆不会继承本地配置，若配置缺失或不符，先核实各远端地址，再分别向两个目标推送。
 4. 在已核对配置的 `master` 上执行 `git push --dry-run --verbose`，确认只列出 GitHub 和 Gitee 后执行 `git push`。用 `git ls-remote github refs/heads/master` 和 `git ls-remote gitee refs/heads/master` 分别核对结果与 `git rev-parse HEAD` 一致。若只有一端成功，先检查分歧，再向缺失端补推同一提交。不要用强推处理普通同步失败。
 
