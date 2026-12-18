@@ -714,10 +714,6 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
 .readonly .vditor-wysiwyg__popover {
   display: none !important;
 }
-/* Override Vditor's inline display only on the source beside a Mermaid preview. */
-.readonly .vditor-wysiwyg__block > pre:has(+ .vditor-wysiwyg__preview > .language-mermaid) {
-  display: none !important;
-}
 /* A read-only page should keep the same appearance as the editable page. */
 #work .readonly .vditor-wysiwyg pre.vditor-reset {
   opacity: 1;

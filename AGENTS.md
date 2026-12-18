@@ -21,7 +21,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 | [自动更新](.agents/notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、文件读写、外部刷新、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`toolbar.test.cjs` |
-| 阅读、链接、导航、[只读预览](.agents/notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`navigation.js`、`source.js`、`style.css` | `reading.test.cjs` |
+| 阅读、链接、导航、[只读预览](.agents/notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`source.js`、`style.css` | `reading.test.cjs` |
 | 四种模式、外观、[代码行号](.agents/notes/code-line-numbers.md)、滚动定位 | `src/ui/index.html`、`app.js`、`appearance.js`、`source.js`、`position.js` | `modes.test.cjs` |
 | [格式工具栏](.agents/notes/format-toolbars.md)、选区格式操作 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |

@@ -543,6 +543,8 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.editor = v
           t.releaseTableToolbar = constrainTableToolbar(v)
           t.body = t.node.querySelector('.vditor-wysiwyg .vditor-reset')
+          t.syncBlocks = blockPanes(t.body)
+          t.syncBlocks()
           t.scroll = t.body
           t.raw = normalizeText(t.text)
           t.savedText = t.draft ? '' : t.raw
@@ -569,6 +571,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
             }
           }
           t.observer = new MutationObserver(() => {
+            t.syncBlocks()
             if (t === current) queueWhitespace()
             updateImages(t)
             if (cfg.lines) syncCodeLines(t)
@@ -842,6 +845,7 @@ function releaseEditors(t) {
   cancelAnimationFrame(t.alignFrame)
   t.releaseTableToolbar?.()
   t.observer?.disconnect()
+  t.syncBlocks = null
   // Vditor removes the shared icon script when any instance is destroyed.
   const icons = $('#vditorIconScript')
   t.editor?.destroy()

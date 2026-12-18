@@ -31,6 +31,8 @@
     <script defer src="source.js"></script>
     <script defer src="text.js"></script>
     <script defer src="whitespace.js"></script>
+    <link rel="stylesheet" href="blocks.css" />
+    <script defer src="blocks.js"></script>
     <script defer src="diagram.js"></script>
     <script defer src="reading.js"></script>
     <link rel="stylesheet" href="compare.css" />
@@ -370,6 +372,17 @@
         </div>
         <div id="options"></div>
       </div>
+    </dialog>
+    <dialog id="blockHeight" closedby="any" aria-labelledby="blockHeightTitle">
+      <form method="dialog">
+        <h2 id="blockHeightTitle">窗格高度</h2>
+        <label>高度（像素）<input type="number" required min="48" max="4096" autofocus /></label>
+        <div>
+          <button type="button" value="auto">自动高度</button>
+          <button type="button" value="cancel">取消</button>
+          <button value="apply" class="on">确定</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="diagramViewer" closedby="any" aria-label="Mermaid 图表预览">
       <div id="diagramControls">

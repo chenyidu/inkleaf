@@ -24,6 +24,118 @@ fs.writeFileSync(
   '# 目标\n\n[返回](../index.md)\n\n' + '内容\n\n'.repeat(50) + '## 第二章\n',
 )
 fs.writeFileSync(path.join(dir, 'test.pdf'), 'fixture')
+async function checkBlockPanes(page) {
+  const pathName = path.join(dir, 'panes.md')
+  const md = [
+    '```mermaid',
+    'flowchart TD',
+    '  A --> B --> C --> D',
+    '```',
+    '',
+    '$$',
+    '\\begin{matrix}1\\\\2\\\\3\\\\4\\\\5\\end{matrix}',
+    '$$',
+    '',
+    '```js',
+    ...Array.from({ length: 60 }, (_, i) => 'const x' + i + ' = ' + i),
+    '```',
+    '',
+    '行内 $x$ 不折叠',
+    '',
+    '段落\n\n'.repeat(40),
+  ].join('\n')
+  fs.writeFileSync(pathName, md)
+  await page.evaluate((file) => openFiles([file]), pathName)
+  const root = page.locator('.vditor:visible')
+  const bars = root.locator('.blockBar')
+  const previews = root.locator(
+    'div.vditor-wysiwyg__block > .vditor-wysiwyg__preview',
+  )
+  await root.locator('.language-mermaid svg').waitFor({ timeout: 10000 })
+  await root.locator('.katex-display').waitFor()
+  assert.equal(await bars.count(), 3)
+  for (const [i, mode] of ['edit', 'reading', 'split'].entries()) {
+    await page.evaluate((mode) => setMode(current, mode), mode)
+    const bar = bars.nth(i)
+    const preview = previews.nth(i)
+    const fold = bar.locator('.blockFold')
+    await fold.click()
+    assert.ok(await preview.isHidden())
+    await fold.click()
+    assert.ok(await preview.isVisible())
+    await bar.locator('.blockSize').click()
+    await page.fill('#blockHeight input', '80')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      (i) =>
+        current.body.querySelectorAll(
+          'div.vditor-wysiwyg__block > .vditor-wysiwyg__preview',
+        )[i].clientHeight === 80,
+      i,
+    )
+    assert.ok(await preview.evaluate((p) => p.scrollHeight > p.clientHeight))
+    await preview.hover()
+    await page.mouse.wheel(0, 25)
+    await page.waitForFunction(
+      (i) =>
+        current.body.querySelectorAll(
+          'div.vditor-wysiwyg__block > .vditor-wysiwyg__preview',
+        )[i].scrollTop > 0,
+      i,
+    )
+    await fold.click()
+    await fold.click()
+    assert.equal((await preview.boundingBox()).height, 80)
+  }
+  await page.evaluate(() => setMode(current, 'reading'))
+  assert.deepEqual(
+    await previews.evaluateAll((ps) => ps.map((p) => p.clientHeight)),
+    [80, 80, 80],
+  )
+  const grip = root.locator('.blockGrip').last()
+  await grip.scrollIntoViewIfNeeded()
+  const b = await grip.boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + 5)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + 45, { steps: 4 })
+  await page.mouse.up()
+  assert.equal((await previews.last().boundingBox()).height, 120)
+  await grip.dblclick()
+  await page.waitForFunction(
+    () => !current.body.querySelector('code.hljs').closest('[data-fixed]'),
+  )
+  assert.ok((await previews.last().boundingBox()).height > 120)
+  await bars.nth(1).locator('.blockSize').click()
+  await page.click('#blockHeight button[value=auto]')
+  await page.waitForFunction(
+    () => !current.body.querySelector('.katex-display').closest('[data-fixed]'),
+  )
+  await bars.first().locator('.blockFold').click()
+  await page.evaluate(() => {
+    setMode(current, 'source')
+    setMode(current, 'edit')
+  })
+  assert.ok(await previews.first().isHidden())
+  assert.equal(await page.evaluate(() => documentValue(current)), md)
+  assert.equal(await page.evaluate(() => current.dirty), false)
+  assert.equal(fs.readFileSync(pathName, 'utf8'), md)
+  await page.evaluate(() => setMode(current, 'split'))
+  await page.locator('.cm-content:visible').click()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.insertText('新增段落\n\n')
+  await page.waitForFunction(() =>
+    current.body.firstElementChild.textContent.includes('新增段落'),
+  )
+  assert.equal(await bars.count(), 3)
+  assert.ok(await previews.first().isHidden())
+  await bars.first().locator('.blockFold').click()
+  await root.locator('.language-mermaid svg').waitFor()
+  assert.equal((await previews.first().boundingBox()).height, 80)
+  assert.equal(
+    await page.evaluate(() => documentValue(current)),
+    '新增段落\n\n' + md,
+  )
+}
 let app
 ;(async () => {
   app = await _electron.launch({
@@ -209,7 +321,8 @@ let app
   await page.locator('.tab').first().click()
   assert(await page.evaluate(() => current.editor.getValue().includes('改动')))
   assert(!fs.readFileSync(file, 'utf8').includes('改动'))
-  console.log('PASS reading, editing links and Mermaid preview')
+  await checkBlockPanes(page)
+  console.log('PASS reading, editing links, Mermaid preview and block panes')
 })()
   .catch((e) => {
     console.error(e)

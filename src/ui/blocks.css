@@ -1,0 +1,120 @@
+#work .vditor-wysiwyg {
+  position: relative;
+  overflow: clip;
+}
+#work
+  div.vditor-wysiwyg__block:is(
+    [data-type='code-block'],
+    [data-type='math-block']
+  ) {
+  padding: 28px 0 10px;
+  margin: 12px 0;
+}
+#work div.vditor-wysiwyg__block > pre.vditor-wysiwyg__preview {
+  margin: 0;
+}
+/* Vditor sets an inline max-height on highlighted code. Keep a single vertical scroller. */
+#work .vditor-wysiwyg__block[data-fixed] > pre:not(.vditor-wysiwyg__preview) {
+  max-height: var(--pane-height);
+  overflow: auto;
+}
+#work .vditor-wysiwyg__block[data-fixed] > pre > code {
+  max-height: none !important;
+}
+#work .vditor-wysiwyg__block[data-fixed] > pre.vditor-wysiwyg__preview {
+  height: var(--pane-height);
+  overflow: auto;
+  background: var(--panel);
+  border-radius: 6px;
+}
+#work div.vditor-wysiwyg__block[data-folded] {
+  padding-bottom: 0;
+}
+#work div.vditor-wysiwyg__block[data-folded] > pre {
+  display: none !important;
+}
+#work
+  .readonly
+  div.vditor-wysiwyg__block
+  > pre:has(+ pre.vditor-wysiwyg__preview) {
+  display: none !important;
+}
+.blockTools {
+  display: contents;
+  pointer-events: none;
+  user-select: none;
+}
+.blockBar,
+.blockGrip {
+  position: absolute;
+  left: anchor(left);
+  width: anchor-size(width);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: auto;
+  color: var(--muted);
+}
+.blockBar {
+  top: anchor(top);
+  height: 28px;
+  font:
+    12px 'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+}
+.blockBar button {
+  height: 24px;
+  gap: 4px;
+  color: inherit;
+}
+.blockBar button:hover {
+  color: var(--accent);
+}
+.blockFold {
+  min-width: 0;
+}
+.blockFold span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.blockFold[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.blockBar:has([aria-expanded='false']) {
+  background: var(--panel);
+  border-radius: 6px;
+}
+.blockSize {
+  flex: none;
+}
+.blockGrip {
+  top: calc(anchor(bottom) - 10px);
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+  justify-content: center;
+}
+.blockGrip::after {
+  content: '';
+  width: 36px;
+  height: 3px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.blockGrip:hover::after,
+.blockGrip:active::after {
+  background: var(--accent);
+}
+#blockHeight form > div {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+#blockHeight button:first-child {
+  margin-right: auto;
+}
+#blockHeight input {
+  width: 104px;
+}

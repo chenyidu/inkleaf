@@ -4,7 +4,7 @@
 
 [模式切换](../../src/ui/source.js)复用 Vditor 编辑器。阅读模式和分屏右侧都使用 .readonly，分屏左侧的 CodeMirror 独立显示源码。
 
-点击 Mermaid 图表时，Vditor 在预览节点前的同级 pre 上写入行内显示样式。禁用编辑器不会清除该样式。[只读样式](../../src/ui/style.css)仅覆盖紧邻 Mermaid 预览的源码块，避免重新设置编辑器内容或影响撤销记录。
+点击 Mermaid 图表时，Vditor 在预览节点前的同级 pre 上写入行内显示样式。禁用编辑器不会清除该样式。[只读样式](../../src/ui/blocks.css)覆盖紧邻块级预览的源码块，避免重新设置编辑器内容或影响撤销记录。
 
 升级 Vditor 后运行[阅读回归](../../tests/reading.test.cjs)，确认实际点击能展开源码，再检查只读区仅显示图表、分屏左侧保留源码、文档原文与修改状态不变。
 
@@ -17,6 +17,12 @@ Mermaid 会先在临时 SVG 中测量 HTML 标签，再把生成的 SVG 插入�
 时序图的 `Note over A,B` 使用 SVG `text`，注释宽度由参与者间距决定，流程图的 foreignObject 样式对它无效。资源准备脚本在 Mermaid 计算注释高度之前测量并换行，保留显式换行，让后续消息使用新的纵坐标。升级依赖时核对 `drawNote` 的纯文本调用点。回归时同时检查文字与背景框、SVG 边界、下一条消息的间距。
 
 [图表预览](../../src/ui/diagram.js)将 SVG 副本置于独立的 Shadow DOM，隔离同名标记和样式。主文档与预览复用 [diagram.css](../../src/ui/diagram.css) 中的标签换行规则。不要直接从编辑器移走原图，避免干扰文档变化检测和阅读定位。
+
+## 块级预览窗格
+
+[窗格控件](../../src/ui/blocks.js)放在正文外，通过 CSS anchor-name 跟随块的位置。控件容器保持 display: contents，定位由 Vditor 外层承担。将容器改成独立绝对定位层会使锚点失效，多个标题栏叠在左上角。外层用 overflow: clip，避免文末的控件撑出第二个页面滚动区域。
+
+Vditor 为高亮代码写入行内 max-height。固定高度时覆盖该值，由预览窗格处理纵向滚动。用长于一屏的代码块做[阅读回归](../../tests/reading.test.cjs)，检查滚轮实际改变窗格的 scrollTop。分屏重建正文时根据块类型和源码匹配已有状态，不能仅按块序号复用。
 
 ## 正文栏宽
 
