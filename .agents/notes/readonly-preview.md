@@ -24,6 +24,10 @@ Mermaid 会先在临时 SVG 中测量 HTML 标签，再把生成的 SVG 插入�
 
 Vditor 为高亮代码写入行内 max-height。固定高度时覆盖该值，由预览窗格处理纵向滚动。用长于一屏的代码块做[阅读回归](../../tests/reading.test.cjs)，检查滚轮实际改变窗格的 scrollTop。分屏重建正文时根据块类型和源码匹配已有状态，不能仅按块序号复用。
 
+## 通用文本排版
+
+通用文本和 Markdown 源码共用 CodeMirror。用 [source.css](../../src/ui/source.css) 中的 .textFile 区分文件类型，不能只看源码或阅读模式。通用文本的栏宽把手以 current.pane 为可用区域，Markdown 以 current.node 为准。空行用行内的 br 占位符识别，间距用 padding 以便 CodeMirror 测量行高。修改后用 [通用文本回归](../../tests/text.test.cjs) 检查数值和滑块同步、只读切换、拖动、恢复与原文。
+
 ## 正文栏宽
 
 即时与阅读模式的编辑器占满工作区，分屏右侧只占一半。[拖动处理](../../src/ui/navigation.js)应使用当前预览容器的宽度计算上限。正文居中，拖动一个像素改变两个像素的栏宽。双击切换铺满时保留固定宽度。

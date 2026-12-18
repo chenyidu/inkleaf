@@ -104,14 +104,14 @@ function settings() {
     ['font', '正文字体', bodyFonts],
     ['latin', '西文字体', latinFonts],
     ['size', '字号', [12, 30, 1]],
-    ['lh', '行高', [1.2, 2.6, 0.05]],
+    ['lh', '行高', [1.2, 2.6, 0.01]],
     ['gap', '段落间距', [0, 40, 1]],
+    ['invisibles', '显示不可见字符'],
     ['mono', '代码字体', codeFonts],
     ['code', '代码字号', [11, 26, 1]],
     ['syntax', '代码主题', codeStyles],
     ['wrap', '代码自动换行'],
     ['lines', '显示代码行号'],
-    ['invisibles', '显示不可见字符'],
     ['auto', '自动保存文件和本地草稿'],
     ['restore', '启动时恢复标签页'],
     ['checkUpdates', '自动检查更新'],
@@ -145,39 +145,36 @@ function settings() {
     if (type === 'select')
       for (const v of values) input.add(new Option(fontLabel(v), v))
     else input.type = type
-    let output
     if (type === 'range') {
       ;[input.min, input.max, input.step] = values
-      if (key === 'width' || key === 'side') {
-        output = el('input', box)
-        output.type = 'number'
-        output.min = input.min
-        output.max = key === 'width' ? 7680 : input.max
-        output.id = input.id + '-number'
-        output.oninput = () => {
-          if (!output.value || !output.validity.valid) return
-          input.value = output.value
-          cfg[key] = Number(output.value)
-          if (key === 'width') {
-            cfg.wide = false
-            $('#opt-wide').checked = false
-          }
-          apply()
-          schedule()
+      const output = el('input', box)
+      output.type = 'number'
+      output.min = input.min
+      output.max = key === 'width' ? 7680 : input.max
+      output.step = key === 'width' ? 1 : input.step
+      output.id = input.id + '-number'
+      output.setAttribute('aria-label', title + '数值')
+      input.value = output.value = cfg[key]
+      input.oninput = output.oninput = ({ target }) => {
+        if (!target.value || !target.validity.valid) return
+        // The typed width can exceed the current window or fall between slider ticks.
+        cfg[key] = target.valueAsNumber
+        if (target === input) output.value = input.value
+        else input.value = output.value
+        if (key === 'width') {
+          cfg.wide = false
+          $('#opt-wide').checked = false
         }
-        output.onchange = () => (output.value = cfg[key])
-      } else output = el('output', box, '', cfg[key])
-      output.value = cfg[key]
+        apply()
+        schedule()
+      }
+      output.onblur = () => (output.value = cfg[key])
+      continue
     }
     if (type === 'checkbox') input.checked = cfg[key]
     else input.value = cfg[key]
     input.oninput = () => {
-      cfg[key] =
-        type === 'checkbox'
-          ? input.checked
-          : type === 'range'
-            ? Number(input.value)
-            : input.value
+      cfg[key] = type === 'checkbox' ? input.checked : input.value
       if (key.endsWith('Updates')) {
         configureUpdates()
         schedule()
@@ -189,11 +186,6 @@ function settings() {
         for (const t of tabs) if (t.body) syncCodeLines(t, true)
       if ((key === 'theme' || key === 'syntax') && !current.editor)
         Vditor.setCodeTheme(syntax(), cdn)
-      if (output) output.value = input.value
-      if (key === 'width') {
-        cfg.wide = false
-        $('#opt-wide').checked = false
-      }
       apply()
       schedule()
     }

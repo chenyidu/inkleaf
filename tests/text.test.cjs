@@ -92,6 +92,87 @@ const saveTo = async (name) => {
   }, file(name))
   assert.ok(await p.evaluate(() => save(current, true)))
 }
+async function checkTypography() {
+  await p.click('#settings')
+  await p.selectOption('#opt-font', 'Noto Serif SC Variable')
+  await p.selectOption('#opt-latin', 'Georgia')
+  const rows = ['width', 'side', 'size', 'lh', 'gap', 'code']
+  for (const key of rows)
+    assert.ok(await p.isVisible('#opt-' + key + '-number'), key)
+  const positions = await p.evaluate(
+    (keys) =>
+      keys.map((key) => {
+        const slider = $('#opt-' + key)
+        const number = $('#opt-' + key + '-number')
+        return [
+          slider.getBoundingClientRect().x,
+          number.getBoundingClientRect().x,
+        ]
+      }),
+    rows,
+  )
+  assert.ok(
+    positions.every((pair) =>
+      pair.every((x, i) => Math.abs(x - positions[0][i]) < 1),
+    ),
+  )
+  for (const [key, value] of Object.entries({
+    size: '20',
+    lh: '1.68',
+    gap: '0',
+    width: '500',
+  })) {
+    await p.fill('#opt-' + key + '-number', value)
+    assert.equal(await p.inputValue('#opt-' + key), value)
+  }
+  await p.press('#opt-gap', 'ArrowRight')
+  assert.equal(await p.inputValue('#opt-gap-number'), '1')
+  await p.fill('#opt-gap-number', '12')
+  await p.fill('#opt-size-number', '99')
+  await p.press('#opt-size-number', 'Tab')
+  assert.equal(await p.inputValue('#opt-size-number'), '20')
+  await p.fill('#opt-lh-number', '')
+  await p.press('#opt-lh-number', 'Tab')
+  assert.equal(await p.inputValue('#opt-lh-number'), '1.68')
+  const check = async () => {
+    const style = await p.evaluate(() => {
+      const box = current.sourceBox
+      const line = box.querySelector('.cm-line')
+      const css = getComputedStyle(line)
+      return [
+        css.fontFamily,
+        css.fontSize,
+        css.lineHeight,
+        box.clientWidth,
+        getComputedStyle(box.querySelector('.cm-line:has(>br:only-child)'))
+          .paddingBottom,
+        getComputedStyle(line).paddingBottom,
+      ]
+    })
+    assert.match(style[0], /Georgia.*Noto Serif SC Variable/)
+    assert.deepEqual(style.slice(1), ['20px', '33.6px', 588, '12px', '0px'])
+    assert.equal(await text(), sample.replaceAll('\r\n', '\n'))
+    assert.equal(await p.evaluate(() => current.dirty), false)
+  }
+  await check()
+  await p.click('#done')
+  await p.click('#mode')
+  await check()
+  await p.dblclick('#widthGrip')
+  assert.ok(await p.evaluate(() => current.sourceBox.clientWidth > 588))
+  await p.dblclick('#widthGrip')
+  const grip = await p.locator('#widthGrip').boundingBox()
+  await p.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(grip.x + grip.width / 2 - 30, grip.y + grip.height / 2)
+  await p.mouse.up()
+  assert.equal(await p.evaluate(() => current.sourceBox.clientWidth), 528)
+  await p.click('#settings')
+  await p.fill('#opt-width-number', '500')
+  await p.click('#done')
+  await p.click('#sourceMode')
+  await check()
+}
 ;(async () => {
   await start([yaml])
   assert.equal(await p.inputValue('#language'), 'yaml')
@@ -103,6 +184,7 @@ const saveTo = async (name) => {
   )
   assert.equal(await text(), sample.replaceAll('\r\n', '\n'))
   await p.waitForSelector('.cm-line span[class]')
+  await checkTypography()
   await p.keyboard.press('Control+e')
   const content = () => p.locator('.cm-content:visible')
   assert.equal(await content().getAttribute('contenteditable'), 'false')
@@ -257,6 +339,14 @@ const saveTo = async (name) => {
   assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
   await p.waitForSelector('.textFile:visible .cm-highlightTab')
   await p.click('#settings')
+  assert.equal(
+    await p.locator('#opt-invisibles').evaluate((input) => {
+      let row = input.closest('label')
+      while (row && !row.matches('h3')) row = row.previousElementSibling
+      return row?.textContent
+    }),
+    '阅读排版',
+  )
   await p.uncheck('#opt-invisibles')
   await p.click('#done')
   assert.equal(
@@ -386,6 +476,17 @@ const saveTo = async (name) => {
   await p.evaluate(() => persist())
   await stop()
   await start()
+  assert.deepEqual(
+    await p.evaluate(() => [
+      cfg.size,
+      cfg.lh,
+      cfg.gap,
+      cfg.width,
+      current.sourceBox.clientWidth,
+      getComputedStyle(current.scroll).fontSize,
+    ]),
+    [20, 1.68, 12, 500, 588, '20px'],
+  )
   assert.equal(await p.inputValue('#language'), 'yaml')
   assert.equal(await content().getAttribute('contenteditable'), 'false')
   assert.ok(

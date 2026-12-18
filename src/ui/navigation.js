@@ -202,7 +202,8 @@ $('#widthGrip').ondblclick = () => {
 $('#widthGrip').onpointerdown = (e) => {
   if (e.button !== 0) return
   const grip = e.currentTarget,
-    area = current.node.getBoundingClientRect()
+    area = (current.language ? current.pane : current.node)
+      .getBoundingClientRect()
   const start = Math.min(cfg.wide ? Infinity : cfg.width, area.width - 88)
   grip.setPointerCapture(e.pointerId)
   grip.onpointermove = (ev) => {

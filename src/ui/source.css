@@ -17,7 +17,7 @@
 .docPane[data-mode='source'] > .vditor,
 .docPane:not(.textFile, [data-mode='source'], [data-mode='split']) > .sourceBox,
 .sourceActive #work .vditor-toolbar,
-.sourceActive:not(.splitActive) #widthGrip {
+.sourceActive:not(.splitActive, .textActive) #widthGrip {
   display: none !important;
 }
 .sourceBox {
@@ -34,6 +34,20 @@
 }
 .sourceBox .cm-scroller {
   font: var(--code) / 1.75 var(--mono);
+}
+.textFile .sourceBox {
+  margin-inline: auto;
+  padding-right: 32px;
+}
+:root:not(.wide) .textFile .sourceBox {
+  max-width: calc(var(--width) + 88px);
+}
+.textFile .cm-scroller {
+  font: var(--size) / var(--lh) var(--font);
+}
+/* Blank lines separate paragraphs. Keep consecutive code lines compact. */
+.textFile .cm-line:not(:last-child):has(> br:only-child) {
+  padding-bottom: var(--gap);
 }
 .sourceBox .cm-content {
   padding: 24px 0 30vh;
