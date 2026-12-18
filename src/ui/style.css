@@ -219,7 +219,6 @@ main {
   font-size: 15px;
 }
 #work {
-  anchor-name: --workspace;
   flex: 1;
   min-height: 0;
   position: relative;
@@ -239,33 +238,6 @@ main {
   background: var(--panel);
   border-radius: 7px;
   font-size: 14px;
-}
-#newDocument {
-  position: fixed;
-  position-anchor: --workspace;
-  inset: auto;
-  left: anchor(center);
-  top: anchor(center);
-  translate: -50% -50%;
-  margin: 0;
-}
-#newDocument > div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-#home #newDocument button {
-  width: 172px;
-  height: 50px;
-  padding: 0 12px;
-  justify-content: flex-start;
-}
-#newDocument svg {
-  color: var(--accent);
-}
-#newDocument small {
-  margin-left: auto;
-  color: var(--muted);
 }
 #textToolbar {
   display: flex;
@@ -317,6 +289,13 @@ main {
 }
 #spaces {
   width: 360px;
+  inset: auto 12px 30px auto;
+  margin: 0;
+  max-height: calc(100vh - 42px);
+  overflow: auto;
+}
+#spaces::backdrop {
+  background: transparent;
 }
 #closeSpaces {
   float: right;

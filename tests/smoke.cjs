@@ -146,7 +146,6 @@ async function launch(args) {
     ['新建文档', '打开文档'],
   )
   await page.click('#create')
-  await page.click('[data-type="md"]')
   await page.locator('.vditor-wysiwyg:visible .vditor-reset').click()
   await page.keyboard.insertText('新建测试')
   await page.waitForTimeout(450)

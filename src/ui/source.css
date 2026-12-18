@@ -161,6 +161,7 @@ body.tools.sourceActive:not(.fullscreen, .textActive) #sourceToolbar {
   padding: 0 10px;
 }
 
+footer #whitespace,
 footer #language {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -169,6 +170,18 @@ footer #language {
   color: var(--fg);
   cursor: pointer;
 }
+footer #whitespace {
+  gap: 4px;
+  flex-shrink: 0;
+  height: 21px;
+  white-space: nowrap;
+}
+#whitespace svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: middle;
+}
+footer #whitespace:hover,
 footer #language:hover {
   border-color: var(--accent);
 }
@@ -185,13 +198,41 @@ footer #language:hover {
 #count {
   white-space: nowrap;
 }
+footer {
+  container-type: inline-size;
+}
+@container (max-width: 570px) {
+  #paging:not([hidden]) ~ #autosave {
+    display: none;
+  }
+  #paging button {
+    min-width: 18px;
+    padding: 0;
+  }
+  #paging #pageNumber {
+    width: 4em;
+  }
+}
+@container (max-width: 440px) {
+  #whitespace svg,
+  #count {
+    display: none;
+  }
+}
+@container (max-width: 380px) {
+  footer #whitespace {
+    gap: 1px;
+    padding: 0 2px;
+  }
+  footer #language {
+    width: 72px;
+    padding-inline: 0;
+  }
+}
 @media (max-width: 940px) {
-  .textActive footer {
+  footer {
     gap: 5px;
     padding: 0 6px;
-  }
-  .textActive #encoding {
-    display: none;
   }
 }
 .textFile .cm-content[aria-readonly='true'] {

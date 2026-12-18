@@ -248,15 +248,7 @@ $('#star').onclick = toggleStar
 $('#open').onclick = $('#browse').onclick = async () =>
   openFiles(await call('choose'))
 $('#add').onclick = home
-const newDocument = $('#newDocument')
-$('#create').onclick = () => newDocument.showModal()
-newDocument.onclick = (event) => {
-  const type = event.target.closest('button')?.dataset.type
-  if (!type) return
-  newDocument.close()
-  if (type === 'md') create()
-  else create({ language: type === 'txt' ? 'plain' : type, text: '' })
-}
+$('#create').onclick = () => create()
 $('#save').onclick = () => save()
 desktop.onFull((active) => {
   document.body.classList.toggle('fullscreen', active)

@@ -47,7 +47,6 @@ sourceToolbar.onclick = (e) => {
     current.composing
   )
     return
-  if (command === 'whitespace') return openWhitespace()
   if (command === 'headings')
     return toggleHeadingMenu(
       sourceToolbar.querySelector('.sourceHeadings').hidden,

@@ -135,7 +135,13 @@ async function stop() {
   assert(!(await toolbar.isVisible()))
   await p.click('#sourceMode')
   await toolbar.waitFor({ state: 'visible' })
-  await command('whitespace')
+  assert.equal(
+    await p
+      .locator('[data-type="whitespace"], #textToolbar #whitespace')
+      .count(),
+    0,
+  )
+  await p.click('footer #whitespace')
   const beforeMarkers = await value()
   await p.check('#showSpaces')
   await p.waitForSelector('.cm-highlightSpace')
@@ -143,7 +149,7 @@ async function stop() {
   await p.click('[data-eol="CR"]')
   assert.equal(await p.evaluate(() => current.targetEol), 'CR')
   await p.click('#editMode')
-  await p.click('.vditor:visible [data-type="whitespace"]')
+  await p.click('footer #whitespace')
   await p.click('#resetEol')
   await p.waitForSelector('#spaceOverlay')
   await p.click('#mode')
@@ -153,23 +159,51 @@ async function stop() {
   await p.click('#sourceMode')
   await p.click('#add')
   await p.click('#create')
-  const bounds = await p.locator('#work').boundingBox()
-  const dialog = await p.locator('#newDocument').boundingBox()
-  assert.ok(
-    Math.abs(dialog.x + dialog.width / 2 - bounds.x - bounds.width / 2) < 1,
-    JSON.stringify({ dialog, bounds }),
-  )
-  assert.ok(
-    Math.abs(dialog.y + dialog.height / 2 - bounds.y - bounds.height / 2) < 1,
-  )
-  await p.click('#newDocument [data-type="json"]')
+  await p.waitForSelector('footer #language')
+  assert.equal(await p.inputValue('#language'), 'md')
+  const name = await p.evaluate(() => current.name)
+  assert.match(name, /\.md$/)
+  await p.selectOption('#language', 'json')
   assert.equal(await toolbar.locator('button').count(), 0)
   assert.ok(await p.isVisible('#compact'))
-  for (const language of ['json', 'yaml', 'plain']) {
+  for (const language of ['json', 'yaml', 'log', 'plain']) {
     await p.selectOption('#language', language)
+    assert.equal(
+      await p.textContent('#language option:checked'),
+      language === 'plain' ? 'TEXT' : language.toUpperCase(),
+    )
+    assert.equal(
+      await p.innerText('.tab.selected span'),
+      name.slice(0, -2) + (language === 'plain' ? 'txt' : language),
+    )
     await checkLeft(p.locator('#textToolbar'))
   }
   assert.equal(await p.locator('#sourceToolbar [data-type=diagram]').count(), 0)
+  const raw = '  # 标题\n\n正文  \n'
+  await p.keyboard.insertText(raw)
+  await p.click('footer #whitespace')
+  await p.click('[data-eol="CRLF"]')
+  await p.selectOption('#language', 'md')
+  await p.waitForFunction(
+    () => current.editor && !document.querySelector('#language').disabled,
+  )
+  assert.equal(await value(), raw)
+  assert.equal(await p.evaluate(() => current.name), name)
+  assert.equal(await p.innerText('#encoding'), 'UTF-8 · CRLF')
+  await p.selectOption('#language', 'plain')
+  assert.equal(await value(), raw)
+  assert.ok(
+    await p.evaluate(() => current.dirty && current.targetEol === 'CRLF'),
+  )
+  await app.evaluate(({ dialog }) => {
+    dialog.showSaveDialog = async (_, options) => {
+      globalThis.suggestedName = options.defaultPath
+      return { canceled: true }
+    }
+  })
+  assert.equal(await p.evaluate(() => save()), false)
+  assert.equal(await app.evaluate(() => globalThis.suggestedName), '未命名.txt')
+  assert.equal(await value(), raw)
   await p.keyboard.press('Control+Shift+m')
   assert.ok(await p.isHidden('#library'))
   await p.keyboard.press('Control+Tab')

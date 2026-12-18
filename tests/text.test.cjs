@@ -260,6 +260,8 @@ async function checkTypography() {
   await open('raw.txt')
   assert.equal(await p.locator('.cm-content script').count(), 0)
   await p.selectOption('#language', 'yaml')
+  assert.equal(await p.innerText('.tab.selected span'), 'raw.txt')
+  assert.equal(await p.evaluate(() => current.path), file('raw.txt'))
   await p.click('#mode')
   await open('read.md')
   assert.equal(await p.locator('#modes button:visible').count(), 4)
@@ -303,6 +305,27 @@ async function checkTypography() {
   await p.waitForFunction(() => documentValue(current) === 'third')
   assert.ok(await p.evaluate(() => save()))
   await open('events.log')
+  const size = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const size = win.getSize()
+    win.setSize(720, 540)
+    return size
+  })
+  await p.waitForFunction(() => innerWidth <= 720)
+  assert.ok(await p.isVisible('#whitespace'))
+  assert.ok(await p.isVisible('#language'))
+  assert.ok(
+    await p
+      .locator('footer')
+      .evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.scrollHeight <= el.clientHeight,
+      ),
+  )
+  await app.evaluate(({ BrowserWindow }, size) => {
+    BrowserWindow.getAllWindows()[0].setSize(...size)
+  }, size)
   assert.ok(await p.isDisabled('#save'))
   assert.equal(await content().getAttribute('contenteditable'), 'false')
   await p.click('#nextPage')
@@ -323,12 +346,17 @@ async function checkTypography() {
   fs.writeFileSync(spacing, '\ufeff    a  b\r\n  c\nd\r')
   await open('spacing.txt')
   const spacingBytes = fs.readFileSync(spacing)
+  assert.equal(await p.innerText('#indentStyle'), '空格缩进')
   await p.click('#whitespace')
   await p.check('#showSpaces')
   await p.click('#closeSpaces')
   await p.waitForSelector('.textFile:visible .cm-highlightSpace')
   await p.click('#mode')
   assert.ok(await p.isVisible('.textFile:visible .cm-highlightSpace'))
+  await p.click('#whitespace')
+  assert.ok(await p.isDisabled('[data-eol="CR"]'))
+  assert.ok(await p.isDisabled('[data-space="tabs"]'))
+  await p.keyboard.press('Escape')
   assert.ok(await p.isHidden('#textToolbar'))
   await p.click('#sourceMode')
   assert.ok(await p.evaluate(() => !current.dirty))
@@ -337,6 +365,7 @@ async function checkTypography() {
   await p.click('#whitespace')
   await p.click('[data-space="tabs"]')
   assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
+  assert.equal(await p.innerText('#indentStyle'), 'Tab 缩进')
   await p.waitForSelector('.textFile:visible .cm-highlightTab')
   await p.click('#settings')
   assert.equal(
@@ -395,7 +424,7 @@ async function checkTypography() {
   const newType = async (type) => {
     await p.keyboard.press('Control+t')
     await p.click('#create')
-    await p.click('[data-type="' + type + '"]')
+    await p.selectOption('#language', type)
     assert.equal(await p.inputValue('#language'), type)
     assert.ok(await p.isHidden('#sourceToolbar'))
     assert.equal(
@@ -461,7 +490,7 @@ async function checkTypography() {
   await p.waitForSelector('#syntaxStatus.error')
   await p.keyboard.press('Control+t')
   await p.click('#create')
-  await p.click('[data-type="txt"]')
+  await p.selectOption('#language', 'plain')
   assert.ok(await p.isHidden('#pretty'))
   assert.ok(await p.isHidden('#syntaxStatus'))
   await p.keyboard.insertText('name: test')

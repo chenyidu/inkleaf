@@ -1,7 +1,7 @@
 // Plain and structured documents use one CodeMirror view in both modes.
 const textLanguages = {
-  plain: '纯文本',
-  log: '日志',
+  plain: 'TEXT',
+  log: 'LOG',
   yaml: 'YAML',
   json: 'JSON',
   toml: 'TOML',
@@ -12,27 +12,73 @@ const textLanguages = {
   mdx: 'MDX',
 }
 const languageBox = $('#language')
+const markdownOption = new Option('Markdown', 'md')
+languageBox.add(markdownOption)
 for (const [value, label] of Object.entries(textLanguages))
   languageBox.add(new Option(label, value))
-languageBox.onchange = () => {
-  if (!current.language) return
-  current.syntaxMode = languageBox.value
-  current.sourceView.setLanguage(current.syntaxMode)
-  updateSyntax(current)
-  current.sourceView.focus()
+
+function draftFormat(t, language) {
+  const name = t.name.replace(/\.[^.]+$/, '') + '.' + extensionFor(language)
+  return { name, language, syntaxMode: undefined }
+}
+languageBox.onchange = async () => {
+  const t = current
+  if (!hasDocument(t) || t.saving || t.composing) return reflectText(t)
+  const language = languageBox.value === 'md' ? null : languageBox.value
+  if (t.path) {
+    if (!t.language || !language) return reflectText(t)
+    t.syntaxMode = language
+    t.sourceView.setLanguage(language)
+    updateSyntax(t)
+  } else {
+    const format = draftFormat(t, language)
+    if (!!t.language !== !!language) {
+      const text = documentValue(t)
+      clearTimeout(t.timer)
+      hideFind()
+      languageBox.disabled = true
+      try {
+        await remount(t, format, text, t.reading ? 'reading' : 'edit')
+        t.savedText = ''
+        dirty(t)
+      } finally {
+        languageBox.disabled = false
+      }
+    } else if (language) {
+      Object.assign(t, format)
+      t.sourceView.setLanguage(language)
+    }
+    drawTabs()
+    if (current === t) {
+      reflectMode(t)
+      renderNav()
+      count()
+    }
+  }
+  if (current === t && !t.reading) (t.sourceView || t.editor).focus()
   schedule()
+}
+
+function reflectIndent(text) {
+  const spaces = /^\t* /m.test(text)
+  const tabs = /^ *\t/m.test(text)
+  $('#indentStyle').textContent = tabs
+    ? spaces
+      ? '混合缩进'
+      : 'Tab 缩进'
+    : spaces
+      ? '空格缩进'
+      : '无缩进'
 }
 
 const spaces = $('#spaces')
 let spacingTab
 function openWhitespace() {
-  if (
-    !hasDocument(current) ||
-    current.reading ||
-    current.composing ||
-    current.saving
-  )
-    return
+  if (!hasDocument(current) || current.composing) return
+  for (const control of spaces.querySelectorAll(
+    'select, [data-space], [data-eol], #resetEol',
+  ))
+    control.disabled = !!(current.reading || current.saving)
   spacingTab = current
   $('#showSpaces').checked = cfg.invisibles
   $('#spaceScope').value = 'indent'
@@ -167,9 +213,16 @@ function reflectText(t) {
   const active = !!t.language
   document.body.classList.toggle('textActive', active)
   $('#paging').hidden = !t.pages
-  $('#encoding').hidden = languageBox.hidden = !active
-  if (!active) return
-  languageBox.value = t.syntaxMode || t.language
+  $('#whitespace').hidden = !hasDocument(t)
+  languageBox.hidden = !hasDocument(t) || (!!t.path && !active)
+  if (!hasDocument(t)) return
+  markdownOption.hidden = markdownOption.disabled = !!t.path
+  languageBox.title = t.path
+    ? '语法高亮 · 仅当前标签'
+    : '文件格式 · 同步更改草稿后缀'
+  languageBox.setAttribute('aria-label', t.path ? '语法高亮' : '文件格式')
+  languageBox.value = t.syntaxMode || t.language || 'md'
+  reflectIndent(documentValue(t))
   $('#encoding').textContent =
     (t.encoding || 'UTF-8') + ' · ' + (t.targetEol || t.eol || 'LF')
   if (t.pages) {

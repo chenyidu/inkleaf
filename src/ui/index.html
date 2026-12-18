@@ -126,9 +126,6 @@
           <i data-lucide="minimize-2"></i>压缩
         </button>
         <button id="validate"><i data-lucide="list-checks"></i>语法检查</button>
-        <button id="whitespace" title="空白符与换行符">
-          <i data-lucide="pilcrow"></i>空白符
-        </button>
         <button data-action="indentLess" title="减少缩进" aria-label="减少缩进">
           <i data-lucide="outdent"></i>
         </button>
@@ -152,23 +149,6 @@
           ><button id="browse">
             <i data-lucide="folder-open"></i>打开文档
           </button>
-          <dialog id="newDocument" aria-labelledby="newHeading" closedby="any">
-            <h2 id="newHeading">新建文档</h2>
-            <div>
-              <button data-type="md" autofocus>
-                <i data-lucide="file-pen-line"></i>Markdown <small>.md</small>
-              </button>
-              <button data-type="json">
-                <i data-lucide="braces"></i>JSON <small>.json</small>
-              </button>
-              <button data-type="yaml">
-                <i data-lucide="list-tree"></i>YAML <small>.yaml</small>
-              </button>
-              <button data-type="txt">
-                <i data-lucide="file-text"></i>纯文本 <small>.txt</small>
-              </button>
-            </div>
-          </dialog>
         </div>
       </div>
       <footer>
@@ -188,7 +168,16 @@
         </div>
         <button id="syntaxStatus" aria-live="polite" hidden></button>
         <span id="diskStatus" role="status" hidden>磁盘已变更</span>
-        <span id="encoding" hidden></span>
+        <button
+          id="whitespace"
+          title="空白符与换行符"
+          aria-haspopup="dialog"
+          aria-controls="spaces"
+          hidden
+        >
+          <span id="indentStyle"></span> · <span id="encoding"></span>
+          <i data-lucide="chevron-down"></i>
+        </button>
         <select
           id="language"
           title="语法高亮 · 仅当前标签"

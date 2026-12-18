@@ -388,6 +388,7 @@ function modified(t, value = documentValue(t)) {
 function dirty(t) {
   if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
   const value = documentValue(t)
+  if (t === current) reflectIndent(value)
   if (t === current && t.language) updateSyntax(t)
   if (t === current && !t.reading) queueFind(value)
   t.saved = false
@@ -441,18 +442,19 @@ function updateImages(t) {
     }
   }
 }
+function extensionFor(language) {
+  return language === 'plain' ? 'txt' : language || 'md'
+}
 async function create(data = {}, top = 0) {
   const t = {
     ...data,
     name:
-      data.name ||
-      '未命名 ' +
-        ++sequence +
-        (data.language
-          ? '.' + (data.language === 'plain' ? 'txt' : data.language)
-          : '.md'),
+      data.name || '未命名 ' + ++sequence + '.' + extensionFor(data.language),
     dirty: false,
     fold: new Set(),
+  }
+  if (!t.path && t.syntaxMode) {
+    Object.assign(t, draftFormat(t, t.syntaxMode))
   }
   if (current?.home) tabs.splice(tabs.indexOf(current), 1)
   tabs.push(t)
@@ -649,7 +651,7 @@ async function save(t = current, as = false, automatic = false) {
         old,
         value,
         as,
-        language === 'plain' ? 'txt' : language,
+        extensionFor(language),
         automatic,
         targetEol,
       )
@@ -668,16 +670,7 @@ async function save(t = current, as = false, automatic = false) {
         if (t.review) endReview(t)
         if (t === current) hideFind()
         if (!!t.language !== !!result.language) {
-          releaseEditors(t)
-          Object.assign(t, result, {
-            text: live,
-            mode: 'edit',
-            reading: false,
-            syntaxMode: undefined,
-            position: null,
-          })
-          if (t.language) mountText(t, 'source')
-          else await mountMarkdown(t, 'edit')
+          await remount(t, result, live, 'edit')
         } else {
           Object.assign(t, result)
           if (t.language) {
@@ -832,6 +825,19 @@ function removeTab(t) {
   if (!tabs.length) home()
   else activate(t === current ? tabs[Math.min(i, tabs.length - 1)] : current)
 }
+async function remount(t, data, text, mode) {
+  releaseEditors(t)
+  Object.assign(t, data, {
+    text,
+    mode: 'edit',
+    reading: false,
+    syntaxMode: undefined,
+    position: null,
+    serialized: null,
+  })
+  if (t.language) mountText(t, mode)
+  else await mountMarkdown(t, mode)
+}
 function releaseEditors(t) {
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)
@@ -975,12 +981,6 @@ function restoreScroll(t) {
 }
 function inserts() {
   return [
-    {
-      name: 'whitespace',
-      tip: '空白符与换行符',
-      icon: '<b>¶</b>',
-      click: openWhitespace,
-    },
     {
       name: 'diagram',
       tip: '插入 Mermaid 图表',
