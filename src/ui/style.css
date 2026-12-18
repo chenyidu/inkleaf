@@ -100,8 +100,26 @@ header button {
   background: #df3441;
   color: white;
 }
-#title,
-#path,
+#title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  white-space: pre;
+  overflow: hidden;
+}
+.titleDirectory,
+.titleFile {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titleFile {
+  flex: none;
+  max-width: 100%;
+}
+.titleDirty {
+  flex: none;
+}
+
 .label,
 .tab span {
   white-space: nowrap;
@@ -376,14 +394,33 @@ main {
   border-color: var(--accent);
 }
 footer {
+  justify-content: flex-end;
+  position: relative;
   height: 25px;
   padding: 0 14px;
   color: var(--muted);
   font-size: 11px;
   gap: 16px;
 }
-#path {
+#statusTip {
+  color: inherit;
+  font: inherit;
+  height: 22px;
+  padding: 0 5px;
+  position: absolute;
+  transform: translateX(-50%);
+  width: max-content;
+  white-space: nowrap;
   cursor: pointer;
+  user-select: none;
+  visibility: hidden;
+}
+#statusTip kbd {
+  font: inherit;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
 }
 [hidden] {
   display: none !important;
@@ -632,7 +669,10 @@ select {
   transform: translateY(-50%);
   height: 84px;
   width: 22px;
-  right: max(10px, calc((var(--preview-width) - var(--width) - 88px) / 2 + 10px));
+  right: max(
+    10px,
+    calc((var(--preview-width) - var(--width) - 88px) / 2 + 10px)
+  );
   z-index: 4;
 }
 .splitActive #widthGrip {

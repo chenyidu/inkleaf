@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src inkimg: https: http: data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; frame-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src inkimg: https: http: data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <title>InkLeaf</title>
     <link rel="stylesheet" href="../vendor/vditor/dist/index.css" />
@@ -44,8 +44,15 @@
     <script defer src="matching.js"></script>
     <script defer src="find.js"></script>
     <script defer src="updates.js"></script>
+    <script defer src="tips.js"></script>
     <script defer src="navigation.js"></script>
     <link rel="stylesheet" href="ai.css" />
+    <script defer src="ai-tools.js"></script>
+    <script defer src="ai-composer.js"></script>
+    <script defer src="ai-review.js"></script>
+    <script defer src="ai-context.js"></script>
+    <script defer src="ai-messages.js"></script>
+    <script defer src="ai-notes.js"></script>
     <script defer src="ai.js"></script>
   </head>
   <body>
@@ -81,7 +88,13 @@
       <button id="search" title="查找替换 Ctrl+F">
         <i data-lucide="search"></i>
       </button>
-      <button id="aiToggle" title="AI 助手" aria-expanded="false">AI</button>
+      <button
+        id="aiToggle"
+        title="AI 助手 · Alt+Q 在正文中唤起"
+        aria-expanded="false"
+      >
+        AI
+      </button>
       <button id="settings" title="设置"><i data-lucide="settings"></i></button>
       <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
       <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
@@ -155,7 +168,7 @@
         </div>
       </div>
       <footer>
-        <span id="path"></span>
+        <button id="statusTip" title="查看全部操作提示" hidden></button>
         <div id="paging" hidden>
           <button id="prevPage" title="上一页" aria-label="上一页">‹</button>
           <span>只读</span>
@@ -245,10 +258,82 @@
         </div>
       </div>
     </main>
+    <div
+      id="aiReview"
+      role="region"
+      aria-label="AI 修改建议"
+      tabindex="-1"
+      hidden
+    >
+      <div class="aiRow">
+        <strong id="aiReviewTitle"></strong>
+        <span id="aiVersions" hidden
+          ><button title="上一版" id="aiPrevVersion">‹</button><span></span
+          ><button title="下一版" id="aiNextVersion">›</button></span
+        >
+        <button id="aiDiff" hidden>看差异</button>
+        <button id="aiDiscard">放弃 <kbd>Esc</kbd></button>
+        <button id="aiAccept" class="aiPrimary">接受 <kbd>Tab</kbd></button>
+      </div>
+      <div id="aiBefore" aria-label="原文"></div>
+      <div id="aiAfter" aria-label="建议稿"></div>
+      <div id="aiChanges" aria-label="逐段选择修改" hidden></div>
+      <form id="aiRefine" hidden>
+        <input
+          id="aiRefineText"
+          aria-label="继续修改"
+          placeholder="继续修改，例如「再精简一点」"
+          autocomplete="off"
+          required
+        />
+        <button title="按 Enter 继续修改">继续修改</button>
+      </form>
+    </div>
+    <div
+      id="aiInline"
+      class="aiComposer"
+      role="group"
+      aria-label="选区提问"
+      hidden
+    >
+      <textarea
+        id="aiInlinePrompt"
+        rows="2"
+        aria-label="针对选区输入问题"
+        placeholder="问问 AI，或输入 @ 选择指令"
+      ></textarea>
+      <div class="aiRow">
+        <button
+          id="aiInlineAttach"
+          title="引用打开的文档"
+          aria-label="引用打开的文档"
+        >
+          <i data-lucide="paperclip"></i>
+        </button>
+        <button
+          id="aiInlineCommands"
+          class="aiMention"
+          title="快捷指令"
+          aria-label="选区快捷指令"
+        >
+          @
+        </button>
+        <select id="aiInlineSource" aria-label="切换 AI 来源或模型"></select>
+        <span id="aiInlineSize"></span>
+        <button id="aiInlineExpand">展开</button>
+        <button id="aiInlineRun" class="aiPrimary">发送</button>
+      </div>
+    </div>
+    <div
+      id="aiQuick"
+      popover="manual"
+      role="listbox"
+      aria-label="快捷指令"
+    ></div>
     <div id="aiPanel" hidden aria-label="AI 助手">
       <div id="aiGrip" title="拖动调整宽度，双击复位"></div>
       <div class="aiRow">
-        <strong>AI 助手</strong>
+        <strong>AI</strong>
         <select id="aiProvider" aria-label="AI 来源">
           <option value="yuanbao">腾讯元宝 · 网页</option>
           <option value="qianwen">千问 · 网页</option>
@@ -256,66 +341,165 @@
           <option value="doubao">豆包 · 网页</option>
           <option value="api">自定义 API</option>
         </select>
+        <div id="aiSessions" hidden>
+          <button id="aiHistoryToggle" title="会话历史" aria-expanded="false">
+            <i data-lucide="history"></i>
+          </button>
+          <button id="aiNew" title="新建会话">
+            <i data-lucide="square-pen"></i>
+          </button>
+        </div>
+        <button id="aiManage" title="自定义指令">
+          <i data-lucide="sliders-horizontal"></i>
+        </button>
         <button id="aiConfig" title="AI 设置">
           <i data-lucide="settings"></i>
         </button>
         <button id="aiClose" title="关闭 AI 助手">×</button>
       </div>
-      <div id="aiQuick"></div>
-      <textarea
-        id="aiPrompt"
-        rows="2"
-        aria-label="指令"
-        placeholder="输入问题或自定义指令…"
-      ></textarea>
-      <div class="aiRow">
-        <select id="aiScope" aria-label="发送范围">
-          <option value="selection">选中文本</option>
-          <option value="document">文档全文</option>
-          <option value="none">仅问题</option>
-        </select>
-        <span id="aiSize"></span>
-        <button id="aiRun" class="aiPrimary">复制提示词</button>
+      <div id="aiHistoryRow" class="aiRow" hidden>
+        <select id="aiHistory" aria-label="会话历史"></select>
+        <button id="aiDelete" title="删除当前会话">删除</button>
       </div>
-      <div id="aiStatus" role="status"></div>
       <div id="aiWebTools" class="aiRow">
-        <button id="aiLoad">加载网页</button>
-        <button id="aiManual">复制提示词</button>
-        <button id="aiAuto" title="切换快捷指令自动填入">自动填入</button>
+        <button id="aiLoad">重新加载</button>
         <button id="aiBrowser">浏览器打开 ↗</button>
       </div>
       <div id="aiWeb"></div>
-      <details id="aiOriginal" hidden>
-        <summary>对照原选区</summary>
-        <pre></pre>
-      </details>
-      <div id="aiAnswer" hidden></div>
-      <div class="aiRow" id="aiActions" hidden>
-        <button id="aiRetry">重新生成</button>
-        <button id="aiCopy">复制</button>
-        <button id="aiInsert">插入</button>
-        <button id="aiReplace">替换选中</button>
+      <div id="aiThread" hidden aria-label="对话内容">
+        <div id="aiPast"></div>
+        <div id="aiQuestion"></div>
+        <div id="aiAnswer"></div>
+        <details id="aiOriginal" hidden>
+          <summary>对照原选区</summary>
+          <pre></pre>
+        </details>
+        <div class="aiRow aiMessageTools" id="aiActions" hidden>
+          <button id="aiRetry">重新生成</button>
+          <button id="aiCopy">复制</button>
+          <button id="aiInsert">插入</button>
+          <button id="aiReplace">替换选中</button>
+          <button id="aiToCursor" hidden>插入光标处</button>
+        </div>
+      </div>
+      <div id="aiSelectionTools" popover="manual">
+        <button>复制</button><button>插入正文</button><button>引用追问</button>
+      </div>
+      <div id="aiEditing" hidden>
+        编辑后将新建会话 <button>取消编辑</button>
+      </div>
+      <div id="aiStatus" role="status"></div>
+      <div id="aiComposer" class="aiComposer">
+        <button id="aiSelectionSize" hidden title="移除选区引用"></button>
+        <textarea
+          id="aiPrompt"
+          rows="2"
+          aria-label="指令"
+          placeholder="输入问题，@ 指令，# 引用文档"
+        ></textarea>
+        <div class="aiRow">
+          <button
+            id="aiAttach"
+            title="引用打开的文档"
+            aria-label="引用打开的文档"
+          >
+            <i data-lucide="paperclip"></i>
+          </button>
+          <button
+            id="aiCommands"
+            class="aiMention"
+            title="快捷指令"
+            aria-label="快捷指令"
+          >
+            @
+          </button>
+          <select id="aiProfiles" aria-label="切换 API 模型" hidden></select>
+          <button id="aiExpand">展开</button>
+          <button id="aiRun" class="aiPrimary">发送</button>
+        </div>
       </div>
     </div>
-    <dialog id="aiConsent" aria-label="启用网页填充">
+    <dialog id="aiCommandDialog" aria-label="自定义指令" closedby="any">
+      <form id="aiCommandForm">
+        <h2>自定义指令</h2>
+        <select id="aiCommandList" aria-label="选择自定义指令"></select>
+        <label
+          >指令名称<input
+            id="aiCommandName"
+            maxlength="24"
+            required
+            placeholder="例如 技术评审"
+        /></label>
+        <label
+          >输出位置<select id="aiCommandMode">
+            <option value="chat">侧栏回答</option>
+            <option value="replace">原位替换</option>
+            <option value="insert">光标插入</option>
+          </select></label
+        >
+        <textarea
+          id="aiCommandText"
+          required
+          maxlength="10000"
+          rows="6"
+          placeholder="输入给模型的提示词，提问内容和引用材料会在发送时自动追加。"
+          aria-label="提示词"
+        ></textarea>
+        <p id="aiCommandError" role="status"></p>
+        <div class="aiRow">
+          <button type="button" id="aiCommandDelete">删除</button>
+          <button type="button" id="aiCommandCancel">取消</button>
+          <button class="aiPrimary" id="aiCommandSave">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="aiReferences" aria-label="引用打开的文档" closedby="any">
+      <h2>引用打开的文档</h2>
+      <p>引用当前内容的快照，发送时附上文件名和所选内容。</p>
+      <div id="aiFiles"></div>
+      <div class="aiRow"><button id="aiFilesClose">关闭</button></div>
+    </dialog>
+    <dialog id="aiDeleteDialog" aria-label="删除会话">
       <form method="dialog">
-        <h2>启用网页填充</h2>
-        <p id="aiConsentText"></p>
+        <h2>删除当前会话？</h2>
+        <p>本机会话记录和已提交的材料将一并删除，无法恢复。</p>
         <div class="aiRow">
           <button value="cancel" autofocus>取消</button>
-          <button value="allow" class="aiPrimary">允许并填入</button>
+          <button value="delete" class="aiPrimary">删除会话</button>
         </div>
+      </form>
+    </dialog>
+    <dialog id="aiPreviewPrompt" aria-label="提示词预览" closedby="any">
+      <form method="dialog">
+        <button aria-label="关闭">×</button>
+        <pre></pre>
+      </form>
+    </dialog>
+    <dialog id="allTips" closedby="any">
+      <form method="dialog">
+        <h2>操作提示<button aria-label="关闭">×</button></h2>
+        <div></div>
       </form>
     </dialog>
     <dialog id="aiSettings" closedby="any">
       <form id="aiForm">
         <h2>AI 设置</h2>
+        <div class="aiRow">
+          <select id="aiProfile" aria-label="保存的模型"></select
+          ><button type="button" id="aiRemoveProfile">删除配置</button>
+        </div>
         <p>
           支持 OpenAI 兼容的 Chat Completions 接口。费用及用量由服务商决定。
         </p>
         <label
           >API 地址<input required id="aiBase" placeholder="https://…/v1"
         /></label>
+        <label id="aiHttpWarning" hidden
+          ><span
+            ><input id="aiHttp" type="checkbox" />允许此地址使用
+            HTTP。密钥、问题和文档内容将以明文传输，请仅在可信网络使用。</span
+          ></label
+        >
         <label
           >模型名称<input required id="aiModel" placeholder="例如 qwen-plus"
         /></label>

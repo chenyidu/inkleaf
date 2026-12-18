@@ -176,6 +176,16 @@ async function save(
 }
 function start() {
   const state = path.join(app.getPath('userData'), 'session.json')
+  // An opaque sandbox cannot read file: scripts. Expose only the two
+  // bundled scripts needed for the offline diagram preview.
+  protocol.handle('inkchart', ({ url }) => {
+    const asset = new Map([
+      ['inkchart://preview/mermaid.js', 'vendor/vditor/dist/js/mermaid/mermaid.min.js'],
+      ['inkchart://preview/render.js', 'ui/ai-diagram.js'],
+    ]).get(url)
+    if (!asset) return new Response(null, { status: 404 })
+    return net.fetch(pathToFileURL(path.join(__dirname, asset)).href)
+  })
   protocol.handle('inkimg', (req) => {
     const url = new URL(req.url),
       dir = images.get(url.hostname),
@@ -332,7 +342,7 @@ function start() {
       }
       return dest
     },
-    action: async (a, invisibles) => {
+    action: async (a, invisibles, readOnly) => {
       switch (a) {
         case 'min':
           win.minimize()
@@ -366,31 +376,13 @@ function start() {
           break
         case 'menu': {
           const items = [
-            'undo',
-            'redo',
-            'cut',
-            'copy',
-            'paste',
-            'selectAll',
-          ].map((role) => ({ role }))
-          if (typeof invisibles === 'boolean')
-            items.push(
-              { type: 'separator' },
-              {
-                label: 'AI',
-                submenu: [
-                  '总结文档',
-                  '解释选中',
-                  '扩写',
-                  '缩写',
-                  '润色',
-                  '翻译',
-                ].map((label) => ({
-                  label,
-                  click: () => wc.send('aiAction', label),
-                })),
-              },
-            )
+            { role: 'cut', label: '剪切' },
+            { role: 'copy', label: '复制' },
+            { role: 'paste', label: '粘贴' },
+            { role: 'selectAll', label: '全选' },
+          ].filter(
+            ({ role }) => !readOnly || role === 'copy' || role === 'selectAll',
+          )
           if (typeof invisibles === 'boolean')
             items.push(
               { type: 'separator' },

@@ -18,3 +18,7 @@
 4. 无本地修改时应用新内容。存在本地修改或读取失败时保留编辑器内容，标记 `external` 并暂停该标签的自动保存。只有接受候选内容后，`finishReload` 才能推进基线。
 
 排查时用[通用文本回归](../../tests/text.test.cjs)区分文本变化、磁盘变化和界面提示。覆盖本地修改与外部写入竞争时，可参考[文档保存回归技能](../skills/inkleaf-verify-persistence/SKILL.md)。
+
+编码弹窗的 `close` 事件异步派发。连续切换保存编码时，在实际打开弹窗时绑定标签，处理关闭事件时仅在弹窗仍关闭时解除绑定，避免上一次关闭清空新目标。
+
+即时模式接受 AI 改写后，自动保存会推进渲染基线。用 undoProjection 保留这次改写前的渲染值和 Markdown，避免撤销时通过 Vditor 重序列化补出末尾换行。测试撤销后应等待 savedText 与 documentValue 一致，不能只检查 dirty 和 saving，编辑器变更通知可能稍后才到。

@@ -27,6 +27,8 @@ let cfg = {
   wrap: false,
   lines: false,
   invisibles: false,
+  tips: true,
+  fullPath: true,
   restore: true,
   checkUpdates: true,
   downloadUpdates: true,
@@ -107,6 +109,8 @@ function settings() {
     ['lh', '行高', [1.2, 2.6, 0.01]],
     ['gap', '段落间距', [0, 40, 1]],
     ['mono', '代码字体', codeFonts],
+    ['tips', '显示状态栏操作提示'],
+    ['fullPath', '标题栏显示文件完整路径'],
     ['code', '代码字号', [11, 26, 1]],
     ['syntax', '代码主题', codeStyles],
     ['wrap', '代码自动换行'],
@@ -179,6 +183,12 @@ function settings() {
         schedule()
         return
       }
+      if (key === 'tips' || key === 'fullPath') {
+        if (key === 'fullPath') drawTitle()
+        else statusTips()
+        schedule()
+        return
+      }
       if (key === 'auto') setAuto(cfg.auto)
       if (key === 'lines' || key === 'wrap')
         for (const t of tabs) if (t.body) syncCodeLines(t, true)
@@ -239,6 +249,18 @@ function schedule() {
 function name(t) {
   return t.path ? basename(t.path) : t.home ? '新标签页' : t.name
 }
+function drawTitle() {
+  const title = $('#title')
+  const file = name(current)
+  const directory =
+    cfg.fullPath && current.path ? current.path.slice(0, -file.length) : ''
+  title.replaceChildren()
+  if (current.dirty) el('span', title, 'titleDirty', '● ')
+  if (directory) el('span', title, 'titleDirectory', directory)
+  el('span', title, 'titleFile', file + ' - InkLeaf')
+  document.title = title.textContent
+  title.title = directory + file
+}
 function drawTabs() {
   const list = $('#tabs')
   list.replaceChildren()
@@ -273,9 +295,8 @@ function drawTabs() {
     }
   }
   $('.selected')?.scrollIntoView({ inline: 'nearest' })
-  $('#title').textContent = document.title =
-    (current.dirty ? '● ' : '') + name(current) + ' - InkLeaf'
-  $('#path').textContent = current.path || ''
+  drawTitle()
+  statusTips()
   $('#compare').disabled = !current.path
   $('#star').disabled = !current.path
   $('#star').classList.toggle('on', stars.includes(current.path))
@@ -562,6 +583,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.scroll = t.body
           t.raw = normalizeText(t.text)
           t.savedText = t.draft ? '' : t.raw
+          t.undoProjection = null
           t.baseline = v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)

@@ -202,6 +202,18 @@ export function mount(
     text: () => (cachedText ??= view.state.doc.toString()),
     focus: () => view.focus(),
     selection: () => view.state.selection.main,
+    caretBox(head, backward) {
+      if (head > view.state.doc.length) return null
+      return view.coordsAtPos(head, backward ? 1 : -1)
+    },
+    rangeBox(from, to) {
+      if (to > view.state.doc.length) return null
+      const first = view.coordsAtPos(from, 1)
+      const last = view.coordsAtPos(to, -1)
+      return first && last
+        ? { left: first.left, top: first.top, bottom: last.bottom }
+        : first || last
+    },
     restoreSelection({ anchor, head }) {
       const end = view.state.doc.length
       view.dispatch({

@@ -13,6 +13,8 @@ function documentValue(t) {
   if (usesSource(t) && t.sourceView) return t.sourceView.text()
   const rendered = t.editor.getValue()
   if (rendered === t.baseline) return t.raw
+  // Saving advances the baseline. Undo must still recover the exact pre-edit source.
+  if (rendered === t.undoProjection?.rendered) return t.undoProjection.text
   if (t.serialized?.rendered !== rendered)
     t.serialized = {
       rendered,
@@ -23,6 +25,7 @@ function documentValue(t) {
 function project(t, text, clearStack = true) {
   clearTimeout(t.previewTimer)
   if (text === t.raw && t.editor.getValue() === t.baseline) return
+  t.undoProjection = null
   t.editor.setValue(text, clearStack)
   t.raw = text
   t.baseline = t.editor.getValue()

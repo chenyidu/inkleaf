@@ -24,6 +24,22 @@ let app
   await page.waitForFunction(
     () => typeof loaded !== 'undefined' && loaded && tabs.length === 3,
   )
+  const checkTitle = async (expected) => {
+    assert.equal(await page.textContent('#title'), expected + ' - InkLeaf')
+    assert.equal(await page.title(), expected + ' - InkLeaf')
+  }
+  await checkTitle(files[2])
+  assert.equal(
+    await page.textContent('#tabs .selected span'),
+    path.basename(files[2]),
+  )
+  assert.ok(!(await page.textContent('footer')).includes(temp))
+  await page.click('#settings')
+  await page.uncheck('#opt-fullPath')
+  await checkTitle(path.basename(files[2]))
+  await page.check('#opt-fullPath')
+  await checkTitle(files[2])
+  await page.click('#done')
   const menu = async (index) => {
     await page.locator('#tabs .tab').nth(index).click({ button: 'right' })
     await page.waitForSelector('#tabMenu')
@@ -64,6 +80,7 @@ let app
   await page.keyboard.press('Escape')
   await close(1, 'right')
   await waitCount(2)
+  await checkTitle(files[1])
   assert.deepEqual(await paths(), files.slice(0, 2))
   await close(0, 'others')
   await waitCount(1)

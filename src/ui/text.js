@@ -129,7 +129,8 @@ $('#encodingForm').onsubmit = (event) => {
   else t.editor.focus()
 }
 encodingDialog.onclose = () => {
-  encodingTab = null
+  // A queued close event can arrive after the next dialog opens.
+  if (!encodingDialog.open) encodingTab = null
 }
 function eolMarker(t) {
   const eol = t?.targetEol || t?.eol || 'LF'
@@ -151,8 +152,10 @@ function reflectFileOptions(t) {
 // Let the picker finish handling the option click before enabling light dismiss.
 function showStatusDialog(dialog, t) {
   requestAnimationFrame(() => {
-    if (t === current && hasDocument(t) && !t.reading && !dialog.open)
+    if (t === current && hasDocument(t) && !t.reading && !dialog.open) {
+      if (dialog === encodingDialog) encodingTab = t
       dialog.showModal()
+    }
   })
 }
 function changeFileOption(event) {
@@ -170,7 +173,6 @@ function changeFileOption(event) {
       !t.reading &&
       (value === 'more' || (reopen && reopen !== 'auto'))
     ) {
-      encodingTab = t
       const reason = $('#encodingReason')
       reason.hidden = !reopen
       reason.textContent = !reopen

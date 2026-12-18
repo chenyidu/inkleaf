@@ -398,6 +398,8 @@ async function checkTypography() {
       await p.inputValue('#encoding'),
     )
     await p.selectOption('#saveEncoding', label)
+    await p.waitForSelector('#encodingDialog[open]')
+    assert.ok(await p.evaluate(() => encodingTab === current))
     await p.click(
       cancel ? '#cancelEncoding' : '#encodingForm button[type="submit"]',
     )

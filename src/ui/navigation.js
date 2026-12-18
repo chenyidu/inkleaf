@@ -264,7 +264,6 @@ window.addEventListener('blur', () => {
   if ($('#prefs').open) $('#prefs').close()
 })
 $('#done').onclick = () => $('#prefs').close()
-$('#path').onclick = () => current.path && call('reveal', current.path)
 for (const a of ['max', 'min', 'full', 'pin', 'close'])
   $('#' + a).onclick = async () => {
     const state = await call('action', a)
@@ -286,9 +285,14 @@ window.oncontextmenu = (e) => {
   const documentMenu =
     e.target.closest('.docPane') &&
     !e.target.closest('input,textarea,.vditor-toolbar')
-  if (documentMenu || e.target.closest('[contenteditable],input')) {
+  if (documentMenu || e.target.closest('[contenteditable],input,textarea')) {
     e.preventDefault()
-    call('action', 'menu', documentMenu ? !!cfg.invisibles : null)
+    const readOnly = documentMenu
+      ? current.reading ||
+        !!current.pages ||
+        (current.mode === 'split' && current.body.contains(e.target))
+      : !!e.target.readOnly
+    call('action', 'menu', documentMenu ? !!cfg.invisibles : null, readOnly)
   }
 }
 window.ondragover = (e) => e.preventDefault()
@@ -308,7 +312,7 @@ window.addEventListener(
   (e) => {
     if (
       !current ||
-      e.target.closest?.('#aiPanel') ||
+      e.target.closest?.('#aiPanel, #aiInline, #aiReview') ||
       $('dialog[open]') ||
       tabMenu.matches(':popover-open') ||
       e.isComposing
