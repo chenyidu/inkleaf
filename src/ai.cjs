@@ -138,7 +138,8 @@ function assistant(win) {
   const chats = history()
   const info = () => ({
     index,
-    profiles: profiles.map(({ base, model, httpBase, secret }) => ({
+    profiles: profiles.map(({ base, model, httpBase, secret, alias }) => ({
+      alias,
       base,
       model,
       httpBase,
@@ -158,6 +159,7 @@ function assistant(win) {
     const next = {
       base,
       model,
+      alias: input.alias?.trim().slice(0, 48),
       local: !!input.local,
       httpBase: input.allowHttp === true ? base : undefined,
     }
@@ -300,11 +302,66 @@ function assistant(win) {
       fs.writeFileSync(target + '.tmp', bytes, { mode: 0o600 })
       fs.renameSync(target + '.tmp', target)
     },
+    async aiSearch(query) {
+      const needle = query.toLowerCase().trim(),
+        matches = []
+      for (const item of await chats.list()) {
+        if (item.title.toLowerCase().includes(needle)) {
+          matches.push(item.id)
+          continue
+        }
+        try {
+          const { turns } = await chats.read(item.id)
+          if (
+            turns.some((turn) =>
+              [turn.prompt, turn.answer].some((v) =>
+                v?.toLowerCase().includes(needle),
+              ),
+            )
+          )
+            matches.push(item.id)
+        } catch {}
+      }
+      return matches
+    },
     aiHistory() {
       return chats.list()
     },
     async aiConversation(id) {
       return (await chats.read(id)).turns
+    },
+    aiEditHistory(id, title, pinned) {
+      if (active) throw Error('请先停止生成')
+      return chats.edit(id, title, pinned)
+    },
+    aiReorder(i, d) {
+      if (!profiles[i] || !profiles[i + d] || Math.abs(d) !== 1) return info()
+      const next = profiles.slice()
+      ;[next[i], next[i + d]] = [next[i + d], next[i]]
+      return selectProfile(next, next.indexOf(profiles[index]), config.local)
+    },
+    async aiModels(input) {
+      const entry = settings({ ...input, model: 'list' })
+      const url = endpoint(entry).replace(/chat\/completions$/, 'models')
+      const headers = entry.secret
+        ? {
+            Authorization:
+              'Bearer ' +
+              safeStorage.decryptString(Buffer.from(entry.secret, 'base64')),
+          }
+        : {}
+      const res = await session.fromPartition('ai-api').fetch(url, {
+        headers,
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      })
+      if (!res.ok) throw Error('获取模型失败 HTTP ' + res.status)
+      const data = await res.json()
+      return (data.data || [])
+        .map((x) => x.id)
+        .filter((x) => typeof x === 'string')
+        .slice(0, 2000)
     },
     aiDelete(id) {
       if (active) throw Error('请先停止生成')

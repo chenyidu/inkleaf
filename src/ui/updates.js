@@ -1,5 +1,5 @@
 let updatePhase
-function showUpdate({ version, phase, target, notes, percent }) {
+function showUpdate({ version, phase, target, notes, percent, reason, delay }) {
   const message = {
     disabled: '开发或隔离环境，更新已停用',
     idle: '从 GitHub 获取更新',
@@ -8,7 +8,9 @@ function showUpdate({ version, phase, target, notes, percent }) {
     available: '发现新版本 ' + target,
     downloading: '正在下载 ' + target + ' · ' + percent + '%',
     ready: '版本 ' + target + ' 已就绪',
-    error: '更新失败，请检查网络或稍后重试',
+    error:
+      (reason || '更新失败，请重新检查') +
+      (delay ? ' · ' + delay + ' 分钟后重试' : ''),
   }[phase]
   $('#updateStatus').textContent = 'v' + version + ' · ' + message
   $('#checkUpdate').disabled = [

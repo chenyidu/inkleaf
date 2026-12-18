@@ -84,6 +84,8 @@ function updates(version, notify, engine) {
       download: cfg.downloadUpdates !== false,
       install: cfg.installUpdates !== false,
     }
+    clearTimeout(retry)
+    failures = 0
     clearTimeout(timer)
     clearInterval(interval)
     if (engine && settings.check) {
@@ -94,6 +96,8 @@ function updates(version, notify, engine) {
     }
     return state
   }
+  let failures = 0,
+    retry
   let details
   engine?.on('download-progress', ({ percent }) => {
     if (state.phase === 'downloading')
@@ -102,11 +106,13 @@ function updates(version, notify, engine) {
   async function run(action) {
     if (!engine || busy || pending) return state
     const id = generation
+    clearTimeout(retry)
     busy = true
     try {
       send('checking')
       const result = await engine.checkForUpdates()
       if (id !== generation) return
+      if (!result?.isUpdateAvailable) failures = 0
       if (!result?.isUpdateAvailable) return send('current')
       const info = result.updateInfo
       details = { target: info.version, notes: info.releaseNotes }
@@ -121,10 +127,24 @@ function updates(version, notify, engine) {
       if ((await digest(path)) !== info.files[0].sha512)
         throw Error('下载校验失败')
       if (id !== generation) return
+      failures = 0
       pending = info.files[0]
       send('ready', details)
-    } catch {
-      if (id === generation) send('error')
+    } catch (err) {
+      if (id === generation) {
+        const delay =
+          action === 'auto' && settings.check && [1, 5, 15][failures++]
+        if (delay) {
+          retry = setTimeout(() => run('auto'), delay * 60000)
+          retry.unref()
+        }
+        send('error', {
+          reason: /签名|校验|signature|digest/i.test(err.message)
+            ? '更新校验失败，已停止安装，请重新检查'
+            : '获取更新失败，请检查网络或代理后重试',
+          delay,
+        })
+      }
     } finally {
       busy = false
     }

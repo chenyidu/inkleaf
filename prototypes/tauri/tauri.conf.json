@@ -1,0 +1,38 @@
+{
+  "productName": "InkLeaf Lab",
+  "version": "0.1.0",
+  "identifier": "local.inkleaf.webviewlab",
+  "build": {
+    "frontendDist": "../../dist/temp/tauri/frontend"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "useLocalToolsDir": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "../../src/ui/icon.ico"
+    ],
+    "license": "Apache-2.0",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      }
+    }
+  }
+}

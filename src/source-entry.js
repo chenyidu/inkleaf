@@ -1,4 +1,11 @@
-import { indentLess, indentMore, undo, redo } from '@codemirror/commands'
+import {
+  undoDepth,
+  redoDepth,
+  indentLess,
+  indentMore,
+  undo,
+  redo,
+} from '@codemirror/commands'
 export { validate, beautify } from './structured.js'
 import { formatSource, insertMarkdown } from './source-format.js'
 import { basicSetup, EditorView } from 'codemirror'
@@ -201,7 +208,9 @@ export function mount(
     lines: () => view.state.doc.lines,
     text: () => (cachedText ??= view.state.doc.toString()),
     focus: () => view.focus(),
+    atCoords: (coords) => view.posAtCoords(coords),
     selection: () => view.state.selection.main,
+    hasHistory: () => undoDepth(view.state) + redoDepth(view.state) > 0,
     caretBox(head, backward) {
       if (head > view.state.doc.length) return null
       return view.coordsAtPos(head, backward ? 1 : -1)

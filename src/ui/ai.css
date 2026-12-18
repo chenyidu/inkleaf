@@ -925,3 +925,47 @@ body {
   max-height: 6em;
   overflow: auto;
 }
+
+#aiRefCard {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--fg);
+  background: var(--bg);
+  box-shadow: 0 8px 28px #0002;
+  width: min(380px, 85vw);
+  font-size: 13px;
+}
+#aiRefCard pre {
+  max-height: 25vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#chatsDialog {
+  width: min(560px, 90vw);
+}
+#chatResults {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 10px 0;
+}
+#chatsDialog input:not([type='checkbox']) {
+  padding: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  flex: 1;
+}
+#chatResults .aiRow {
+  margin: 6px 0;
+}
+#aiSettings,
+#aiCommandDialog {
+  max-height: 88vh;
+  overflow: auto;
+}

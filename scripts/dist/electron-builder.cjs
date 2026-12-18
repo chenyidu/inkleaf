@@ -1,10 +1,16 @@
 module.exports = {
+  compression: 'maximum',
+  electronLanguages: ['zh-CN', 'en-US', 'zh-TW'],
   appId: 'local.inkleaf.editor',
   directories: { output: 'dist/temp' },
   files: [
     'src/*.cjs',
     'src/ui/**/*',
-    { from: 'dist/temp/vendor', to: 'src/vendor' },
+    {
+      from: 'dist/temp/vendor',
+      to: 'src/vendor',
+      filter: ['**/*', '!vditor/dist/js/mathjax/**/*'],
+    },
   ],
   win: {
     icon: 'src/ui/icon.ico',

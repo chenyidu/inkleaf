@@ -2,6 +2,8 @@
 
 | 操作 | 快捷键 |
 | --- | --- |
+| 快速打开 | Ctrl+P |
+| 全局搜索 / 全局替换 | Ctrl+Shift+F / Ctrl+Shift+H |
 | 新建 Markdown / 新建标签页 | Ctrl+N / Ctrl+T |
 | 打开 / 保存 / 另存为 | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 | 切换模式（Markdown 四种，通用文本两种） | Ctrl+E |

@@ -53,9 +53,11 @@
     busy = false,
     showing = false,
     testing = false
-  const ready = call('aiInfo').then((value) => {
-    info = value
-  })
+  let pendingInfo
+  const ready = () =>
+    (pendingInfo ??= call('aiInfo').then((value) => {
+      info = value
+    }))
   let editTurn, repeat
   const editing = $('#aiEditing')
   function stopEditing(restore = false) {
@@ -107,7 +109,7 @@
     (e) => {
       if (
         e.target.closest?.(
-          '#aiReferences,#aiCommandDialog,#aiInline,#aiQuick,#aiPreviewPrompt,#allTips,#statusTip',
+          '#aiRefCard,#aiReferences,#aiCommandDialog,#aiInline,#aiQuick,#aiPreviewPrompt,#allTips,#statusTip',
         )
       )
         return
@@ -123,7 +125,15 @@
     inlinePrompt = $('#aiInlinePrompt')
   let inlineTarget
   const tools = aiTools(tasks, target, changed)
-  function dismiss() {
+  const drafts = new WeakMap()
+  function dismiss(discard = false) {
+    if (inlineTarget && !discard && inlinePrompt.value.trim())
+      drafts.set(inlineTarget.t, {
+        value: inlinePrompt.value,
+        data: tools.data(inlinePrompt),
+        selected: inlineTarget.selected,
+      })
+
     hideCommands()
     CSS.highlights.delete('aiSelection')
     inlineLayout.disconnect()
@@ -140,7 +150,7 @@
       if (input === inlinePrompt) submitInline()
       else run.click()
     },
-    dismiss,
+    () => dismiss(true),
     () => inlineTarget,
   )
   window.addEventListener(
@@ -267,7 +277,7 @@
         ? snap.selected === snap.text
         : snap.from === 0 && snap.to === snap.text.length)
     if (snap.all) snap.selected = snap.text
-    await ready
+    await ready()
     if (snap.t !== current || snap.mode !== current.mode) return
     if (panel.hidden) sources()
     if (selectedRange && snap.selected)
@@ -276,6 +286,13 @@
       ? '问问 AI，或输入 @ 选择指令'
       : '描述要插入的内容，或输入 @ 选择指令'
     inlineTarget = snap
+    const draft = drafts.get(snap.t)
+    if (!again && draft && draft.selected === snap.selected) {
+      inlinePrompt.value = draft.value
+      Object.assign(tools.data(inlinePrompt), draft.data)
+      tools.render(inlinePrompt)
+      drafts.delete(snap.t)
+    }
     inline.hidden = false
     inlineSources()
     placeInline()
@@ -410,7 +427,9 @@
     snap.usesSelection = selected
     rememberCommand(snap, question)
     snap.generate = !snap.selected
-    dismiss()
+    tools.record(inlinePrompt)
+    drafts.delete(snap.t)
+    dismiss(true)
     if (
       api() &&
       info.model &&
@@ -526,21 +545,98 @@
     entries = [],
     loadedChats = false,
     loading = false
+  const manageChats = $('#chatsDialog')
+  let chatSearch = 0,
+    chatTimer
+  async function showChats() {
+    const n = ++chatSearch
+    const term = $('#chatQuery').value.trim()
+    const hits = term ? new Set(await call('aiSearch', term)) : null
+    if (n !== chatSearch) return
+    const box = $('#chatResults')
+    box.replaceChildren()
+    $('#deleteChats').textContent = '删除所选'
+    for (const item of entries.filter((x) => !hits || hits.has(x.id))) {
+      const row = el('div', box, 'aiRow')
+      const check = el('input', row)
+      check.type = 'checkbox'
+      check.value = item.id
+      const field = el('input', row)
+      field.value = item.title
+      field.maxLength = 100
+      const update = async (pinned) => {
+        try {
+          Object.assign(
+            item,
+            await call('aiEditHistory', item.id, field.value, pinned),
+          )
+          renderPicker()
+          showChats()
+        } catch (e) {
+          notice(message(e))
+        }
+      }
+      el('button', row, '', item.pinned ? '取消置顶' : '置顶').onclick = () =>
+        update(!item.pinned)
+      el('button', row, '', '保存').onclick = () => update(item.pinned)
+      el('button', row, '', '打开').onclick = () => {
+        manageChats.close()
+        switchChat(item.id)
+      }
+    }
+  }
+  $('#manageChats').onclick = () => {
+    if (busy || loading) return
+    showChats()
+    manageChats.showModal()
+  }
+  $('#chatQuery').oninput = () => {
+    clearTimeout(chatTimer)
+    chatTimer = setTimeout(() => showChats().catch(notice), 160)
+  }
+  $('#closeChats').onclick = () => manageChats.close()
+  $('#deleteChats').onclick = async (e) => {
+    const ids = [...manageChats.querySelectorAll('input:checked')].map(
+      (n) => n.value,
+    )
+    if (!ids.length) return
+    const label = '确认删除 ' + ids.length + ' 条'
+    if (e.target.textContent !== label) {
+      e.target.textContent = label
+      return
+    }
+    for (const id of ids) await call('aiDelete', id)
+    entries = entries.filter((x) => !ids.includes(x.id))
+    if (ids.includes(chatId)) await switchChat('')
+    renderPicker()
+    showChats()
+  }
   function renderPicker() {
+    entries.sort(
+      (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.time - a.time,
+    )
     picker.replaceChildren()
     if (!chatId) picker.add(new Option('新会话', ''))
     for (const entry of entries) {
       const time = entry.time ? new Date(entry.time).toLocaleString() : ''
-      picker.add(new Option(entry.title + ' · ' + time, entry.id))
+      picker.add(
+        new Option(
+          (entry.pinned ? '★ ' : '') + entry.title + ' · ' + time,
+          entry.id,
+        ),
+      )
     }
     picker.value = chatId
     picker.title = picker.selectedOptions[0]?.textContent || ''
   }
   // Allow Markdown formatting, but never execute HTML or fetch model-supplied images.
-  const md = markdownit({ html: false })
-  md.validateLink = (url) => /^https?:\/\//i.test(url)
-  md.renderer.rules.image = (tokens, i) =>
-    md.utils.escapeHtml(tokens[i].content || '[图片]')
+  let md
+  function loadMarkdown() {
+    md = markdownit({ html: false })
+    md.validateLink = (url) => /^https?:\/\//i.test(url)
+    md.renderer.rules.image = (tokens, i) =>
+      md.utils.escapeHtml(tokens[i].content || '[图片]')
+  }
   function followAnswerLink(event) {
     const link = event.target.closest('a[href]')
     if (!link) return
@@ -552,6 +648,7 @@
   function renderMarkdown(node, raw) {
     node.classList.add('aiMarkdown')
     try {
+      if (!md) loadMarkdown()
       node.innerHTML = md.render(raw).trim()
     } catch {
       node.textContent = raw
@@ -891,7 +988,7 @@
     schedule()
   }
   async function open() {
-    await ready
+    await ready()
     if (!panel.hidden) return
     sources()
     width(cfg.aiWidth || 410)
@@ -1169,6 +1266,7 @@
             : undefined,
       })
     }
+    tools.record(prompt)
     snap.full = full
     snap.usesSelection = selected
     rememberCommand(snap, question)
@@ -1305,6 +1403,7 @@
       return
     }
     review.clear()
+    if (t.path) call('snapshot', t.path, r.text, 'AI 写入前').catch(notice)
     const insert = raw ?? turns.at(-1).answer
     if (usesSource(t)) {
       t.sourceView.replaceMatches([
@@ -1349,12 +1448,13 @@
   $('#aiReplace').onclick = () => applyAnswer(true)
   const profile = $('#aiProfile'),
     models = $('#aiProfiles')
-  function modelOption({ model, base }, i, detailed = false) {
+  function modelOption({ model, base, alias }, i, detailed = false) {
     const duplicate = info.profiles.some(
       (item, j) => i !== j && item.model === model,
     )
     const label =
-      detailed || duplicate ? model + ' · ' + new URL(base).host : model
+      alias ||
+      (detailed || duplicate ? model + ' · ' + new URL(base).host : model)
     const option = new Option(label, String(i))
     option.title = model + ' · ' + base
     return option
@@ -1371,6 +1471,8 @@
     $('#aiRemoveProfile').hidden = !entry.model
     $('#aiRemoveProfile').textContent = '删除配置'
     $('#aiBase').value = entry.base || ''
+    $('#aiAlias').value = entry.alias || ''
+    $('#modelNames').replaceChildren()
     $('#aiModel').value = entry.model || ''
     $('#aiKey').value = ''
     $('#aiClear').checked = false
@@ -1380,6 +1482,38 @@
     updateHttpWarning()
   }
   profile.onchange = showProfile
+  for (const [id, d] of [
+    ['modelUp', -1],
+    ['modelDown', 1],
+  ])
+    $('#' + id).onclick = async () => {
+      const i = Number(profile.value)
+      if (!info.profiles[i] || !info.profiles[i + d]) return
+      info = await call('aiReorder', i, d)
+      listProfiles(models)
+      listProfiles(profile, true)
+      profile.value = String(i + d)
+      showProfile()
+    }
+  $('#fetchModels').onclick = async (e) => {
+    const input = values(),
+      btn = e.target
+    btn.disabled = true
+    $('#aiCheck').textContent = '正在查询…'
+    try {
+      const items = await call('aiModels', input)
+      if (input.base !== $('#aiBase').value || !dialog.open) return
+      $('#modelNames').replaceChildren(...items.map((x) => new Option(x, x)))
+      $('#aiCheck').textContent =
+        '可用模型 ' + items.length + ' 个，可在模型名称中选择或手动输入'
+      $('#aiModel').focus()
+      if (navigator.userActivation.isActive) $('#aiModel').showPicker?.()
+    } catch (err) {
+      $('#aiCheck').textContent = message(err)
+    } finally {
+      btn.disabled = false
+    }
+  }
   async function activateProfile(next) {
     if (next.base !== info.base || next.model !== info.model) repeat = null
     info = next
@@ -1426,6 +1560,7 @@
     return {
       profile: Number(profile.value),
       base: $('#aiBase').value,
+      alias: $('#aiAlias').value,
       model: $('#aiModel').value,
       key: $('#aiKey').value,
       clear: $('#aiClear').checked,
@@ -1449,7 +1584,7 @@
   }
   $('#aiBase').oninput = updateHttpWarning
   async function configure() {
-    await ready
+    await ready()
     cancelFill()
     if (busy || loading) return notice('请等待会话加载或停止生成')
     $('#prefs').close()
@@ -1467,10 +1602,12 @@
   $('#aiTest').onclick = async () => {
     testing = true
     $('#aiSave').disabled = $('#aiTest').disabled = true
+    const start = performance.now()
     $('#aiCheck').textContent = '正在测试…'
     try {
       await call('aiAsk', 'test', '', values())
-      $('#aiCheck').textContent = '连接成功'
+      $('#aiCheck').textContent =
+        '连接成功 · ' + Math.round(performance.now() - start) + ' ms'
     } catch (e) {
       $('#aiCheck').textContent = message(e)
     } finally {

@@ -70,6 +70,56 @@ function aiRangeMarkdown(t, range, text) {
   if (prefix != null || suffix != null)
     return [prefix?.replace(/\n$/, ''), md, suffix].filter(Boolean).join('\n\n')
   if (!md || text.includes(md)) return md
+  // Resolve an unambiguous canonical fragment inside the actual selected blocks,
+  // retaining original delimiters only when they round-trip independently.
+  const topNode = (node) => {
+    while (node && node.parentNode !== t.body) node = node.parentNode
+    return node
+  }
+  const children = [...t.body.children]
+  const a = children.indexOf(topNode(range.startContainer)),
+    b = children.indexOf(topNode(range.endContainer))
+  if (a >= 0 && b >= a && text.length < 1000000) {
+    const blocks = sourceBlocks(text)
+    if (blocks.length === children.length) {
+      const raw = text
+        .split('\n')
+        .slice(blocks[a].map[0], blocks[b].map[1])
+        .join('\n')
+      if (!raw.includes(md) && raw.length < 32000) {
+        const canonical = (x) =>
+          lute.VditorDOM2Md(lute.Md2VditorDOM(x)).trimEnd()
+        const full = canonical(raw),
+          start = full.indexOf(md)
+        if (start >= 0 && start === full.lastIndexOf(md)) {
+          const delta = Diff.diffChars(full, raw, { maxEditLength: 512 })
+          if (delta) {
+            let x = 0,
+              y = 0,
+              lo,
+              hi
+            for (const d of delta) {
+              const n = d.value.length
+              if (!d.added && !d.removed) {
+                if (start >= x && start < x + n) lo = y + start - x
+                if (start + md.length > x && start + md.length <= x + n)
+                  hi = y + start + md.length - x
+              }
+              if (!d.added) x += n
+              if (!d.removed) y += n
+            }
+            if (lo != null && hi != null)
+              for (let i = 0; i <= 3; i++)
+                for (let j = 0; j <= 3; j++) {
+                  const part = raw.slice(Math.max(0, lo - i), hi + j)
+                  if (part.trim() === part && canonical(part) === md.trimEnd())
+                    return part
+                }
+          }
+        }
+      }
+    }
+  }
   // Preserve original fence delimiters, table spacing and blank lines when
   // a complete block range round-trips to the same Markdown.
   if (r.startContainer === t.body && r.endContainer === t.body) {

@@ -7,6 +7,8 @@ description: 在 InkLeaf 修改文件读写、外部刷新、自动保存、编�
 
 从仓库根目录执行。先读[保存与外部刷新](../../notes/document-persistence.md)，按改动选择以下场景。复用 [text.test.cjs](../../../tests/text.test.cjs) 的临时目录、独立 Electron 配置和对话框替身。测试文档必须位于临时目录。
 
+涉及本地版本、恢复、资源和跨文件替换时，先读[工作区约束](../../notes/workspace.md)。运行 `node scripts/dist/prepare.cjs` 和 `node tests/workspace.test.cjs`，打包后将 `INK_BIN` 指向解包应用再测。验证工作线程可从 ASAR 启动，预览后修改磁盘时整批停止，撤销还原 BOM 和换行，异常退出后恢复为草稿且原文未写回。涉及剪贴板的测试不要同时运行。
+
 ## 选择观察点
 
 | 改动 | 操作 | 验收条件 |

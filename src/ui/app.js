@@ -382,7 +382,11 @@ window.addEventListener('blur', () => {
   if (!quitting) flushAuto(current)
 })
 function activate(t) {
-  if (current !== t) flushAuto(current)
+  if (current !== t) {
+    flushAuto(current)
+    inkIdle(current)
+  }
+  inkResume(t)
   current = t
   reflectMode(t)
   hideFind()
@@ -424,6 +428,7 @@ function dirty(t) {
   t.saved = false
   t.saveError = false
   const changed = modified(t, value)
+  studio.track(t, changed)
   if (t.external && !changed && t.dirty) queueReload(t)
   if (changed !== t.dirty) {
     t.dirty = changed
@@ -733,6 +738,7 @@ async function save(t = current, as = false, automatic = false) {
         t.serialized = null
       }
       t.dirty = modified(t)
+      studio.track(t, t.dirty)
       if (!automatic) touch(t.path)
       if (t === current) {
         reflectMode(t)
@@ -861,6 +867,7 @@ async function closeTab(t) {
   removeTab(t)
 }
 function removeTab(t) {
+  studio.track(t, false)
   const i = tabs.indexOf(t)
   if (i < 0) return
   tabs.splice(i, 1)
@@ -886,6 +893,7 @@ async function remount(t, data, text, mode) {
   else await mountMarkdown(t, mode)
 }
 function releaseEditors(t) {
+  inkRelease(t)
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)
   t.releaseTableToolbar?.()
@@ -921,6 +929,7 @@ async function requestQuit(restart) {
     }
     document.body.inert = true
     await persist()
+    for (const t of tabs) studio.track(t, false)
     await call('action', restart ? 'restart' : 'exit')
   } finally {
     document.body.inert = false

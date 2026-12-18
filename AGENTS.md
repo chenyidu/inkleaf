@@ -19,6 +19,7 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 | 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
 | --- | --- | --- |
 | [AI 助手](.agents/notes/ai.md)、内嵌网页、API 与写回 | `src/ai.cjs`、`src/ai-history.cjs`、`src/ai-fill.cjs`、`src/ui/ai.js`、`ai-tools.js`、`ai-context.js`、`ai-composer.js`、`ai-review.js`、`ai-messages.js`、`ai-notes.js`、`ai-diagram.html`、`ai.css` | [AI 验证](.agents/skills/inkleaf-verify-ai/SKILL.md)、`ai.test.cjs` |
+| [Tauri 技术原型](prototypes/tauri/README.md)（独立于正式客户端） | `prototypes/tauri/`、[WebView2 验证笔记](.agents/notes/webview2.md) | `verify.cjs`、`verify_pdf.py`，仅使用原型可执行文件 |
 | [自动更新](.agents/notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、文件读写、外部刷新、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`toolbar.test.cjs` |
@@ -29,6 +30,9 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
 | Git 基线与正文批注 | `src/git.cjs`、`src/ui/compare.js`、`compare.css` | `git.test.cjs` |
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
+| [本地版本、跨文件查找与撤销](.agents/notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`text.test.cjs` |
+| 标题、资源和导出 | `src/assets.cjs`、`src/export.cjs`、`author.js`、`export.js` | `workspace.test.cjs` |
+| 性能、延迟渲染与包体 | `performance.js`、`position.js`、`scripts/dist/` | `npm run performance`、`templates.test.cjs`、`mermaid.test.cjs` |
 | 查找、替换和匹配 | `src/ui/find.js`、`matching.js` | `find.test.cjs` |
 
 表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。

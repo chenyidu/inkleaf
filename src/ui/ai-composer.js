@@ -29,7 +29,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
     menu.replaceChildren()
     const order = aiRecommended(inline ? inlineSnapshot() : tools.target())
     const rank = (c) => (order.includes(c.label) ? order.indexOf(c.label) : 100)
-    for (const { label, mode } of tools
+    for (const { label, mode, group } of tools
       .commands()
       .sort((a, b) => rank(a) - rank(b))) {
       const full = ['总结文档', '审阅全文'].includes(label)
@@ -39,7 +39,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
             (!inlineSnapshot()?.selected && label === '批注') ||
             (!inlineSnapshot()?.selected &&
               (mode === 'replace' || label === '解释选中')))) ||
-        !label.includes(filter)
+        (!label.includes(filter) && !group?.includes(filter))
       )
         continue
       const item = el('button', menu)
@@ -47,6 +47,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
       item.setAttribute('role', 'option')
       item.tabIndex = -1
       el('span', item, '', label)
+      if (group) el('small', item, '', group)
       el(
         'small',
         item,
@@ -65,13 +66,35 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
         hide()
         input.focus()
         // Keep the user's question when adding or changing a command.
-        const rest = input.value.slice(0, start).trim()
+        const rest = (
+          input.value.slice(0, start) +
+          input.value.slice(
+            start + (input.value[start] === '@' ? filter.length + 1 : 0),
+          )
+        ).trim()
         const previous = tools.match(rest)
         input.value = previous
           ? rest.slice(previous.label.length + 1).trim()
           : rest
         input.setSelectionRange(input.value.length, input.value.length)
         choose(label, input)
+        if (
+          start > 0 &&
+          !previous &&
+          filter !== undefined &&
+          rest &&
+          start < rest.length
+        ) {
+          const token = '@' + label + ' '
+          const at = Math.min(start, rest.length)
+          input.value =
+            rest.slice(0, at) +
+            token +
+            rest.slice(at) +
+            input.value.slice(token.length + rest.length)
+          input.setSelectionRange(at + token.length, at + token.length)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
       }
     }
     position(input)
@@ -97,16 +120,25 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
         if (active) highlight(previous)
       }
       const text = documentValue(tab)
-      const pick = (label, value) => {
+      const pick = (label, value, chapter) => {
         hide()
+        const tail = input.value.slice(start + filter.length + 1)
         input.value = input.value.slice(0, start)
-        tools.add(input, { label, text: value })
+        tools.add(input, { label, text: value, tab, chapter })
+        const at = input.value.length
+        input.value += tail
+        input.setSelectionRange(at, at)
+        tools.render(input)
       }
       item(name(tab), '全文', () => pick(name(tab), text))
       if (!tab.language && text.length <= 1000000)
         for (const h of aiChapters(text))
           item(h.label, '章节', () =>
-            pick(name(tab) + ' · ' + h.label, text.slice(h.from, h.to)),
+            pick(
+              name(tab) + ' · ' + h.label,
+              text.slice(h.from, h.to),
+              h.label,
+            ),
           )
     } else {
       forward = () => menu.children[index].click()
@@ -144,18 +176,26 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
       else show(input)
     }
     function filter(e) {
-      const file = /(?:^|(?<=[^a-zA-Z0-9#]))#([^#\s]*)$/.exec(input.value)
-      if (file && !e.isComposing && input.selectionEnd === input.value.length)
-        return reference(input, file[1], file.index)
-      const match = /(?<![a-zA-Z0-9_.+-])@([^\s@]*)$/.exec(input.value)
-      if (!e.isComposing && match && input.selectionEnd === input.value.length)
-        show(input, match[1], match.index)
+      const before = input.value.slice(0, input.selectionStart)
+      const file = /#([^#\s]*)$/.exec(before)
+      if (file && !e.isComposing) return reference(input, file[1], file.index)
+      const command = /@([^\s@]*)$/.exec(before)
+      if (!e.isComposing && command) show(input, command[1], command.index)
       else hide()
     }
     input.addEventListener('input', filter)
     input.addEventListener('compositionend', filter)
     input.onkeydown = (e) => {
       if (e.isComposing || e.keyCode === 229) return
+      if (
+        !active &&
+        !e.shiftKey &&
+        ['ArrowUp', 'ArrowDown'].includes(e.key) &&
+        tools.recall(input, e.key === 'ArrowUp' ? 1 : -1)
+      ) {
+        e.preventDefault()
+        return
+      }
       if (
         active === input &&
         !e.shiftKey &&

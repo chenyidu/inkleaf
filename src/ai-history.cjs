@@ -51,11 +51,24 @@ function history() {
     }
     return [...ids].map((id) => titles.get(id)).sort((a, b) => b.time - a.time)
   }
-  function summary({ id, time, turns }) {
-    return { id, time, title: turns[0].prompt.split('\n')[0].slice(0, 36) }
+  function summary({ id, time, turns, pinned, name }) {
+    return {
+      id,
+      time,
+      pinned,
+      title: name || turns[0].prompt.split('\n')[0].slice(0, 36),
+    }
   }
-  async function save(id, turns) {
-    const chat = { id: id || randomUUID(), time: Date.now(), turns }
+  async function save(id, turns, meta) {
+    const prior = id ? await read(id) : {}
+    const chat = {
+      id: id || randomUUID(),
+      time: meta ? prior.time : Date.now(),
+      turns,
+      name: prior.name,
+      pinned: prior.pinned,
+      ...meta,
+    }
     const entry = summary(chat)
     titles.set(chat.id, entry)
     const target = file(chat.id)
@@ -77,7 +90,14 @@ function history() {
     memory.delete(id)
     titles.delete(id)
   }
-  return { list, read, save, remove }
+  async function edit(id, name, pinned) {
+    const chat = await read(id)
+    return save(id, chat.turns, {
+      name: name.trim().slice(0, 100),
+      pinned: !!pinned,
+    })
+  }
+  return { list, read, save, remove, edit }
 }
 
 // Keep @ labels in local history, expand them only in the provider payload.

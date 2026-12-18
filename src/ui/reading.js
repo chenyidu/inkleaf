@@ -1,6 +1,11 @@
 function jumpTo(t, anchor) {
   if (usesSource(t)) {
-    const h = sourceHeadings(t).find((h) => h.textContent.trim() === anchor)
+    const anchors = author.anchors(documentValue(t))
+    const h = sourceHeadings(t).find(
+      (h, i) =>
+        h.textContent.trim() === anchor ||
+        anchors[i]?.id === anchor.toLowerCase(),
+    )
     if (h) h.scrollIntoView()
     else if (!anchor) t.scroll.scrollTop = 0
     else notice('没有找到章节：' + anchor)

@@ -261,6 +261,17 @@ const server = http.createServer(async (req, res) => {
   assert.equal(await p.textContent('#aiPreviewPrompt pre'), '选中的文字')
   assert.equal(await p.locator('#aiPreviewPrompt h2').count(), 0)
   await p.keyboard.press('Escape')
+  await p.fill('#aiPrompt', '前文 后文')
+  await p.evaluate(() =>
+    document.querySelector('#aiPrompt').setSelectionRange(3, 3),
+  )
+  await p.keyboard.insertText('@添加')
+  await p.locator('#aiQuick').getByText('添加注释', { exact: true }).click()
+  assert.equal(await p.inputValue('#aiPrompt'), '前文 @添加注释 后文')
+  await click('aiExpand')
+  assert.ok(!(await p.innerText('#aiPreviewPrompt pre')).includes('@添加注释'))
+  await p.keyboard.press('Escape')
+  await p.fill('#aiPrompt', '')
   await quick('添加注释')
   assert.equal((await p.inputValue('#aiPrompt')).trim(), '@添加注释')
   await p.keyboard.insertText('请举例')
@@ -435,6 +446,10 @@ const server = http.createServer(async (req, res) => {
     const api = session.fromPartition('ai-api')
     const fetch = api.fetch.bind(api)
     api.fetch = (url, options) => {
+      if (url === 'http://model.test:8080/v1/models')
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: [{ id: 'test' }] })),
+        )
       if (url === 'http://model.test:8080/v1/chat/completions') {
         return fetch(base + '/chat/completions', options)
       }
@@ -450,6 +465,12 @@ const server = http.createServer(async (req, res) => {
   await expectStatus('明文', 'aiCheck')
   assert.equal(requests.length, 0)
   await p.check('#aiHttp')
+  await click('fetchModels')
+  await expectStatus('可用模型 1', 'aiCheck')
+  assert.equal(
+    await p.locator('#modelNames option').first().getAttribute('value'),
+    'test',
+  )
   await click('aiTest')
   await expectStatus('连接成功', 'aiCheck')
   assert.equal(requests[0].content, '请仅回答 OK')
@@ -772,6 +793,16 @@ const server = http.createServer(async (req, res) => {
   const secondChat = await p.inputValue('#aiHistory')
   assert.notEqual(firstChat, secondChat)
   await click('aiHistoryToggle')
+  await click('manageChats')
+  await p.fill('#chatQuery', '跨文档流式追问')
+  await p.waitForFunction(
+    () => document.querySelectorAll('#chatResults .aiRow').length === 1,
+  )
+  await p.locator('#chatResults input:not([type=checkbox])').fill('测试重命名')
+  await p.locator('#chatResults').getByText('置顶', { exact: true }).click()
+  await p.getByText('取消置顶', { exact: true }).waitFor()
+  assert.ok((await p.innerText('#aiHistory')).includes('测试重命名'))
+  await click('closeChats')
   await p.selectOption('#aiHistory', firstChat)
   await p.waitForSelector('#aiQuestion:has-text("跨文档流式追问")')
   assert.ok(await p.isDisabled('#aiReplace'))

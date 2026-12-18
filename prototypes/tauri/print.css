@@ -1,0 +1,79 @@
+#labPaper {
+  display: none;
+}
+#max,
+#min,
+#close,
+#pin,
+#full,
+#aiConfig,
+#aiBrowser,
+#aiPrefs,
+#studioOpen,
+#save,
+#compare,
+#autosave,
+#star {
+  display: none !important;
+}
+#labPdf {
+  width: auto;
+  padding-inline: 10px;
+  color: var(--accent);
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+  html,
+  body {
+    display: block !important;
+    background: white !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > :not(#labPaper) {
+    display: none !important;
+  }
+  #labPaper {
+    display: block;
+    color: #202631;
+    line-height: 1.65;
+    font:
+      11pt/1.65 'Noto Sans SC Variable',
+      'Microsoft YaHei',
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+  #labPaper table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  #labPaper td,
+  #labPaper th {
+    border: 1px solid #aaa;
+    padding: 4px;
+  }
+  #labPaper pre {
+    white-space: pre-wrap;
+    background: #f2f5f8;
+    padding: 12px;
+  }
+  #labPaper svg,
+  #labPaper img {
+    max-width: 100%;
+    height: auto;
+    break-inside: avoid;
+  }
+  #labPaper h1,
+  #labPaper h2,
+  #labPaper h3 {
+    break-after: avoid;
+  }
+  #labPaper .language-mermaid {
+    text-align: center;
+  }
+}

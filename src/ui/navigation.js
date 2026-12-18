@@ -406,6 +406,7 @@ async function init() {
   }
   await openFiles(paths)
   loaded = true
+  studio.recover().catch(notice)
   configureUpdates()
   schedule()
 }

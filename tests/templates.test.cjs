@@ -153,6 +153,30 @@ async function stop() {
     ),
   )
   await p.evaluate((path) => openFiles([path]), all)
+  // Both renderers must leave work pending outside the initial viewport.
+  assert.ok(
+    await p.evaluate(() =>
+      ['code-block', 'math-block'].every((type) =>
+        [
+          ...current.body.querySelectorAll(
+            '[data-type="' + type + '"] > .vditor-wysiwyg__preview',
+          ),
+        ].some((n) => n.style.minHeight),
+      ),
+    ),
+  )
+  // Exercise the viewport scheduler before checking every rendered template.
+  await p.evaluate(async () => {
+    for (const preview of current.body.querySelectorAll(
+      '.vditor-wysiwyg__preview',
+    )) {
+      if (!preview.style.minHeight) continue
+      preview.scrollIntoView({ block: 'center' })
+      await new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r)),
+      )
+    }
+  })
   await p.waitForFunction(
     ([n, m]) =>
       current.body.querySelectorAll('.language-mermaid svg').length >= n &&

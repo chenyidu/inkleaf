@@ -1,0 +1,159 @@
+#studio {
+  width: min(780px, 92vw);
+  max-height: 84vh;
+  overflow: auto;
+  color: var(--fg);
+  background: var(--bg);
+  padding: 18px;
+  border: 1px solid var(--hover);
+  border-radius: 14px;
+  box-shadow: 0 14px 50px #0003;
+}
+#studio.compact {
+  width: 310px;
+}
+#studio .stack,
+#studio .results {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+#studio .results {
+  max-height: 49vh;
+  overflow: auto;
+  user-select: text;
+}
+#studio .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#studio > .row {
+  margin-bottom: 14px;
+  font-size: 15px;
+}
+#studio .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#studio :is(input, select, textarea, button) {
+  padding: 6px 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--hover);
+  border-radius: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+#studio button {
+  text-align: left;
+  height: auto;
+  width: auto;
+  overflow-wrap: anywhere;
+}
+#studio button:hover,
+#studio .active {
+  background: var(--hover);
+}
+#studio .primary {
+  background: var(--accent);
+  color: white;
+}
+#studio.compact .stack {
+  gap: 2px;
+}
+#studio.compact .stack button {
+  justify-content: flex-start;
+  gap: 10px;
+  border: 0;
+  padding: 9px 6px;
+}
+#studio.compact .stack svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+#studio.compact kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font:
+    12px 'Segoe UI',
+    sans-serif;
+}
+#studio .results button {
+  justify-content: flex-start;
+  white-space: pre-wrap;
+}
+#studio label {
+  justify-content: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#studio pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  padding: 8px;
+  user-select: text;
+}
+#studio .plus {
+  background: #32b67524;
+}
+#studio .minus {
+  background: #f0505024;
+}
+#studio .issue {
+  color: #df6351;
+  margin-top: 10px;
+}
+#diskStatus {
+  cursor: pointer;
+}
+#studio textarea {
+  resize: vertical;
+  user-select: text;
+}
+#studio .thumb {
+  max-width: 90px;
+  max-height: 70px;
+}
+.linkComplete {
+  position: fixed;
+  z-index: 5000;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 5px 22px #0003;
+  border: 1px solid var(--hover);
+  border-radius: 9px;
+  max-height: 220px;
+  width: 320px;
+  overflow: auto;
+  padding: 5px;
+}
+.linkComplete button {
+  display: block;
+  text-align: left;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.linkComplete .active {
+  background: var(--hover);
+}
+#studio details summary {
+  cursor: pointer;
+  margin: 5px 0;
+  font-weight: 600;
+}
+#studio details .row {
+  margin-bottom: 4px;
+}
+#studio details label {
+  display: inline-flex;
+}

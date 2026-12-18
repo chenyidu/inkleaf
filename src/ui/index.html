@@ -24,6 +24,7 @@
     <script defer src="tables.js"></script>
     <script defer src="appearance.js"></script>
     <script defer src="../vendor/source.js"></script>
+    <script defer src="performance.js"></script>
     <script defer src="app.js"></script>
     <script defer src="example.js"></script>
     <script defer src="position.js"></script>
@@ -45,8 +46,13 @@
     <script defer src="find.js"></script>
     <script defer src="updates.js"></script>
     <script defer src="tips.js"></script>
+    <script defer src="studio.js"></script>
+    <script defer src="workspace.js"></script>
+    <script defer src="author.js"></script>
+    <script defer src="export.js"></script>
     <script defer src="navigation.js"></script>
     <link rel="stylesheet" href="ai.css" />
+    <link rel="stylesheet" href="studio.css" />
     <script defer src="ai-tools.js"></script>
     <script defer src="ai-composer.js"></script>
     <script defer src="ai-review.js"></script>
@@ -95,6 +101,7 @@
       >
         AI
       </button>
+      <button id="studioOpen" title="文档工具"><i data-lucide="ellipsis"></i></button>
       <button id="settings" title="设置"><i data-lucide="settings"></i></button>
       <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
       <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
@@ -359,7 +366,8 @@
       </div>
       <div id="aiHistoryRow" class="aiRow" hidden>
         <select id="aiHistory" aria-label="会话历史"></select>
-        <button id="aiDelete" title="删除当前会话">删除</button>
+        <button id="manageChats">管理</button
+        ><button id="aiDelete" title="删除当前会话">删除</button>
       </div>
       <div id="aiWebTools" class="aiRow">
         <button id="aiLoad">重新加载</button>
@@ -445,6 +453,16 @@
           placeholder="输入给模型的提示词，提问内容和引用材料会在发送时自动追加。"
           aria-label="提示词"
         ></textarea>
+        <label
+          >分组<input id="cmdGroup" maxlength="24" placeholder="可选"
+        /></label>
+        <div class="aiRow">
+          <button type="button" id="cmdUp">上移</button
+          ><button type="button" id="cmdDown">下移</button
+          ><button type="button" id="cmdImport">导入指令</button
+          ><button type="button" id="cmdExport">导出指令</button
+          ><input type="file" hidden id="cmdFile" accept=".json" />
+        </div>
         <p id="aiCommandError" role="status"></p>
         <div class="aiRow">
           <button type="button" id="aiCommandDelete">删除</button>
@@ -468,6 +486,13 @@
           <button value="delete" class="aiPrimary">删除会话</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="chatsDialog" closedby="any">
+      <h2>会话管理</h2>
+      <input type="search" id="chatQuery" placeholder="搜索会话标题和对话内容" />
+      <div id="chatResults"></div>
+      <button id="deleteChats">删除所选</button
+      ><button id="closeChats">完成</button>
     </dialog>
     <dialog id="aiPreviewPrompt" aria-label="提示词预览" closedby="any">
       <form method="dialog">
@@ -501,7 +526,20 @@
           ></label
         >
         <label
-          >模型名称<input required id="aiModel" placeholder="例如 qwen-plus"
+          >别名<input id="aiAlias" maxlength="48" placeholder="可选"
+        /></label>
+        <datalist id="modelNames"></datalist>
+        <div class="aiRow">
+          <button type="button" id="fetchModels">获取模型</button
+          ><button type="button" id="modelUp">上移</button
+          ><button type="button" id="modelDown">下移</button>
+        </div>
+        <label
+          >模型名称<input
+            required
+            id="aiModel"
+            list="modelNames"
+            placeholder="例如 qwen-plus"
         /></label>
         <label
           >API Key<input type="password" autocomplete="off" id="aiKey"
@@ -676,6 +714,7 @@
         </div>
         <div>
           <div id="options"></div>
+          <button id="versionPrefs">本地版本与诊断…</button>
           <button id="aiPrefs">AI 设置…</button>
         </div>
       </div>
@@ -719,5 +758,6 @@
     </dialog>
     <dialog id="zoom"><img /></dialog>
     <div id="toast" hidden></div>
+  <dialog id="studio" closedby="any"></dialog>
   </body>
 </html>

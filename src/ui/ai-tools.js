@@ -92,8 +92,25 @@ function aiTools(builtins, target, changed) {
     render(input)
     if (input === side) changed(label)
   }
+  function inlineCommand(text) {
+    return commands().find((c) => {
+      const i = text.indexOf('@' + c.label)
+      return (
+        i >= 0 &&
+        (!i || !/[a-z0-9_.+-]/i.test(text[i - 1])) &&
+        /^($|\s)/.test(text.slice(i + c.label.length + 1))
+      )
+    })
+  }
   function parse(input) {
-    const text = input.value
+    const cmd = inlineCommand(input.value)
+    const text =
+      cmd && !match(input.value.trimStart())
+        ? '@' +
+          cmd.label +
+          ' ' +
+          input.value.replace('@' + cmd.label, '').trim()
+        : input.value
     // Locate snapshots in the original input. Never search inside inserted documents.
     const spans = data(input)
       .refs.map((ref) => ({
@@ -131,7 +148,7 @@ function aiTools(builtins, target, changed) {
     const layer = input.previousElementSibling
     const text = input.value
     const tokens = []
-    const command = match(text.trimStart())
+    const command = inlineCommand(text)
     if (command) tokens.push(['@' + command.label, 'command'])
     for (const ref of data(input).refs) tokens.push([ref.token, 'reference'])
     const pending = /(?<![a-zA-Z0-9_.+-])(@[^\s@]*|#[^#\s]*)$/.exec(text)
@@ -170,7 +187,7 @@ function aiTools(builtins, target, changed) {
     input.addEventListener('input', () => {
       const item = data(input)
       item.refs = parse(input).refs
-      item.label = match(input.value.trim())?.label || ''
+      item.label = inlineCommand(input.value)?.label || ''
       decorate(input)
     })
   }
@@ -193,6 +210,7 @@ function aiTools(builtins, target, changed) {
   }
   function populate() {
     const item = custom()[list.value]
+    $('#cmdGroup').value = item?.group || ''
     title.value = item?.label || ''
     body.value = item?.text || ''
     mode.value = item?.mode || 'chat'
@@ -204,7 +222,14 @@ function aiTools(builtins, target, changed) {
   $('#aiManage').onclick = () => {
     list.replaceChildren(new Option('＋ 新建指令', ''))
     custom().forEach(({ label }, i) =>
-      list.add(new Option('@' + label, String(i))),
+      list.add(
+        new Option(
+          (custom()[i].group ? '[' + custom()[i].group + '] ' : '') +
+            '@' +
+            label,
+          String(i),
+        ),
+      ),
     )
     populate()
     dialog.showModal()
@@ -213,8 +238,10 @@ function aiTools(builtins, target, changed) {
   $('#aiCommandCancel').onclick = () => dialog.close()
   function save(item) {
     const previous = custom()[list.value]
-    cfg.aiCommands = custom().filter((x) => x !== previous)
-    if (item) cfg.aiCommands.push(item)
+    if (previous && item)
+      cfg.aiCommands = custom().map((x) => (x === previous ? item : x))
+    else if (item) cfg.aiCommands = [...custom(), item]
+    else cfg.aiCommands = custom().filter((x) => x !== previous)
     for (const input of state.keys())
       if (previous && data(input).label === previous.label)
         set(input, item?.label || '')
@@ -232,7 +259,76 @@ function aiTools(builtins, target, changed) {
       return (error.textContent = '请填写提示词，名称中不能包含空格或 @。')
     if (commands().some((c) => c.label === label && c !== custom()[list.value]))
       return (error.textContent = '这个名称已被使用。')
-    save({ label, text: body.value.trim(), mode: mode.value })
+    save({
+      label,
+      group: $('#cmdGroup').value.trim(),
+      text: body.value.trim(),
+      mode: mode.value,
+    })
+  }
+  for (const [id, d] of [
+    ['cmdUp', -1],
+    ['cmdDown', 1],
+  ])
+    $('#' + id).onclick = () => {
+      if (list.value === '') return
+      const i = Number(list.value),
+        items = custom()
+      if (!items[i + d]) return
+      ;[items[i], items[i + d]] = [items[i + d], items[i]]
+
+      const options = items.map(
+        (c, i) =>
+          new Option(
+            (c.group ? '[' + c.group + '] ' : '') + '@' + c.label,
+            String(i),
+          ),
+      )
+      list.replaceChildren(new Option('＋ 新建指令', ''), ...options)
+      list.value = String(i + d)
+      schedule()
+    }
+  $('#cmdExport').onclick = () => call('exportCommands', custom())
+  $('#cmdImport').onclick = () => $('#cmdFile').click()
+  $('#cmdFile').onchange = async (e) => {
+    try {
+      const file = e.target.files[0]
+      if (!file || file.size > 1000000) throw Error()
+      const items = JSON.parse(await file.text())
+      if (
+        !Array.isArray(items) ||
+        !items.every(
+          (c) =>
+            typeof c.label === 'string' &&
+            /^[^\s@]{1,24}$/.test(c.label) &&
+            typeof c.text === 'string' &&
+            c.text.trim() &&
+            c.text.length <= 10000 &&
+            ['replace', 'chat', 'insert'].includes(c.mode),
+        )
+      )
+        throw Error()
+      let count = 0
+      for (const { label, text, mode, group } of items) {
+        if (commands().some((x) => x.label === label)) continue
+        cfg.aiCommands = [
+          ...custom(),
+          {
+            label,
+            text,
+            mode,
+            group: typeof group === 'string' ? group.slice(0, 24) : '',
+          },
+        ]
+        count++
+      }
+      schedule()
+      dialog.close()
+      notice('已导入 ' + count + ' 条指令，重名项已跳过')
+    } catch {
+      error.textContent = '请选择有效的指令 JSON 文件'
+    }
+    e.target.value = ''
   }
   const files = $('#aiReferences'),
     items = $('#aiFiles')
@@ -261,7 +357,15 @@ function aiTools(builtins, target, changed) {
   function attach(input) {
     const refs = data(input).refs
     items.replaceChildren()
-    function option(parent, label, description, text, coversSelection = false) {
+    function option(
+      parent,
+      label,
+      description,
+      text,
+      coversSelection = false,
+      tab,
+      chapter,
+    ) {
       if (!text?.trim()) return
       const b = el('button', parent, 'aiFile')
       el('span', b, '', description)
@@ -280,7 +384,7 @@ function aiTools(builtins, target, changed) {
       b.disabled = selected || tooLarge
       b.onclick = () => {
         files.close()
-        add(input, { label, text, coversSelection })
+        add(input, { label, text, coversSelection, tab, chapter })
       }
     }
     for (const tab of tabs) {
@@ -296,6 +400,8 @@ function aiTools(builtins, target, changed) {
           (tab === current ? ' · 当前' : '') +
           (tab.dirty ? ' · 未保存' : ''),
         text,
+        false,
+        tab,
       )
       const selection =
         tab === current
@@ -337,6 +443,9 @@ function aiTools(builtins, target, changed) {
             file + ' · ' + h.label,
             h.label,
             text.slice(h.from, h.to),
+            false,
+            tab,
+            h.label,
           )
       }
     }
@@ -347,7 +456,91 @@ function aiTools(builtins, target, changed) {
   files.onclose = () => items.replaceChildren()
   $('#aiAttach').onclick = () => attach(side)
   $('#aiInlineAttach').onclick = () => attach(inline)
+  const sent = [],
+    cursor = new WeakMap()
+  function record(input) {
+    const value = question(input)
+    if (value && value !== sent[0]) sent.unshift(value)
+    sent.length = Math.min(sent.length, 50)
+    cursor.delete(input)
+  }
+  function recall(input, d) {
+    const i = cursor.get(input) ?? -1
+    if (!sent.length || (input.value && (i < 0 || input.value !== sent[i])))
+      return false
+    const next = Math.max(-1, Math.min(sent.length - 1, i + d))
+    reset(input)
+    input.value = sent[next] || ''
+    cursor.set(input, next)
+    render(input)
+    return true
+  }
+  const popup = el('div', document.body, 'refCard')
+  popup.id = 'aiRefCard'
+  popup.popover = 'auto'
+  let timer
+  popup.onmouseenter = () => clearTimeout(timer)
+  const later = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => popup.hidePopover(), 300)
+  }
+  popup.onmouseleave = later
+  for (const input of [inline, side]) {
+    input.addEventListener('mouseleave', later)
+    input.addEventListener('input', () => popup.hidePopover())
+    input.addEventListener('mousemove', (e) => {
+      const mark = [
+        ...input.previousElementSibling.querySelectorAll('mark.reference'),
+      ].find((m) =>
+        [...m.getClientRects()].some(
+          (r) =>
+            r.left <= e.clientX &&
+            r.right >= e.clientX &&
+            r.top <= e.clientY &&
+            r.bottom >= e.clientY,
+        ),
+      )
+      const ref = data(input).refs.find((r) => r.token === mark?.textContent)
+      if (!ref) return later()
+      clearTimeout(timer)
+      popup.replaceChildren()
+      el('strong', popup, '', ref.label)
+      const body = el('pre', popup, '', ref.text)
+      if (ref.tab)
+        el('button', popup, '', '刷新引用').onclick = () => {
+          if (!tabs.includes(ref.tab) || ref.tab.pages)
+            return notice('原文档不可用')
+          let text = documentValue(ref.tab)
+          if (ref.chapter) {
+            const chapters = aiChapters(text).filter(
+              (h) => h.label === ref.chapter,
+            )
+            if (chapters.length !== 1)
+              return notice('无法唯一定位章节，请重新引用')
+            text = text.slice(chapters[0].from, chapters[0].to)
+          }
+          if (!text.trim()) return notice('引用已为空')
+          body.textContent = ref.text = text
+          changed()
+        }
+      el('button', popup, '', '移除').onclick = () => {
+        input.value = input.value.replace(ref.token, '')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.focus()
+      }
+      popup.showPopover()
+      const r = mark.getBoundingClientRect()
+      popup.style.left =
+        Math.max(6, Math.min(innerWidth - popup.offsetWidth - 6, r.left)) + 'px'
+      popup.style.top =
+        (r.top > popup.offsetHeight + 6
+          ? r.top - popup.offsetHeight - 5
+          : r.bottom + 5) + 'px'
+    })
+  }
   return {
+    record,
+    recall,
     target,
     documents,
     add,

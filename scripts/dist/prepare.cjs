@@ -18,7 +18,11 @@ const source = fs.readFileSync(bundle, 'utf8')
 const config =
   'securityLevel:"loose",altFontFamily:"sans-serif",fontFamily:"sans-serif"'
 const render = 'mermaid.render(n,e.textContent)'
-if (!source.includes(config) || !source.includes(render))
+if (
+  !source.includes(config) ||
+  !source.includes(render) ||
+  !source.includes('I(t,e),t.previousElementSibling.setAttribute')
+)
   throw Error('Review Mermaid configuration after updating Vditor')
 const font = 'Noto Sans SC Variable, sans-serif'
 const renderWithFont = async (id, text) => {
@@ -32,6 +36,10 @@ const renderWithFont = async (id, text) => {
 fs.writeFileSync(
   bundle,
   source
+    .replace(
+      'I(t,e),t.previousElementSibling.setAttribute',
+      'window.deferInkBlock(t,()=>I(t,e)),t.previousElementSibling.setAttribute',
+    )
     .replace(
       config,
       'securityLevel:"strict",altFontFamily:"' +

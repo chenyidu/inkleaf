@@ -27,6 +27,7 @@ const files = (args) =>
     .filter((p) => supported(p) && fs.existsSync(p))
     .map((p) => path.resolve(p))
 const pending = files(process.argv.slice(1))
+let vault
 let win,
   ready = false,
   closing = false
@@ -81,7 +82,15 @@ function checkDisk(p, page, reopen) {
 function finishReload(p, id, accepted) {
   const old = originals.get(p)
   if (!old?.candidate || old.id !== id) return
-  if (accepted) originals.set(p, old.candidate)
+  if (accepted) {
+    if (!old.pages)
+      try {
+        vault.put(p, old.text, '外部更新前')
+      } catch (error) {
+        console.warn(error.message)
+      }
+    originals.set(p, old.candidate)
+  }
   delete old.candidate
 }
 function info(p, file, id = randomUUID()) {
@@ -167,7 +176,17 @@ async function save(
       flush: true,
       mode: fs.statSync(target, { throwIfNoEntry: false })?.mode,
     })
+    if (old && fs.existsSync(target)) {
+      const before = fs.readFileSync(target)
+      if (before.equals(old.bytes))
+        vault.put(p, old.text, automatic ? '自动备份' : '保存前')
+      else {
+        if (automatic) return
+        vault.put(p, load(target).text, '覆盖磁盘前')
+      }
+    }
     fs.renameSync(tmp, target)
+    vault.forget(p)
   } finally {
     fs.rmSync(tmp, { force: true })
   }
@@ -180,7 +199,10 @@ function start() {
   // bundled scripts needed for the offline diagram preview.
   protocol.handle('inkchart', ({ url }) => {
     const asset = new Map([
-      ['inkchart://preview/mermaid.js', 'vendor/vditor/dist/js/mermaid/mermaid.min.js'],
+      [
+        'inkchart://preview/mermaid.js',
+        'vendor/vditor/dist/js/mermaid/mermaid.min.js',
+      ],
       ['inkchart://preview/render.js', 'ui/ai-diagram.js'],
     ]).get(url)
     if (!asset) return new Response(null, { status: 404 })
@@ -228,16 +250,50 @@ function start() {
     }
   })
   const { updates, makeUpdater, releases } = require('./updates.cjs')
-  const installed = app.isPackaged && !process.argv.some(arg => arg.startsWith('--user-data-dir='))
-  const updater = updates(app.getVersion(), (status) => {
-    if (!wc.isDestroyed()) wc.send('update', status)
-  }, installed ? makeUpdater() : null)
+  const installed =
+    app.isPackaged &&
+    !process.argv.some((arg) => arg.startsWith('--user-data-dir='))
+  const updater = updates(
+    app.getVersion(),
+    (status) => {
+      if (!wc.isDestroyed()) wc.send('update', status)
+    },
+    installed ? makeUpdater() : null,
+  )
+  vault = require('./versions.cjs').versions(
+    path.join(app.getPath('userData'), 'versions'),
+    require('electron').safeStorage,
+  )
   const methods = {
+    ...require('./workspace.cjs')({ win, originals, vault }),
+    versionOptions: (next) => vault.configure(next),
+    metrics: () =>
+      app.getAppMetrics().map((m) => [m.type, m.memory.workingSetSize]),
+    snapshots: (p) => vault.list(p),
+    snapshot: (p, text, reason) => vault.put(p, text, reason),
+    versionText: (id) => vault.read(id).text,
+    dropVersion: (id) => {
+      if (id.endsWith('.snap')) vault.drop(id)
+    },
+    clearVersions: (p, before) => vault.clear(p, before),
+    diskText: (p) => {
+      if (!originals.has(p)) throw Error('文件未打开')
+      return load(p, 0, undefined, originals.get(p).override).text
+    },
+    recovery: (p, text, lang) =>
+      text == null
+        ? vault.forget(p)
+        : vault.put(p, text, '异常退出', true, lang),
+    recoveries: (all) => vault.recover(all),
+    dismissRecovery: (id) => {
+      if (id.endsWith('.recover')) vault.drop(id)
+    },
     ...require('./ai.cjs').assistant(win),
     updateSettings: updater.configure,
     update: (action) => {
       if (action === 'notes') return shell.openExternal(releases)
-      if (action === 'check' || action === 'download') return updater.run(action)
+      if (action === 'check' || action === 'download')
+        return updater.run(action)
     },
     gitBase: (file, revision, page) => {
       const opened = originals.get(file)
@@ -264,6 +320,17 @@ function start() {
     persist: (data) => {
       fs.writeFileSync(state + '.tmp', JSON.stringify(data))
       fs.renameSync(state + '.tmp', state)
+    },
+    async exportCommands(items) {
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath: 'InkLeaf-commands.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (!result.canceled)
+        await fs.promises.writeFile(
+          result.filePath,
+          JSON.stringify(items, null, 2),
+        )
     },
     choose: async () =>
       (
@@ -303,18 +370,22 @@ function start() {
             a.name.localeCompare(b.name, 'zh-CN', { numeric: true }),
         )
     },
-    trash: async (p,id,dirty) => {
+    trash: async (p, id, dirty) => {
       const opened = originals.get(p)
       if (!opened || opened.id !== id) throw Error('文件已关闭或切换')
       const confirmed = dialog.showMessageBoxSync(win, {
-        type:'warning',
-        message:'将「'+path.basename(p)+'」移到回收站？',
-        detail:p + (dirty ? '\n\n未保存的编辑将丢失。需要保留时请取消并先另存。' : ''),
-        buttons:['取消','移到回收站'],
-        cancelId:0,defaultId:0,
+        type: 'warning',
+        message: '将「' + path.basename(p) + '」移到回收站？',
+        detail:
+          p +
+          (dirty ? '\n\n未保存的编辑将丢失。需要保留时请取消并先另存。' : ''),
+        buttons: ['取消', '移到回收站'],
+        cancelId: 0,
+        defaultId: 0,
       })
-      if (confirmed!==1) return false
-      if (originals.get(p)!==opened || !fs.lstatSync(p).isFile()) throw Error('只能删除当前打开的普通文件')
+      if (confirmed !== 1) return false
+      if (originals.get(p) !== opened || !fs.lstatSync(p).isFile())
+        throw Error('只能删除当前打开的普通文件')
       await shell.trashItem(p)
       return true
     },

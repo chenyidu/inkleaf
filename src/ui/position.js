@@ -76,7 +76,11 @@ function indexPreview(t, text, watch = true) {
       points[points.length - 1] = { line, node, edge }
   }
   const nodes = [...t.body.children]
-  matchBlocks(sourceBlocks(text), nodes, ({ map, children }, node) => {
+  if (t.indexText !== text || !t.indexBlocks) {
+    t.indexText = text
+    t.indexBlocks = sourceBlocks(text)
+  }
+  matchBlocks(t.indexBlocks, nodes, ({ map, children }, node) => {
     add(map[0], node, 'top')
     if (children.length) {
       const rows = node.matches('table')
