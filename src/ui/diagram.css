@@ -47,10 +47,17 @@ svg[id^='mermaid'] foreignObject :is(.nodeLabel, .edgeLabel) {
   flex: 1;
   overflow: hidden;
   touch-action: none;
+  user-select: none;
   cursor: grab;
 }
 #diagramStage:active {
   cursor: grabbing;
+}
+/* Only the shadow preview is draggable. SVG labels can override inherited styles. */
+:host svg,
+:host svg * {
+  user-select: none !important;
+  pointer-events: none !important;
 }
 #diagramCanvas {
   position: absolute;

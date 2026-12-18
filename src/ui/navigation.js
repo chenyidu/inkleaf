@@ -308,6 +308,7 @@ window.addEventListener(
   (e) => {
     if (
       !current ||
+      e.target.closest?.('#aiPanel') ||
       $('dialog[open]') ||
       tabMenu.matches(':popover-open') ||
       e.isComposing

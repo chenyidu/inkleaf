@@ -45,6 +45,8 @@
     <script defer src="find.js"></script>
     <script defer src="updates.js"></script>
     <script defer src="navigation.js"></script>
+    <link rel="stylesheet" href="ai.css" />
+    <script defer src="ai.js"></script>
   </head>
   <body>
     <header>
@@ -79,6 +81,7 @@
       <button id="search" title="查找替换 Ctrl+F">
         <i data-lucide="search"></i>
       </button>
+      <button id="aiToggle" title="AI 助手" aria-expanded="false">AI</button>
       <button id="settings" title="设置"><i data-lucide="settings"></i></button>
       <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
       <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
@@ -242,6 +245,103 @@
         </div>
       </div>
     </main>
+    <div id="aiPanel" hidden aria-label="AI 助手">
+      <div id="aiGrip" title="拖动调整宽度，双击复位"></div>
+      <div class="aiRow">
+        <strong>AI 助手</strong>
+        <select id="aiProvider" aria-label="AI 来源">
+          <option value="yuanbao">腾讯元宝 · 网页</option>
+          <option value="qianwen">千问 · 网页</option>
+          <option value="deepseek">DeepSeek · 网页</option>
+          <option value="doubao">豆包 · 网页</option>
+          <option value="api">自定义 API</option>
+        </select>
+        <button id="aiConfig" title="AI 设置">
+          <i data-lucide="settings"></i>
+        </button>
+        <button id="aiClose" title="关闭 AI 助手">×</button>
+      </div>
+      <div id="aiQuick"></div>
+      <textarea
+        id="aiPrompt"
+        rows="2"
+        aria-label="指令"
+        placeholder="输入问题或自定义指令…"
+      ></textarea>
+      <div class="aiRow">
+        <select id="aiScope" aria-label="发送范围">
+          <option value="selection">选中文本</option>
+          <option value="document">文档全文</option>
+          <option value="none">仅问题</option>
+        </select>
+        <span id="aiSize"></span>
+        <button id="aiRun" class="aiPrimary">复制提示词</button>
+      </div>
+      <div id="aiStatus" role="status"></div>
+      <div id="aiWebTools" class="aiRow">
+        <button id="aiLoad">加载网页</button>
+        <button id="aiManual">复制提示词</button>
+        <button id="aiAuto" title="切换快捷指令自动填入">自动填入</button>
+        <button id="aiBrowser">浏览器打开 ↗</button>
+      </div>
+      <div id="aiWeb"></div>
+      <details id="aiOriginal" hidden>
+        <summary>对照原选区</summary>
+        <pre></pre>
+      </details>
+      <div id="aiAnswer" hidden></div>
+      <div class="aiRow" id="aiActions" hidden>
+        <button id="aiRetry">重新生成</button>
+        <button id="aiCopy">复制</button>
+        <button id="aiInsert">插入</button>
+        <button id="aiReplace">替换选中</button>
+      </div>
+    </div>
+    <dialog id="aiConsent" aria-label="启用网页填充">
+      <form method="dialog">
+        <h2>启用网页填充</h2>
+        <p id="aiConsentText"></p>
+        <div class="aiRow">
+          <button value="cancel" autofocus>取消</button>
+          <button value="allow" class="aiPrimary">允许并填入</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="aiSettings" closedby="any">
+      <form id="aiForm">
+        <h2>AI 设置</h2>
+        <p>
+          支持 OpenAI 兼容的 Chat Completions 接口。费用及用量由服务商决定。
+        </p>
+        <label
+          >API 地址<input required id="aiBase" placeholder="https://…/v1"
+        /></label>
+        <label
+          >模型名称<input required id="aiModel" placeholder="例如 qwen-plus"
+        /></label>
+        <label
+          >API Key<input type="password" autocomplete="off" id="aiKey"
+        /></label>
+        <label
+          ><span
+            ><input type="checkbox" id="aiClear" />清除已保存的密钥</span
+          ></label
+        >
+        <label
+          ><span
+            ><input type="checkbox" id="aiLocal" />仅允许本机
+            API，禁用网页版</span
+          ></label
+        >
+        <p>密钥由系统加密保存。测试连接只发送测试问题，不发送文档。</p>
+        <p id="aiCheck" role="status"></p>
+        <div class="aiRow">
+          <button type="button" id="aiTest">测试连接</button
+          ><button type="button" id="aiCancel">取消</button
+          ><button class="aiPrimary" id="aiSave">保存并使用</button>
+        </div>
+      </form>
+    </dialog>
     <button id="leaveFull" title="退出全屏 Esc">
       <i data-lucide="minimize"></i>
     </button>
@@ -337,7 +437,19 @@
     </dialog>
     <dialog id="spaces" closedby="any" aria-label="空白符操作">
       <form id="tabWidthForm">
-        <label>1 Tab = <input id="tabSize" aria-label="Tab 宽度" type="number" min="1" max="32" step="1" required /> 空格</label>
+        <label
+          >1 Tab =
+          <input
+            id="tabSize"
+            aria-label="Tab 宽度"
+            type="number"
+            min="1"
+            max="32"
+            step="1"
+            required
+          />
+          空格</label
+        >
         <button type="submit">应用</button>
       </form>
       <div>
@@ -378,13 +490,23 @@
             </details>
           </div>
         </div>
-        <div id="options"></div>
+        <div>
+          <div id="options"></div>
+          <button id="aiPrefs">AI 设置…</button>
+        </div>
       </div>
     </dialog>
     <dialog id="blockHeight" closedby="any" aria-labelledby="blockHeightTitle">
       <form method="dialog">
         <h2 id="blockHeightTitle">窗格高度</h2>
-        <label>高度（像素）<input type="number" required min="48" max="4096" autofocus /></label>
+        <label
+          >高度（像素）<input
+            type="number"
+            required
+            min="48"
+            max="4096"
+            autofocus
+        /></label>
         <div>
           <button type="button" value="auto">自动高度</button>
           <button type="button" value="cancel">取消</button>

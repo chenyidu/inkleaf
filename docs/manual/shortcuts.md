@@ -9,6 +9,7 @@
 | 源码、分屏左侧及通用文本选中行增加 / 减少缩进 | Tab / Shift+Tab |
 | 格式化 JSON、YAML、XML | Shift+Alt+F |
 | Markdown 图表与公式模板 | Ctrl+Shift+M |
+| AI 指令框内填入网页、复制提示词或发送 API 请求 | Ctrl+Enter |
 | Git 变更对比（全部支持的文件格式） | Ctrl+D |
 | 查找替换 | Ctrl+F 或 Ctrl+H |
 | 关闭当前标签 / 切换标签 | Ctrl+W / Ctrl+Tab |

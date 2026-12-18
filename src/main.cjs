@@ -223,6 +223,7 @@ function start() {
     if (!wc.isDestroyed()) wc.send('update', status)
   }, installed ? makeUpdater() : null)
   const methods = {
+    ...require('./ai.cjs').assistant(win),
     updateSettings: updater.configure,
     update: (action) => {
       if (action === 'notes') return shell.openExternal(releases)
@@ -364,16 +365,42 @@ function start() {
           win.close()
           break
         case 'menu': {
-          const items = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map(
-            (role) => ({ role }),
-          )
+          const items = [
+            'undo',
+            'redo',
+            'cut',
+            'copy',
+            'paste',
+            'selectAll',
+          ].map((role) => ({ role }))
           if (typeof invisibles === 'boolean')
-            items.push({ type: 'separator' }, {
-              label: '显示不可见字符',
-              type: 'checkbox',
-              checked: invisibles,
-              click: (item) => wc.send('invisibles', item.checked),
-            })
+            items.push(
+              { type: 'separator' },
+              {
+                label: 'AI',
+                submenu: [
+                  '总结文档',
+                  '解释选中',
+                  '扩写',
+                  '缩写',
+                  '润色',
+                  '翻译',
+                ].map((label) => ({
+                  label,
+                  click: () => wc.send('aiAction', label),
+                })),
+              },
+            )
+          if (typeof invisibles === 'boolean')
+            items.push(
+              { type: 'separator' },
+              {
+                label: '显示不可见字符',
+                type: 'checkbox',
+                checked: invisibles,
+                click: (item) => wc.send('invisibles', item.checked),
+              },
+            )
           Menu.buildFromTemplate(items).popup({ window: win })
           break
         }

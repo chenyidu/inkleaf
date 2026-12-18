@@ -50,6 +50,7 @@ const openDiagram = (() => {
   }
   stage.onpointerdown = (event) => {
     if (event.button !== 0 || !event.isPrimary) return
+    event.preventDefault()
     stage.setPointerCapture(event.pointerId)
     drag = { x: event.clientX - x, y: event.clientY - y }
   }

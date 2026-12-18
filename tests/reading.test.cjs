@@ -15,7 +15,7 @@ fs.writeFileSync(
 - [ ] 状态
 
 ` +
-    '```mermaid\nflowchart LR\n  A --> B\n```\n\n' +
+    '```mermaid\nflowchart LR\n  A[拖动此处文字] --> B[结束]\n```\n\n' +
     '正文\n\n'.repeat(50) +
     '## 附录\n',
 )
@@ -193,16 +193,37 @@ let app
       await page.locator('#diagramStage').hover()
       await page.mouse.wheel(0, -100)
       await page.waitForFunction(() => $('#diagramScale').value === '120%')
+      // Drag across an actual label, including SVG styles overriding the host.
+      const label = enlarged
+        .locator('.nodeLabel')
+        .filter({ hasText: '拖动此处文字' })
+        .first()
+      await label.evaluate((el) => {
+        el.style.userSelect = 'text'
+        el.style.pointerEvents = 'auto'
+      })
+      const box = await label.boundingBox()
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2
       const before = await enlarged.boundingBox()
+      await page.mouse.move(x, y)
       await page.mouse.down()
-      await page.mouse.move(
-        stage.x + stage.width / 2 + 50,
-        stage.y + stage.height / 2 + 35,
-        { steps: 4 },
-      )
+      await page.mouse.move(x + 50, y + 35, { steps: 6 })
+      assert.equal(await page.evaluate(() => getSelection().toString()), '')
       await page.mouse.up()
       const after = await enlarged.boundingBox()
-      assert(after.x - before.x > 45 && after.y - before.y > 30)
+      assert(
+        Math.abs(after.x - before.x - 50) < 1 &&
+          Math.abs(after.y - before.y - 35) < 1,
+      )
+      assert.equal(
+        await label.evaluate((el) => getComputedStyle(el).userSelect),
+        'none',
+      )
+      assert.equal(
+        await label.evaluate((el) => getComputedStyle(el).pointerEvents),
+        'none',
+      )
       await page.click('#diagramFit')
       assert.deepEqual(await enlarged.boundingBox(), initial)
       await page.keyboard.press('Escape')

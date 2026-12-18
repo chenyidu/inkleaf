@@ -1,0 +1,196 @@
+#aiConsent {
+  width: min(420px, 92vw);
+  line-height: 1.7;
+}
+#aiConsent .aiRow {
+  justify-content: flex-end;
+}
+#aiOriginal {
+  max-height: 20vh;
+  overflow: auto;
+}
+#aiOriginal summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+#aiOriginal pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font: inherit;
+}
+body:has(#aiPanel:not([hidden])) aside {
+  overflow: hidden;
+}
+@media (max-width: 960px) {
+  body:has(#aiPanel:not([hidden])):not(.fullscreen) {
+    grid-template-columns: 0 minmax(0, 1fr) var(--aiWidth) !important;
+  }
+  body:has(#aiPanel:not([hidden])) aside {
+    visibility: hidden;
+  }
+}
+#aiToggle {
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+body:has(#aiPanel:not([hidden])):not(.fullscreen) {
+  grid-template-columns:
+    min(var(--side), max(0px, calc(100vw - var(--aiWidth) - 420px)))
+    minmax(0, 1fr) var(--aiWidth);
+}
+body {
+  --aiWidth: clamp(
+    316px,
+    var(--aiPreferred, 410px),
+    min(68vw, calc(100vw - 335px))
+  );
+}
+.fullscreen #aiPanel {
+  display: none;
+}
+#aiPanel {
+  grid-area: 2/3;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 12px;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  min-height: 0;
+  min-width: 0;
+  font-size: 12px;
+}
+#aiGrip {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  z-index: 5;
+}
+#aiGrip:hover,
+#aiGrip:active {
+  background: var(--accent);
+  opacity: 0.5;
+}
+.aiRow,
+#aiQuick {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.aiRow strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+#aiPanel :is(select, textarea),
+#aiSettings input:not([type='checkbox']),
+#aiAnswer,
+#aiQuick button {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font: inherit;
+}
+#aiPrompt {
+  width: 100%;
+  resize: vertical;
+  min-height: 46px;
+  max-height: 18vh;
+  line-height: 1.6;
+}
+#aiQuick button:hover,
+#aiQuick button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+#aiClose {
+  font-size: 18px;
+}
+#aiRun,
+#aiBrowser,
+#aiCancel {
+  margin-left: auto;
+}
+#aiQuick {
+  gap: 4px;
+}
+#aiQuick button {
+  padding: 3px 6px;
+}
+#aiStatus,
+#aiSize,
+#aiSettings p {
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#aiStatus {
+  max-height: 4.5em;
+  overflow: auto;
+  user-select: text;
+}
+#aiWeb,
+#aiAnswer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--bg);
+}
+#aiWeb {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  text-align: center;
+  padding: 0 12px;
+}
+#aiPanel #aiAnswer {
+  white-space: pre-wrap;
+  user-select: text;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  font-size: 14px;
+  padding: 12px;
+}
+#aiAnswer:empty:before {
+  content: '回答将显示在这里';
+  color: var(--muted);
+}
+#aiActions {
+  justify-content: flex-end;
+}
+#aiActions #aiRetry {
+  margin-right: auto;
+}
+.aiPrimary {
+  background: var(--accent);
+  color: white;
+  padding: 0 12px;
+}
+.aiPrimary:hover {
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+#aiSettings {
+  width: min(440px, 94vw);
+}
+#aiSettings input:not([type='checkbox']) {
+  width: 73%;
+}
+#aiSettings label {
+  min-height: 36px;
+}
+#aiSettings p {
+  font-size: 12px;
+}
+#aiPrefs {
+  margin-left: 16px;
+  color: var(--accent);
+}

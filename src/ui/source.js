@@ -81,6 +81,7 @@ function ensureSource(t, text) {
   })
 }
 function reflectMode(t) {
+  window.dispatchEvent(new Event('document-mode'))
   queueWhitespace()
   const index = modes.indexOf(t.mode || 'edit')
   modeButtons.forEach((id, i) => {
