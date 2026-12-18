@@ -69,6 +69,8 @@ function ensureSource(t, text) {
     t.language ? t.syntaxMode || t.language : undefined,
     t.reading && !!t.language,
     cfg.invisibles,
+    indentString(t),
+    t.tabSize,
   )
   t.sourceView.scroll.addEventListener('scroll', () => {
     if (t === current && usesSource(t)) {

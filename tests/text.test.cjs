@@ -1,3 +1,4 @@
+const { toggleMarkers, tabWidth } = require('./status-helpers.cjs')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -41,6 +42,8 @@ for (const codec of ['utf8', 'UTF-16LE', 'UTF-16BE', 'gb18030']) {
 }
 fs.writeFileSync(file('binary.txt'), Buffer.from([65, 0, 66]))
 assert.throws(() => load(file('binary.txt')), /二进制/)
+assert.throws(() => encode('abc', null, 'LF', 'invalid'), /字符集/)
+assert.throws(() => encode('\ufeffabc', null, 'LF', 'UTF-8'), /误判/)
 const chunk = 256 * 1024
 fs.writeFileSync(large, 'INFO log entry 0000\n'.repeat(450000))
 const fd = fs.openSync(large, 'r+')
@@ -91,6 +94,39 @@ const saveTo = async (name) => {
     dialog.showSaveDialog = async () => ({ filePath, canceled: false })
   }, file(name))
   assert.ok(await p.evaluate(() => save(current, true)))
+}
+async function checkStatusMenus(page) {
+  for (const id of ['encoding', 'eol', 'whitespace', 'language']) {
+    const control = page.locator('#' + id)
+    await control.click()
+    const box = await control.boundingBox()
+    const options = await control.evaluate((select) =>
+      [...select.options]
+        .filter((option) => !option.hidden)
+        .map((option) => {
+          const { x, y, width, height, bottom } = option.getBoundingClientRect()
+          return { x, y, width, height, bottom, value: option.value }
+        }),
+    )
+    assert.ok(
+      options.length &&
+        options.every((option) => option.height > 0 && option.bottom < box.y),
+      id,
+    )
+    const more = options.find((option) => option.value === 'more')
+    if (more) {
+      await page.mouse.click(more.x + more.width / 2, more.y + more.height / 2)
+      const dialog = page.locator('dialog[open]')
+      await dialog.waitFor()
+      const bounds = await dialog.boundingBox()
+      assert.ok(bounds.y + bounds.height < box.y && bounds.x >= 0)
+      assert.ok(bounds.width <= 320 && bounds.height <= 110)
+    }
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('footer select:open, dialog[open]', {
+      state: 'hidden',
+    })
+  }
 }
 async function checkTypography() {
   await p.click('#settings')
@@ -176,7 +212,18 @@ async function checkTypography() {
 ;(async () => {
   await start([yaml])
   assert.equal(await p.inputValue('#language'), 'yaml')
-  assert.equal(await p.innerText('#encoding'), 'UTF-8 BOM · CRLF')
+  assert.deepEqual(
+    await p
+      .locator('footer select')
+      .evaluateAll((controls) =>
+        controls.map(
+          (control) => getComputedStyle(control, '::picker-icon').display,
+        ),
+      ),
+    ['none', 'none', 'none', 'none'],
+  )
+  assert.equal(await p.inputValue('#encoding'), 'UTF-8 BOM')
+  assert.equal(await p.inputValue('#eol'), 'CRLF')
   assert.equal(await p.locator('.vditor').count(), 0)
   assert.deepEqual(
     await p.locator('#modes button:visible span').allTextContents(),
@@ -184,6 +231,8 @@ async function checkTypography() {
   )
   assert.equal(await text(), sample.replaceAll('\r\n', '\n'))
   await p.waitForSelector('.cm-line span[class]')
+  assert.equal(await p.getAttribute('#encoding', 'title'), null)
+  await checkStatusMenus(p)
   await checkTypography()
   await p.keyboard.press('Control+e')
   const content = () => p.locator('.cm-content:visible')
@@ -342,66 +391,194 @@ async function checkTypography() {
   fs.appendFileSync(large, 'latest entry')
   await p.waitForFunction(() => documentValue(current).endsWith('latest entry'))
   assert.equal(await p.inputValue('#pageNumber'), String(log.pages))
+  const chooseSaveEncoding = async (label, cancel = false) => {
+    await p.selectOption('#encoding', 'more')
+    assert.equal(
+      await p.inputValue('#saveEncoding'),
+      await p.inputValue('#encoding'),
+    )
+    await p.selectOption('#saveEncoding', label)
+    await p.click(
+      cancel ? '#cancelEncoding' : '#encodingForm button[type="submit"]',
+    )
+    assert.ok(await p.isHidden('#encodingDialog'))
+  }
+  assert.deepEqual(
+    await p
+      .locator('#encoding option:not([hidden])')
+      .evaluateAll((options) => options.map((option) => option.value)),
+    [
+      'open:auto',
+      'open:UTF-8',
+      'open:UTF-16LE',
+      'open:UTF-16BE',
+      'open:GB18030',
+      'more',
+    ],
+  )
+  const ambiguous = Buffer.from([0xc2, 0xa9, 0x0a])
+  fs.writeFileSync(file('ambiguous.txt'), ambiguous)
+  await open('ambiguous.txt')
+  assert.equal(await text(), '©\n')
+  await p.selectOption('#encoding', 'open:GB18030')
+  await p.waitForFunction(
+    () => current.encoding === 'GB18030' && !current.reloading,
+  )
+  assert.equal(await text(), iconv.decode(ambiguous, 'gb18030'))
+  await chooseSaveEncoding('UTF-8')
+  assert.equal(await text(), iconv.decode(ambiguous, 'gb18030'))
+  await chooseSaveEncoding('GB18030')
+  assert.deepEqual(fs.readFileSync(file('ambiguous.txt')), ambiguous)
+  assert.ok(await p.evaluate(() => !current.dirty))
+  await p.selectOption('#encoding', 'open:auto')
+  await p.waitForFunction(
+    () => current.encoding === 'UTF-8' && !current.reloading,
+  )
+  assert.equal(await text(), '©\n')
+  await p.selectOption('#encoding', 'open:UTF-16BE')
+  await p.waitForFunction(
+    () =>
+      !current.reloading &&
+      document.querySelector('#toast').textContent.includes('重新打开失败'),
+  )
+  assert.ok(await p.evaluate(() => !current.dirty && !current.external))
+  assert.equal(await text(), '©\n')
+  const converted = file('convert.txt')
+  const original = '中文\r\n正文\n结尾\r'
+  fs.writeFileSync(converted, original)
+  await open('convert.txt')
+  await chooseSaveEncoding('UTF-16LE', true)
+  assert.equal(await p.inputValue('#encoding'), 'UTF-8')
+  assert.ok(await p.evaluate(() => !current.dirty))
+  await chooseSaveEncoding('UTF-16BE')
+  assert.ok(await p.evaluate(() => current.dirty))
+  assert.ok(await p.isDisabled('#encoding option[value="open:auto"]'))
+  await p.selectOption('#encoding', 'open:UTF-8')
+  await p.waitForSelector('#encodingDialog[open]')
+  assert.equal(await p.inputValue('#saveEncoding'), 'UTF-8')
+  await p.click('#cancelEncoding')
+  assert.equal(await p.inputValue('#encoding'), 'UTF-16BE')
+  assert.equal(await text(), original.replace(/\r\n?/g, '\n'))
+  await chooseSaveEncoding('UTF-8')
+  assert.ok(await p.evaluate(() => !current.dirty))
+  for (const label of [
+    'UTF-16LE',
+    'UTF-16BE',
+    'GB18030',
+    'UTF-8 BOM',
+    'UTF-8',
+  ]) {
+    await chooseSaveEncoding(label)
+    assert.equal(await p.inputValue('#eol'), '混合换行')
+    assert.ok(await p.evaluate(() => save()))
+    const bytes = iconv.encode(original, label.replace(' BOM', ''), {
+      addBOM: label.endsWith('BOM') || label.startsWith('UTF-16'),
+    })
+    assert.deepEqual(fs.readFileSync(converted), bytes)
+    assert.equal(load(converted).text, original)
+    assert.equal(await p.inputValue('#encoding'), label)
+    if (label === 'UTF-16LE') {
+      await p.selectOption('#encoding', 'open:UTF-8')
+      await p.waitForFunction(
+        () =>
+          !current.reloading &&
+          document.querySelector('#toast').textContent.includes('UTF-16LE'),
+      )
+      assert.match(await p.textContent('#toast'), /UTF-16LE.*UTF-8.*更多操作/)
+      assert.equal(await p.inputValue('#encoding'), 'UTF-16LE')
+      assert.equal(await text(), original.replace(/\r\n?/g, '\n'))
+      assert.ok(await p.evaluate(() => !current.dirty && !current.external))
+      assert.deepEqual(fs.readFileSync(converted), bytes)
+      await content().focus()
+      await p.keyboard.press('Control+Home')
+      await p.keyboard.insertText('新增')
+      await p.click('#encoding')
+      const option = await p
+        .locator('#encoding option[value="open:UTF-8"]')
+        .evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return { x: x + width / 2, y: y + height / 2 }
+        })
+      await p.mouse.click(option.x, option.y)
+      await p.waitForSelector('#encodingDialog[open]')
+      assert.match(await p.textContent('#encodingReason'), /未保存的修改/)
+      assert.equal(await p.inputValue('#saveEncoding'), 'UTF-8')
+      await p.click('#encodingForm button[type="submit"]')
+      assert.equal(await p.inputValue('#encoding'), 'UTF-8')
+      assert.equal(await text(), '新增' + original.replace(/\r\n?/g, '\n'))
+      assert.deepEqual(fs.readFileSync(converted), bytes)
+      await p.keyboard.press('Control+Home')
+      await p.keyboard.press('Delete')
+      await p.keyboard.press('Delete')
+      assert.ok(await p.evaluate(() => save()))
+      assert.deepEqual(fs.readFileSync(converted), Buffer.from(original))
+    }
+  }
+  await tabWidth(p, 3)
+  await p.selectOption('#whitespace', 'tab')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'tab:3')
+  assert.equal(
+    await content().evaluate((el) => getComputedStyle(el).tabSize),
+    '3',
+  )
+  await p.selectOption('#whitespace', 'space')
+  await p.keyboard.press('Control+Home')
+  await p.keyboard.press('Tab')
+  assert.ok((await text()).startsWith('   中文'))
+  await p.keyboard.press('Control+z')
+  await tabWidth(p, 2)
+  await p.keyboard.press('Control+Home')
+  await p.keyboard.press('Tab')
+  assert.ok((await text()).startsWith('  中文'))
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('Tab')
+  assert.ok((await text()).startsWith('    中文\n  正文'))
+  await p.keyboard.press('Shift+Tab')
+  assert.ok((await text()).startsWith('  中文\n正文'))
   const spacing = file('spacing.txt')
   fs.writeFileSync(spacing, '\ufeff    a  b\r\n  c\nd\r')
   await open('spacing.txt')
   const spacingBytes = fs.readFileSync(spacing)
-  assert.equal(await p.innerText('#indentStyle'), '空格缩进')
-  await p.click('#whitespace')
-  await p.check('#showSpaces')
-  await p.click('#closeSpaces')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'space:2')
+  assert.equal(await p.inputValue('#eol'), '混合换行')
+  await toggleMarkers(app, p, '.textFile:visible .cm-content', true)
   await p.waitForSelector('.textFile:visible .cm-highlightSpace')
   await p.click('#mode')
   assert.ok(await p.isVisible('.textFile:visible .cm-highlightSpace'))
-  await p.click('#whitespace')
-  assert.ok(await p.isDisabled('[data-eol="CR"]'))
-  assert.ok(await p.isDisabled('[data-space="tabs"]'))
-  await p.keyboard.press('Escape')
+  await toggleMarkers(app, p, '.textFile:visible .cm-content', false)
+  await toggleMarkers(app, p, '.textFile:visible .cm-content', true)
+  for (const control of ['#whitespace', '#eol'])
+    assert.ok(await p.isDisabled(control))
   assert.ok(await p.isHidden('#textToolbar'))
   await p.click('#sourceMode')
   assert.ok(await p.evaluate(() => !current.dirty))
   assert.ok(await p.evaluate(() => save()))
   assert.deepEqual(fs.readFileSync(spacing), spacingBytes)
-  await p.click('#whitespace')
-  await p.click('[data-space="tabs"]')
+  await p.selectOption('#whitespace', 'tab')
   assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
-  assert.equal(await p.innerText('#indentStyle'), 'Tab 缩进')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'tab:2')
   await p.waitForSelector('.textFile:visible .cm-highlightTab')
-  await p.click('#settings')
-  assert.equal(
-    await p.locator('#opt-invisibles').evaluate((input) => {
-      let row = input.closest('label')
-      while (row && !row.matches('h3')) row = row.previousElementSibling
-      return row?.textContent
-    }),
-    '阅读排版',
-  )
-  await p.uncheck('#opt-invisibles')
-  await p.click('#done')
+  await toggleMarkers(app, p, '.textFile:visible .cm-content', false)
   assert.equal(
     await p.locator('.cm-highlightTab,.cm-highlightSpace').count(),
     0,
   )
-  await p.click('#whitespace')
-  await p.selectOption('#tabSize', '4')
-  await p.click('[data-space="spaces"]')
+  await tabWidth(p, 4)
+  await p.selectOption('#whitespace', 'space')
   assert.equal(await text(), '        a  b\n    c\nd\n')
   await p.click('[data-action="undo"]')
   await p.click('[data-action="undo"]')
   assert.equal(await text(), '    a  b\n  c\nd\n')
-  await p.click('#whitespace')
-  await p.click('[data-eol="LF"]')
+  await p.selectOption('#eol', 'LF')
   assert.ok(await p.evaluate(() => current.dirty))
-  await p.click('#whitespace')
-  await p.click('#resetEol')
+  await p.selectOption('#eol', '混合换行')
   assert.ok(await p.evaluate(() => !current.dirty))
   for (const [style, separator] of Object.entries({
     CRLF: '\r\n',
     CR: '\r',
     LF: '\n',
   })) {
-    await p.click('#whitespace')
-    await p.click('[data-eol="' + style + '"]')
+    await p.selectOption('#eol', style)
     assert.ok(await p.evaluate(() => current.dirty))
     assert.ok(await p.evaluate(() => save()))
     assert.equal(
@@ -411,13 +588,13 @@ async function checkTypography() {
     assert.ok(await p.evaluate(() => !current.dirty))
   }
   await p.click('#autosave')
-  await p.click('#whitespace')
-  await p.click('[data-eol="CRLF"]')
+  await chooseSaveEncoding('UTF-16BE')
+  await p.selectOption('#eol', 'CRLF')
   await p.waitForFunction(
     () => current.saved && !current.dirty && !current.saving,
   )
   assert.equal(
-    fs.readFileSync(spacing, 'utf8'),
+    iconv.decode(fs.readFileSync(spacing), 'UTF-16BE', { stripBOM: false }),
     '\ufeff    a  b\r\n  c\r\nd\r\n',
   )
   await p.click('#autosave')
@@ -452,6 +629,10 @@ async function checkTypography() {
   await p.waitForFunction(() => documentValue(current).includes('\n'))
   await p.click('#compact')
   assert.equal(await text(), json)
+  await p.selectOption('#whitespace', 'tab')
+  await p.click('#pretty')
+  assert.ok((await text()).startsWith('{\n\t"id":'))
+  await p.selectOption('#whitespace', 'space')
   await input('{\n  "id": }')
   await p.waitForSelector('#syntaxStatus.error')
   await p.click('#syntaxStatus')
@@ -494,6 +675,13 @@ async function checkTypography() {
   assert.ok(await p.isHidden('#pretty'))
   assert.ok(await p.isHidden('#syntaxStatus'))
   await p.keyboard.insertText('name: test')
+  await p.selectOption('#encoding', 'open:UTF-16LE')
+  await p.waitForSelector('#encodingDialog[open]')
+  assert.match(await p.textContent('#encodingReason'), /草稿/)
+  await p.click('#encodingForm button[type="submit"]')
+  assert.equal(await p.inputValue('#encoding'), 'UTF-16LE')
+  assert.equal(await text(), 'name: test')
+  await chooseSaveEncoding('UTF-8')
   await saveTo('draft.yaml')
   assert.equal(await p.inputValue('#language'), 'yaml')
   assert.equal(fs.readFileSync(file('draft.yaml'), 'utf8'), 'name: test')

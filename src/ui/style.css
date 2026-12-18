@@ -287,42 +287,77 @@ main {
 #deleteFile {
   color: light-dark(#b42318, #ff958b);
 }
-#spaces {
-  width: 360px;
-  inset: auto 12px 30px auto;
-  margin: 0;
-  max-height: calc(100vh - 42px);
-  overflow: auto;
+#encoding {
+  anchor-name: --encoding;
 }
+#whitespace {
+  anchor-name: --indent;
+}
+#encodingReason {
+  margin-bottom: 8px;
+}
+#encodingDialog {
+  position-anchor: --encoding;
+}
+#spaces {
+  position-anchor: --indent;
+}
+#encodingDialog,
+#spaces {
+  position: fixed;
+  inset: auto;
+  position-area: top span-left;
+  justify-self: end;
+  align-self: end;
+  margin: 0 0 4px;
+  padding: 10px;
+  width: max-content;
+  font-size: 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px #0002;
+}
+#encodingDialog::backdrop,
 #spaces::backdrop {
   background: transparent;
 }
-#closeSpaces {
-  float: right;
-}
+#encodingForm,
+#spaces form,
 #spaces > div {
   display: flex;
-  gap: 8px;
-  margin: 10px 0;
+  align-items: center;
+  gap: 6px;
 }
-#spaces > div > * {
-  flex: 1;
-  height: 34px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+#encodingForm,
+#spaces form {
+  justify-content: space-between;
 }
-#spaces select {
-  background: var(--panel);
-  padding: 0 6px;
-}
-#spaces p {
+#spaces > div {
+  margin-top: 8px;
   border-top: 1px solid var(--line);
-  margin: 18px 0 0;
-  padding-top: 14px;
+  padding-top: 8px;
 }
-#resetEol {
-  color: var(--muted);
-  width: 100%;
+#encodingForm select,
+#spaces select,
+#tabSize {
+  padding: 2px 4px;
+  height: 26px;
+}
+#tabSize {
+  width: 54px;
+}
+#spaces label {
+  min-height: 0;
+  gap: 6px;
+}
+#encodingForm button,
+#spaces button {
+  height: 26px;
+  padding: 0 7px;
+}
+#spaces button[type='submit'],
+#encodingForm button[type='submit'] {
+  color: var(--accent);
+  background: var(--active);
 }
 #syntaxStatus {
   max-width: 35vw;
@@ -650,6 +685,14 @@ select {
   fill: currentColor;
   width: 16px;
   height: 16px;
+}
+:is(#work .vditor-toolbar, #sourceToolbar) button svg.lucide {
+  fill: none;
+  width: 15px;
+  height: 15px;
+}
+.docPane .vditor-reset {
+  tab-size: var(--tab-width, 4);
 }
 :is(#work .vditor-toolbar, #sourceToolbar) button:hover,
 :is(#work .vditor-toolbar, #sourceToolbar) .vditor-menu--current {

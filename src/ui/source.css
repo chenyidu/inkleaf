@@ -57,7 +57,9 @@
   .sourceBox
   .cm-line:not(:last-child):not(:has(> br:only-child))::after,
 .invisibles .sourceBox .cm-line:not(:last-child):has(> br:only-child)::before {
-  content: '↵';
+  content: var(--eol-marker, '↵');
+  font: 10px/1.5 var(--mono, monospace);
+  padding-left: 2px;
   position: absolute;
   color: var(--muted);
   pointer-events: none;
@@ -161,8 +163,52 @@ body.tools.sourceActive:not(.fullscreen, .textActive) #sourceToolbar {
   padding: 0 10px;
 }
 
-footer #whitespace,
-footer #language {
+:is(footer, #encodingDialog, #spaces) select,
+:is(footer, #encodingDialog, #spaces) select::picker(select) {
+  appearance: base-select;
+}
+footer select::picker-icon {
+  display: none;
+}
+:is(footer, #encodingDialog, #spaces) select::picker(select) {
+  position-area: top span-left;
+  position-try-fallbacks: none;
+  justify-self: end;
+  align-self: end;
+  margin: 0 0 4px;
+  padding: 4px;
+  min-width: 100px;
+  max-height: calc(100vh - 64px);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--fg);
+  background: var(--panel);
+  box-shadow: 0 4px 16px #0002;
+  font-size: 12px;
+}
+:is(footer, #encodingDialog, #spaces) option {
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+:is(footer, #encodingDialog, #spaces) option:hover:not(:disabled),
+:is(footer, #encodingDialog, #spaces) option:focus-visible {
+  background: var(--hover);
+}
+:is(footer, #encodingDialog, #spaces) option:checked {
+  color: var(--accent);
+  background: var(--active);
+}
+footer option:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+footer select {
+  align-items: center;
+  height: 21px;
+  flex: none;
+  field-sizing: content;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -170,20 +216,12 @@ footer #language {
   color: var(--fg);
   cursor: pointer;
 }
-footer #whitespace {
-  gap: 4px;
-  flex-shrink: 0;
-  height: 21px;
-  white-space: nowrap;
-}
-#whitespace svg {
-  width: 12px;
-  height: 12px;
-  vertical-align: middle;
-}
-footer #whitespace:hover,
-footer #language:hover {
+footer select:hover:not(:disabled) {
   border-color: var(--accent);
+}
+footer select:disabled {
+  opacity: 1;
+  cursor: default;
 }
 #paging {
   display: flex;
@@ -194,7 +232,6 @@ footer #language:hover {
   height: 22px;
   font-size: 17px;
 }
-#encoding,
 #count {
   white-space: nowrap;
 }
@@ -214,25 +251,28 @@ footer {
   }
 }
 @container (max-width: 440px) {
-  #whitespace svg,
   #count {
     display: none;
   }
 }
-@container (max-width: 380px) {
-  footer #whitespace {
-    gap: 1px;
-    padding: 0 2px;
+@container (max-width: 510px) {
+  footer select {
+    padding-inline: 2px;
   }
-  footer #language {
-    width: 72px;
-    padding-inline: 0;
+  #autosave {
+    flex: none;
+    white-space: nowrap;
   }
 }
 @media (max-width: 940px) {
   footer {
-    gap: 5px;
-    padding: 0 6px;
+    height: auto;
+    min-height: 25px;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 4px;
+    padding: 2px 6px;
   }
 }
 .textFile .cm-content[aria-readonly='true'] {

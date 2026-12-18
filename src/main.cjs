@@ -65,10 +65,13 @@ function track(p, file) {
   }
   originals.set(p, file)
 }
-function checkDisk(p, page) {
+function checkDisk(p, page, reopen) {
   const old = originals.get(p)
   if (!old) throw Error('文件未打开')
-  const file = load(p, page, old.bytes)
+  if (reopen && old.pages) throw Error('大文件分页只读')
+  const override = reopen === 'auto' ? undefined : reopen || old.override
+  const file = load(p, page, reopen ? undefined : old.bytes, override)
+  if (reopen && file.pages) throw Error('大文件分页只读')
   if (!file) return
   // Keep the save conflict baseline until the editor accepts the change.
   const data = info(p, file, old.id)
@@ -98,7 +101,15 @@ function info(p, file, id = randomUUID()) {
     page: file.page,
   }
 }
-async function save(p, text, as, extension, automatic, targetEol) {
+async function save(
+  p,
+  text,
+  as,
+  extension,
+  automatic,
+  targetEol,
+  targetEncoding,
+) {
   const source = originals.get(p)
   if (p && !source) throw Error('文件未打开')
   if (source?.pages) throw Error('大文件分页只读')
@@ -147,7 +158,7 @@ async function save(p, text, as, extension, automatic, targetEol) {
     )
       return
   }
-  const file = encode(text, source, targetEol)
+  const file = encode(text, source, targetEol, targetEncoding)
   const target = fs.existsSync(p) ? fs.realpathSync(p) : p
   const tmp = target + '.' + randomUUID() + '.tmp'
   try {
@@ -320,7 +331,7 @@ function start() {
       }
       return dest
     },
-    action: async (a) => {
+    action: async (a, invisibles) => {
       switch (a) {
         case 'min':
           win.minimize()
@@ -352,13 +363,20 @@ function start() {
           closing = true
           win.close()
           break
-        case 'menu':
-          Menu.buildFromTemplate(
-            ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map(
-              (role) => ({ role }),
-            ),
-          ).popup({ window: win })
+        case 'menu': {
+          const items = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map(
+            (role) => ({ role }),
+          )
+          if (typeof invisibles === 'boolean')
+            items.push({ type: 'separator' }, {
+              label: '显示不可见字符',
+              type: 'checkbox',
+              checked: invisibles,
+              click: (item) => wc.send('invisibles', item.checked),
+            })
+          Menu.buildFromTemplate(items).popup({ window: win })
           break
+        }
       }
     },
   }

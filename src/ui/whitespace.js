@@ -2,11 +2,11 @@
 // so that the markers never enter Markdown serialization, clipboard or undo.
 const spaceOverlay = $('#spaceOverlay')
 let spaceFrame
-$('#showSpaces').onchange = (event) => {
-  cfg.invisibles = event.target.checked
+desktop.onInvisibles((checked) => {
+  cfg.invisibles = checked
   refreshWhitespace()
   schedule()
-}
+})
 function refreshWhitespace() {
   for (const t of tabs) t.sourceView?.setWhitespace(cfg.invisibles)
   queueWhitespace()
@@ -22,6 +22,7 @@ function queueWhitespace() {
 function drawWhitespace() {
   spaceFrame = 0
   const body = current?.body
+  const eol = eolMarker(current)
   spaceOverlay.hidden = true
   if (!cfg.invisibles || !body?.clientWidth) return
   const box = body.getBoundingClientRect()
@@ -76,7 +77,7 @@ function drawWhitespace() {
             match[0] === '\t'
               ? '→'
               : match[0] === '\n'
-                ? '↵'
+                ? eol
                 : match[0] === '\u00a0'
                   ? '∘'
                   : ' ',
@@ -86,7 +87,7 @@ function drawWhitespace() {
     if (block.matches('p,h1,h2,h3,h4,h5,h6')) {
       range.selectNodeContents(block)
       const last = Array.from(range.getClientRects()).at(-1)
-      if (last) paint(last, '¶', last.right + 2)
+      if (last) paint(last, eol, last.right + 2)
     }
   }
   spaceOverlay.hidden = false

@@ -5,6 +5,8 @@
 | 新建 Markdown / 新建标签页 | Ctrl+N / Ctrl+T |
 | 打开 / 保存 / 另存为 | Ctrl+O / Ctrl+S / Ctrl+Shift+S |
 | 切换模式（Markdown 四种，通用文本两种） | Ctrl+E |
+| 按当前设置输入缩进 | Tab |
+| 源码、分屏左侧及通用文本选中行增加 / 减少缩进 | Tab / Shift+Tab |
 | 格式化 JSON、YAML、XML | Shift+Alt+F |
 | Markdown 图表与公式模板 | Ctrl+Shift+M |
 | Git 变更对比（全部支持的文件格式） | Ctrl+D |

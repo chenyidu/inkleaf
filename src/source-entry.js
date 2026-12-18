@@ -15,6 +15,7 @@ import { toml } from '@codemirror/legacy-modes/mode/toml'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
 import { markdown } from '@codemirror/lang-markdown'
 import {
+  indentUnit,
   StreamLanguage,
   syntaxHighlighting,
   HighlightStyle,
@@ -22,7 +23,7 @@ import {
   unfoldEffect,
 } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { Decoration, highlightWhitespace } from '@codemirror/view'
+import { Decoration, highlightWhitespace, keymap } from '@codemirror/view'
 
 const parsers = {
   yaml,
@@ -117,10 +118,17 @@ export function mount(
   language,
   readonly = false,
   invisibles = false,
+  indent = '    ',
+  tabSize = 4,
 ) {
   const spaces = new Compartment(),
+    indentation = new Compartment(),
     syntax = new Compartment(),
     access = new Compartment()
+  const indentConfig = (unit, width) => [
+    indentUnit.of(unit),
+    EditorState.tabSize.of(width),
+  ]
   const permissions = (locked) => [
     EditorState.readOnly.of(locked),
     EditorView.editable.of(!locked),
@@ -134,6 +142,24 @@ export function mount(
     parent,
     doc,
     extensions: [
+      indentation.of(indentConfig(indent, tabSize)),
+      keymap.of([
+        {
+          key: 'Tab',
+          run(view) {
+            const { state } = view
+            if (state.readOnly) return false
+            if (state.selection.ranges.some((r) => !r.empty))
+              return indentMore(view)
+            view.dispatch(state.replaceSelection(state.facet(indentUnit)), {
+              userEvent: 'input.type',
+              scrollIntoView: true,
+            })
+            return true
+          },
+          shift: (view) => !view.state.readOnly && indentLess(view),
+        },
+      ]),
       basicSetup,
       spaces.of(invisibles ? highlightWhitespace() : []),
       syntax.of(languageSupport(language)),
@@ -159,6 +185,11 @@ export function mount(
     setWhitespace(enabled) {
       view.dispatch({
         effects: spaces.reconfigure(enabled ? highlightWhitespace() : []),
+      })
+    },
+    setIndent(unit, width) {
+      view.dispatch({
+        effects: indentation.reconfigure(indentConfig(unit, width)),
       })
     },
     setLanguage(name) {

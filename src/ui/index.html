@@ -168,16 +168,32 @@
         </div>
         <button id="syntaxStatus" aria-live="polite" hidden></button>
         <span id="diskStatus" role="status" hidden>磁盘已变更</span>
-        <button
+        <select id="encoding" aria-label="字符集" hidden>
+          <option hidden></option>
+          <option value="open:auto">自动检测</option>
+          <option value="open:UTF-8">UTF-8</option>
+          <option value="open:UTF-16LE">UTF-16LE</option>
+          <option value="open:UTF-16BE">UTF-16BE</option>
+          <option value="open:GB18030">GB18030</option>
+          <option value="more">更多操作…</option>
+        </select>
+        <select id="eol" title="换行符 · 保存时转换" aria-label="换行符" hidden>
+          <option>LF</option>
+          <option>CRLF</option>
+          <option>CR</option>
+          <option id="mixedEol" hidden>混合换行</option>
+        </select>
+        <select
           id="whitespace"
-          title="空白符与换行符"
-          aria-haspopup="dialog"
-          aria-controls="spaces"
+          title="缩进 · 转换行首缩进并设置 Tab 键"
+          aria-label="缩进"
           hidden
         >
-          <span id="indentStyle"></span> · <span id="encoding"></span>
-          <i data-lucide="chevron-down"></i>
-        </button>
+          <option value="current" hidden></option>
+          <option value="tab">Tab</option>
+          <option value="space">Space</option>
+          <option value="more">更多操作…</option>
+        </select>
         <select
           id="language"
           title="语法高亮 · 仅当前标签"
@@ -304,31 +320,34 @@
         <i data-lucide="trash-2"></i>删除文件
       </button>
     </div>
-    <dialog id="spaces" closedby="any" aria-labelledby="spacesTitle">
-      <h2 id="spacesTitle">
-        空白符与换行符<button id="closeSpaces" aria-label="关闭">×</button>
-      </h2>
-      <label>显示不可见字符<input type="checkbox" id="showSpaces" /></label>
+    <dialog id="encodingDialog" closedby="any" aria-labelledby="encodingTitle">
+      <div id="encodingReason" hidden></div>
+      <form id="encodingForm">
+        <span id="encodingTitle">保存为此字符集</span>
+        <select id="saveEncoding" aria-labelledby="encodingTitle">
+          <option>UTF-8</option>
+          <option>UTF-8 BOM</option>
+          <option>UTF-16LE</option>
+          <option>UTF-16BE</option>
+          <option>GB18030</option>
+        </select>
+        <button type="button" id="cancelEncoding">取消</button>
+        <button type="submit">应用</button>
+      </form>
+    </dialog>
+    <dialog id="spaces" closedby="any" aria-label="空白符操作">
+      <form id="tabWidthForm">
+        <label>1 Tab = <input id="tabSize" aria-label="Tab 宽度" type="number" min="1" max="32" step="1" required /> 空格</label>
+        <button type="submit">应用</button>
+      </form>
       <div>
         <select id="spaceScope" aria-label="转换范围">
           <option value="indent">仅行首缩进</option>
           <option value="all">全文（含正文）</option>
         </select>
-        <select id="tabSize" aria-label="Tab 宽度">
-          <option value="2">1 Tab = 2 空格</option>
-          <option value="4">1 Tab = 4 空格</option>
-        </select>
-      </div>
-      <div>
         <button data-space="tabs">空格转 Tab</button>
         <button data-space="spaces">Tab 转空格</button>
       </div>
-      <p>换行符 · 全文</p>
-      <div>
-        <button data-eol="LF">LF</button><button data-eol="CRLF">CRLF</button
-        ><button data-eol="CR">CR</button>
-      </div>
-      <button id="resetEol">保留原换行符</button>
     </dialog>
     <dialog id="prefs" closedby="any">
       <h2>设置<button id="done">×</button></h2>

@@ -12,6 +12,8 @@ description: 为 InkLeaf Windows 正式版生成并核验签名更新清单，�
 3. 在用户授权发布后，向 GitHub 草稿上传 dist 根目录中的同版 .exe、.exe.blockmap、SHA256SUMS.txt 和 latest.yml，逐件比较大小和 SHA-256。不要上传 dist/temp/latest.yml。
 4. 正式发布后从 releases/latest/download/latest.yml 回读并验签。确认正式版标记、标签和 commit。核对 Gitee 发行页指向同一提交，超限附件提供 GitHub 下载链接和 SHA-256。明确区分清单签名和 Windows 代码签名。
 
+在 Windows 上，若下载 Electron 时遇到 `self-signed certificate in certificate chain`，先确认系统信任该证书链。可在当前 PowerShell 进程中执行 `Remove-Item Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue` 和 `$env:NODE_USE_SYSTEM_CA = "1"`，再用 Node.js 24 重试构建，保留 TLS 校验。
+
 ## 验证跨版本自动更新
 
 - 构建前记录已安装客户端版本，核对旧安装包的公开摘要。保留旧版应用归档供核对公钥和验签代码。只在用户授权的环境执行实际升级。

@@ -202,8 +202,9 @@ $('#widthGrip').ondblclick = () => {
 $('#widthGrip').onpointerdown = (e) => {
   if (e.button !== 0) return
   const grip = e.currentTarget,
-    area = (current.language ? current.pane : current.node)
-      .getBoundingClientRect()
+    area = (
+      current.language ? current.pane : current.node
+    ).getBoundingClientRect()
   const start = Math.min(cfg.wide ? Infinity : cfg.width, area.width - 88)
   grip.setPointerCapture(e.pointerId)
   grip.onpointermove = (ev) => {
@@ -282,9 +283,12 @@ $('#work').addEventListener(
 )
 $('#zoom').onclick = () => $('#zoom').close()
 window.oncontextmenu = (e) => {
-  if (e.target.closest('[contenteditable],input')) {
+  const documentMenu =
+    e.target.closest('.docPane') &&
+    !e.target.closest('input,textarea,.vditor-toolbar')
+  if (documentMenu || e.target.closest('[contenteditable],input')) {
     e.preventDefault()
-    call('action', 'menu')
+    call('action', 'menu', documentMenu ? !!cfg.invisibles : null)
   }
 }
 window.ondragover = (e) => e.preventDefault()

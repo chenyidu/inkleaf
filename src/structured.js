@@ -4,7 +4,7 @@ import { jsonLanguage } from '@codemirror/lang-json'
 import { xmlLanguage } from '@codemirror/lang-xml'
 
 // Reflow only whitespace to preserve key order, duplicate keys, escapes and large integers.
-function prettyJSON(text, compact) {
+function prettyJSON(text, compact, unit) {
   let depth = 0,
     previous = '',
     result = ''
@@ -17,7 +17,7 @@ function prettyJSON(text, compact) {
     if (!compact && (depth > 256 || result.length > 32 * 1024 * 1024))
       throw Error('格式化后文档过大')
     if (!compact && (previous === ',' || close !== open))
-      result += '\n' + '  '.repeat(depth)
+      result += '\n' + unit.repeat(depth)
     if (!compact && previous === ':') result += ' '
     result += token
     if (token === '[' || token === '{') depth++
@@ -27,7 +27,7 @@ function prettyJSON(text, compact) {
 }
 
 // Keep raw tags, entities, mixed content, CDATA and protected whitespace.
-function prettyXML(text) {
+function prettyXML(text, unit) {
   const raw = (node) => text.slice(node.from, node.to)
   function render(node, depth) {
     if (depth > 256) throw Error('嵌套过深，无法格式化')
@@ -57,7 +57,7 @@ function prettyXML(text) {
       )
     )
       return raw(node)
-    const indent = '  '.repeat(depth)
+    const indent = unit.repeat(depth)
     const body = children
       .map(
         (c) => indent + (c.name === 'Element' ? render(c, depth + 1) : raw(c)),
@@ -65,7 +65,7 @@ function prettyXML(text) {
       .join('\n')
     return root
       ? body
-      : raw(start) + '\n' + body + '\n' + indent.slice(2) + raw(end)
+      : raw(start) + '\n' + body + '\n' + indent.slice(unit.length) + raw(end)
   }
   const value = render(xmlLanguage.parser.parse(text).topNode, 0)
   return value === text ? text : value + (text.endsWith('\n') ? '\n' : '')
@@ -152,13 +152,13 @@ export function validate(language, text) {
     return problem(text, offset, reason)
   }
 }
-export async function beautify(language, text, compact) {
-  if (language === 'json') return prettyJSON(text, compact)
-  if (language === 'xml') return prettyXML(text)
+export async function beautify(language, text, compact, unit = '  ') {
+  if (language === 'json') return prettyJSON(text, compact, unit)
+  if (language === 'xml') return prettyXML(text, unit)
   return format(text, {
     parser: 'yaml',
     plugins: [yamlPlugin],
-    tabWidth: 2,
+    tabWidth: unit === '\t' ? 2 : unit.length,
     embeddedLanguageFormatting: 'off',
   })
 }

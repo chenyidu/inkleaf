@@ -1,6 +1,6 @@
 // Plain and structured documents use one CodeMirror view in both modes.
 const textLanguages = {
-  plain: 'TEXT',
+  plain: 'TXT',
   log: 'LOG',
   yaml: 'YAML',
   json: 'JSON',
@@ -12,14 +12,18 @@ const textLanguages = {
   mdx: 'MDX',
 }
 const languageBox = $('#language')
-const markdownOption = new Option('Markdown', 'md')
+const markdownOption = new Option('MD', 'md')
 languageBox.add(markdownOption)
 for (const [value, label] of Object.entries(textLanguages))
   languageBox.add(new Option(label, value))
 
 function draftFormat(t, language) {
   const name = t.name.replace(/\.[^.]+$/, '') + '.' + extensionFor(language)
-  return { name, language, syntaxMode: undefined }
+  const defaults =
+    !t.indentChosen && !(hasDocument(t) ? documentValue(t) : t.text)
+      ? indentSettings({ language })
+      : {}
+  return { name, language, ...defaults, syntaxMode: undefined }
 }
 languageBox.onchange = async () => {
   const t = current
@@ -42,11 +46,12 @@ languageBox.onchange = async () => {
         t.savedText = ''
         dirty(t)
       } finally {
-        languageBox.disabled = false
+        if (current === t) languageBox.disabled = false
       }
     } else if (language) {
       Object.assign(t, format)
       t.sourceView.setLanguage(language)
+      applyIndent(t)
     }
     drawTabs()
     if (current === t) {
@@ -59,42 +64,158 @@ languageBox.onchange = async () => {
   schedule()
 }
 
-function reflectIndent(text) {
-  const spaces = /^\t* /m.test(text)
-  const tabs = /^ *\t/m.test(text)
-  $('#indentStyle').textContent = tabs
-    ? spaces
-      ? '混合缩进'
-      : 'Tab 缩进'
-    : spaces
-      ? '空格缩进'
-      : '无缩进'
-}
-
+const encodingBox = $('#encoding')
+const encodingDialog = $('#encodingDialog')
+const saveEncoding = $('#saveEncoding')
+let encodingTab
+const eolBox = $('#eol')
+const indentBox = $('#whitespace')
 const spaces = $('#spaces')
 let spacingTab
-function openWhitespace() {
-  if (!hasDocument(current) || current.composing) return
-  for (const control of spaces.querySelectorAll(
-    'select, [data-space], [data-eol], #resetEol',
-  ))
-    control.disabled = !!(current.reading || current.saving)
-  spacingTab = current
-  $('#showSpaces').checked = cfg.invisibles
-  $('#spaceScope').value = 'indent'
-  const style = current.targetEol || current.eol || 'LF'
-  for (const button of spaces.querySelectorAll('[data-eol]')) {
-    button.classList.toggle('on', button.dataset.eol === style)
-    button.setAttribute('aria-pressed', String(button.dataset.eol === style))
+
+function indentSettings({ text = '', language, indent, tabSize }) {
+  const width = Number(tabSize ?? indent)
+  if (Number.isInteger(width) && width >= 1 && width <= 32)
+    return { indent: indent === 'tab' ? 'tab' : 'space', tabSize: width }
+  const tabs = indent === 'tab' || /^\t/m.test(text)
+  const fallback = !tabs && ['json', 'xml', 'yaml'].includes(language) ? 2 : 4
+  let min = Infinity
+  for (const match of text.matchAll(/^( {1,32})[^ \t\r\n]/gm)) {
+    min = Math.min(min, match[1].length)
+    if (min === 1) break
   }
-  $('#resetEol').textContent = '保留原换行符（' + (current.eol || 'LF') + '）'
-  spaces.showModal()
+  return {
+    indent: tabs ? 'tab' : 'space',
+    tabSize: min === Infinity ? fallback : min,
+  }
 }
-$('#whitespace').onclick = openWhitespace
-$('#closeSpaces').onclick = () => spaces.close()
+function indentString(t) {
+  return t.indent === 'tab' ? '\t' : ' '.repeat(t.tabSize)
+}
+function applyIndent(t) {
+  const unit = indentString(t)
+  t.pane.style.setProperty('--tab-width', t.tabSize)
+  if (t.editor) t.editor.vditor.options.tab = unit
+  t.sourceView?.setIndent(unit, t.tabSize)
+}
+function reflectEncoding(t) {
+  const locked = !t.path || !!t.pages || t.dirty
+  for (const option of encodingBox.querySelectorAll('[value^="open:"]'))
+    option.disabled =
+      locked && (t.reading || !!t.pages || option.value === 'open:auto')
+  encodingBox.querySelector('[value="more"]').disabled = !!t.reading
+  encodingBox.disabled = !!t.reading && locked
+  encodingBox.options[0].textContent = t.targetEncoding || t.encoding || 'UTF-8'
+  encodingBox.selectedIndex = 0
+}
+$('#cancelEncoding').onclick = () => encodingDialog.close()
+$('#encodingForm').onsubmit = (event) => {
+  event.preventDefault()
+  const t = current
+  encodingDialog.close()
+  if (
+    t !== encodingTab ||
+    !hasDocument(t) ||
+    t.reading ||
+    t.composing ||
+    t.saving
+  )
+    return
+  const value = saveEncoding.value
+  t.targetEncoding = value === (t.encoding || 'UTF-8') ? undefined : value
+  dirty(t)
+  reflectEncoding(t)
+  if (usesSource(t)) t.sourceView.focus()
+  else t.editor.focus()
+}
+encodingDialog.onclose = () => {
+  encodingTab = null
+}
+function eolMarker(t) {
+  const eol = t?.targetEol || t?.eol || 'LF'
+  return eol === '混合换行' ? '↵' : eol
+}
+function reflectFileOptions(t) {
+  for (const control of [encodingBox, eolBox, indentBox]) {
+    control.hidden = !hasDocument(t)
+    control.disabled = !!t.reading
+  }
+  if (!hasDocument(t)) return
+  reflectEncoding(t)
+  $('#mixedEol').hidden = t.eol !== '混合换行'
+  eolBox.value = t.targetEol || t.eol || 'LF'
+  t.pane.style.setProperty('--eol-marker', JSON.stringify(eolMarker(t)))
+  indentBox.options[0].textContent = t.indent + ':' + t.tabSize
+  indentBox.value = 'current'
+}
+// Let the picker finish handling the option click before enabling light dismiss.
+function showStatusDialog(dialog, t) {
+  requestAnimationFrame(() => {
+    if (t === current && hasDocument(t) && !t.reading && !dialog.open)
+      dialog.showModal()
+  })
+}
+function changeFileOption(event) {
+  const t = current
+  const control = event.target
+  const value = control.value
+  if (!hasDocument(t) || t.pages || t.composing || t.saving)
+    return reflectFileOptions(t)
+  if (control === encodingBox) {
+    reflectEncoding(t)
+    const reopen = value.startsWith('open:') && value.slice(5)
+    if (reopen && t.path && !modified(t)) {
+      reloadDisk(t, reopen)
+    } else if (
+      !t.reading &&
+      (value === 'more' || (reopen && reopen !== 'auto'))
+    ) {
+      encodingTab = t
+      const reason = $('#encodingReason')
+      reason.hidden = !reopen
+      reason.textContent = !reopen
+        ? ''
+        : t.path
+          ? '有未保存的修改，无法重新打开。可更改保存编码。'
+          : '草稿尚未保存，可设置首次保存的编码。'
+      saveEncoding.value = reopen || encodingBox.value
+      showStatusDialog(encodingDialog, t)
+    }
+    return
+  }
+  if (t.reading) return reflectFileOptions(t)
+  if (control === indentBox) {
+    if (value === 'more') {
+      indentBox.value = 'current'
+      spacingTab = t
+      $('#spaceScope').value = 'indent'
+      $('#tabSize').value = t.tabSize
+      showStatusDialog(spaces, t)
+      return
+    }
+    if (value === 'tab' || value === 'space') setIndent(t, value, t.tabSize)
+    return
+  }
+  t.targetEol = value === (t.eol || 'LF') ? undefined : value
+  dirty(t)
+  reflectFileOptions(t)
+  queueWhitespace()
+  if (usesSource(t)) t.sourceView.focus()
+  else t.editor.focus()
+}
+for (const control of [encodingBox, eolBox, indentBox])
+  control.onchange = changeFileOption
+
+$('#tabWidthForm').onsubmit = (event) => {
+  event.preventDefault()
+  finishSpacing()
+}
 spaces.onclick = (event) => {
-  const button = event.target.closest('button')
-  if (!button || button.id === 'closeSpaces') return
+  const space = event.target.closest('[data-space]')?.dataset.space
+  if (space) finishSpacing(space === 'tabs' ? 'tab' : 'space')
+}
+function finishSpacing(indent) {
+  if (!$('#tabSize').reportValidity()) return
   const t = current
   spaces.close()
   if (
@@ -105,22 +226,42 @@ spaces.onclick = (event) => {
     t.saving
   )
     return
-  const { space, eol } = button.dataset
-  if (!space) {
-    t.targetEol = eol === (t.eol || 'LF') ? undefined : eol
-    dirty(t)
-    reflectText(t)
-    notice('换行符 · ' + (t.targetEol || t.eol || 'LF'))
-    return
+  setIndent(t, indent || t.indent, $('#tabSize').valueAsNumber, !!indent)
+}
+function setIndent(t, indent, width, explicit = false) {
+  const unit = ' '.repeat(width)
+  if (explicit) {
+    const range = $('#spaceScope').value === 'indent' ? /^[ \t]+/gm : /[ \t]+/g
+    convertWhitespace(t, range, (run) =>
+      indent === 'tab'
+        ? run.replaceAll(unit, '\t')
+        : run.replaceAll('\t', unit),
+    )
+  } else if (
+    t.language !== 'tsv' &&
+    (indent !== t.indent || (indent === 'space' && width !== t.tabSize))
+  ) {
+    // A leading tab can be an empty TSV field. Only explicit conversion may change it.
+    const old = ' '.repeat(t.tabSize)
+    convertWhitespace(t, /^[ \t]+/gm, (run) => {
+      if (indent === 'tab') return run.replaceAll(old, '\t')
+      if (t.indent === 'tab') return run.replaceAll('\t', unit)
+      return run.replaceAll(old, unit)
+    })
   }
-  const size = Number($('#tabSize').value)
+  t.indentChosen = true
+  t.indent = indent
+  t.tabSize = width
+  applyIndent(t)
+  reflectFileOptions(t)
+  schedule()
+  if (usesSource(t)) t.sourceView.focus()
+  else t.editor.focus()
+}
+function convertWhitespace(t, range, convert) {
   const text = documentValue(t)
-  const range = $('#spaceScope').value === 'indent' ? /^[ \t]+/gm : /[ \t]+/g
-  const unit = ' '.repeat(size)
-  const result = text.replace(range, (run) =>
-    space === 'tabs' ? run.replaceAll(unit, '\t') : run.replaceAll('\t', unit),
-  )
-  if (text === result) return notice('没有需要转换的空白符')
+  const result = text.replace(range, convert)
+  if (text === result) return
   if (usesSource(t)) {
     t.sourceView.replaceMatches({ from: 0, to: text.length, insert: result })
     t.sourceView.focus()
@@ -188,11 +329,13 @@ async function formatDocument(compact) {
   const text = view.text()
   if (!text.trim()) return
   try {
-    const result = await SourceEditor.beautify(language, text, compact)
+    const unit = indentString(t)
+    const result = await SourceEditor.beautify(language, text, compact, unit)
     if (
       current !== t ||
       view !== t.sourceView ||
       language !== syntaxOf(t) ||
+      unit !== indentString(t) ||
       t.reading ||
       t.composing ||
       text !== view.text()
@@ -213,18 +356,21 @@ function reflectText(t) {
   const active = !!t.language
   document.body.classList.toggle('textActive', active)
   $('#paging').hidden = !t.pages
-  $('#whitespace').hidden = !hasDocument(t)
-  languageBox.hidden = !hasDocument(t) || (!!t.path && !active)
+  reflectFileOptions(t)
+  languageBox.hidden = !hasDocument(t)
+  languageBox.disabled = !!t.path && !active
   if (!hasDocument(t)) return
-  markdownOption.hidden = markdownOption.disabled = !!t.path
-  languageBox.title = t.path
-    ? '语法高亮 · 仅当前标签'
-    : '文件格式 · 同步更改草稿后缀'
-  languageBox.setAttribute('aria-label', t.path ? '语法高亮' : '文件格式')
+  markdownOption.hidden = markdownOption.disabled = !!t.path && active
+  languageBox.title = languageBox.disabled
+    ? 'Markdown'
+    : t.path
+      ? '语法高亮 · 仅当前标签'
+      : '文件格式 · 同步更改草稿后缀'
+  languageBox.setAttribute(
+    'aria-label',
+    t.path && active ? '语法高亮' : '文件格式',
+  )
   languageBox.value = t.syntaxMode || t.language || 'md'
-  reflectIndent(documentValue(t))
-  $('#encoding').textContent =
-    (t.encoding || 'UTF-8') + ' · ' + (t.targetEol || t.eol || 'LF')
   if (t.pages) {
     $('#pageNumber').value = t.page + 1
     $('#pageNumber').max = t.pages
@@ -240,7 +386,7 @@ function mountText(t, mode) {
   t.pane.dataset.mode = t.mode
   const text = normalizeText(t.text)
   t.savedText = t.draft ? '' : text
-  t.dirty = !!t.draft
+  t.dirty = t.draft != null
   ensureSource(t, text)
   t.scroll = t.sourceView.scroll
 }

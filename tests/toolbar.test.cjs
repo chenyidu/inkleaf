@@ -1,3 +1,4 @@
+const { toggleMarkers, tabWidth } = require('./status-helpers.cjs')
 const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
@@ -141,16 +142,47 @@ async function stop() {
       .count(),
     0,
   )
-  await p.click('footer #whitespace')
+  for (const action of ['undo', 'redo']) {
+    const icons = await p.evaluate(
+      (action) =>
+        [
+          document.querySelector(
+            '#textToolbar [data-action="' + action + '"] svg',
+          ),
+          current.node.querySelector(
+            '.vditor-toolbar [data-type="' + action + '"] svg',
+          ),
+          document.querySelector(
+            '#sourceToolbar [data-type="' + action + '"] svg',
+          ),
+        ].map((el) => el.innerHTML),
+      action,
+    )
+    assert.ok(icons[0] && icons.every((icon) => icon === icons[0]))
+  }
   const beforeMarkers = await value()
-  await p.check('#showSpaces')
+  await toggleMarkers(app, p, '.cm-content:visible', true)
   await p.waitForSelector('.cm-highlightSpace')
   assert.equal(await value(), beforeMarkers)
-  await p.click('[data-eol="CR"]')
+  const marker = () =>
+    p
+      .locator('.cm-line:visible')
+      .first()
+      .evaluate((line) => getComputedStyle(line, '::after').content)
+  assert.equal(await marker(), '"CRLF"')
+  await p.selectOption('#eol', 'CR')
   assert.equal(await p.evaluate(() => current.targetEol), 'CR')
+  assert.equal(await marker(), '"CR"')
   await p.click('#editMode')
-  await p.click('footer #whitespace')
-  await p.click('#resetEol')
+  await p.waitForSelector('#spaceOverlay')
+  const canvas = () =>
+    p.evaluate(() => document.querySelector('#spaceOverlay').toDataURL())
+  const cr = await canvas()
+  await p.selectOption('#eol', 'CRLF')
+  await p.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+  )
+  assert.notEqual(await canvas(), cr)
   await p.waitForSelector('#spaceOverlay')
   await p.click('#mode')
   await p.waitForSelector('#spaceOverlay')
@@ -161,6 +193,26 @@ async function stop() {
   await p.click('#create')
   await p.waitForSelector('footer #language')
   assert.equal(await p.inputValue('#language'), 'md')
+  assert.equal(await p.textContent('#language option:checked'), 'MD')
+  await p.locator('.vditor:visible .vditor-wysiwyg .vditor-reset').focus()
+  await p.keyboard.insertText('left')
+  await p.keyboard.press('Tab')
+  await p.keyboard.insertText('right')
+  assert.equal((await value()).trimEnd(), 'left    right')
+  for (const mode of ['source', 'split']) {
+    await p.click('#' + mode + 'Mode')
+    if (mode === 'source') await tabWidth(p, 2)
+    else await p.selectOption('#whitespace', 'tab')
+    await p.keyboard.press('Control+Home')
+    await p.keyboard.press('Tab')
+    assert.ok(
+      (await value()).startsWith(mode === 'source' ? '  left' : '\t\tleft'),
+    )
+  }
+  await p.keyboard.press('Shift+Tab')
+  assert.ok((await value()).startsWith('\tleft'))
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('Backspace')
   const name = await p.evaluate(() => current.name)
   assert.match(name, /\.md$/)
   await p.selectOption('#language', 'json')
@@ -170,7 +222,7 @@ async function stop() {
     await p.selectOption('#language', language)
     assert.equal(
       await p.textContent('#language option:checked'),
-      language === 'plain' ? 'TEXT' : language.toUpperCase(),
+      language === 'plain' ? 'TXT' : language.toUpperCase(),
     )
     assert.equal(
       await p.innerText('.tab.selected span'),
@@ -181,15 +233,15 @@ async function stop() {
   assert.equal(await p.locator('#sourceToolbar [data-type=diagram]').count(), 0)
   const raw = '  # 标题\n\n正文  \n'
   await p.keyboard.insertText(raw)
-  await p.click('footer #whitespace')
-  await p.click('[data-eol="CRLF"]')
+  await p.selectOption('#eol', 'CRLF')
   await p.selectOption('#language', 'md')
   await p.waitForFunction(
     () => current.editor && !document.querySelector('#language').disabled,
   )
   assert.equal(await value(), raw)
   assert.equal(await p.evaluate(() => current.name), name)
-  assert.equal(await p.innerText('#encoding'), 'UTF-8 · CRLF')
+  assert.equal(await p.inputValue('#encoding'), 'UTF-8')
+  assert.equal(await p.inputValue('#eol'), 'CRLF')
   await p.selectOption('#language', 'plain')
   assert.equal(await value(), raw)
   assert.ok(

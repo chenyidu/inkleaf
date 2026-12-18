@@ -124,11 +124,21 @@ function restoreLines(text, original) {
     )
     .join('')
 }
-function encode(text, old, targetEol) {
+const encodings = new Map([
+  ['UTF-8', ['UTF-8', []]],
+  ['UTF-8 BOM', ['UTF-8', [0xef, 0xbb, 0xbf]]],
+  ['UTF-16LE', ['UTF-16LE', [0xff, 0xfe]]],
+  ['UTF-16BE', ['UTF-16BE', [0xfe, 0xff]]],
+  ['GB18030', ['GB18030', []]],
+])
+function encode(text, old, targetEol, targetEncoding) {
   const endings = { LF: '\n', CRLF: '\r\n', CR: '\r' }
   if (targetEol != null && !Object.hasOwn(endings, targetEol))
     throw Error('不支持的换行符')
-  const encoding = old?.encoding || 'UTF-8'
+  const label =
+    targetEncoding ?? (old?.bom === 3 ? 'UTF-8 BOM' : old?.encoding || 'UTF-8')
+  if (!encodings.has(label)) throw Error('不支持的字符集')
+  const [encoding, prefix] = encodings.get(label)
   const normalized = text.replace(/\r\n?/g, '\n')
   const preferredEol = targetEol || old?.preferredEol
   const value = preferredEol
@@ -137,10 +147,26 @@ function encode(text, old, targetEol) {
   const data = iconv.encode(value, encoding)
   if (decode(data, encoding) !== value)
     throw Error('当前编码无法无损保存这些字符')
-  const bytes = old?.bom
-    ? Buffer.concat([old.bytes.subarray(0, old.bom), data])
-    : data
-  return { encoding, bom: old?.bom || 0, bytes, text: value, preferredEol }
+  const bom = targetEncoding || !old ? prefix.length : old.bom
+  const bytes = bom ? Buffer.concat([Buffer.from(prefix), data]) : data
+  // The new file must survive the same detection used when it is reopened.
+  if (targetEncoding && !prefix.length) {
+    const detected = detect(bytes)
+    if (
+      detected.bom ||
+      (detected.encoding !== encoding &&
+        decode(bytes, detected.encoding) !== value)
+    )
+      throw Error('重新打开时可能误判字符集，请选择 UTF-8 BOM')
+  }
+  return {
+    encoding,
+    bom,
+    bytes,
+    text: value,
+    preferredEol,
+    override: targetEncoding ? undefined : old?.override,
+  }
 }
 const pageSize = 256 * 1024
 // Both adjacent pages compute the same boundary. Never cut a UTF-8 code point,
@@ -200,7 +226,7 @@ function decodeHistory(bytes, page) {
     bytes.copy(buffer, 0, offset, offset + buffer.length),
   )
 }
-function load(p, index = 0, previousBytes) {
+function load(p, index = 0, previousBytes, override) {
   if (!supported(p)) throw Error('不支持此文件类型')
   const stat = fs.statSync(p)
   if (!stat.isFile()) throw Error('请选择普通文件')
@@ -224,12 +250,25 @@ function load(p, index = 0, previousBytes) {
   }
   const bytes = fs.readFileSync(p)
   if (previousBytes?.equals(bytes)) return
-  const meta = detect(bytes)
-  return {
-    ...meta,
-    bytes,
-    text: decode(bytes.subarray(meta.bom), meta.encoding),
+  const meta = detect(bytes, !!override)
+  if (override) {
+    if (!encodings.has(override) || override === 'UTF-8 BOM')
+      throw Error('不支持的字符集')
+    if (meta.bom && meta.encoding !== override)
+      throw Error(
+        '文件头标明编码为 ' +
+          meta.encoding +
+          '，无法按 ' +
+          override +
+          ' 读取。如需转码，请在编辑模式下选择「字符集 → 更多操作… → 保存为此字符集」。',
+      )
+    meta.encoding = meta.override = override
   }
+  const data = bytes.subarray(meta.bom)
+  const text = decode(data, meta.encoding)
+  if (override && !iconv.encode(text, meta.encoding).equals(data))
+    throw Error('无法用所选字符集无损打开文件')
+  return { ...meta, bytes, text }
 }
 module.exports = {
   language,

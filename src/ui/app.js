@@ -106,7 +106,6 @@ function settings() {
     ['size', '字号', [12, 30, 1]],
     ['lh', '行高', [1.2, 2.6, 0.01]],
     ['gap', '段落间距', [0, 40, 1]],
-    ['invisibles', '显示不可见字符'],
     ['mono', '代码字体', codeFonts],
     ['code', '代码字号', [11, 26, 1]],
     ['syntax', '代码主题', codeStyles],
@@ -181,7 +180,6 @@ function settings() {
         return
       }
       if (key === 'auto') setAuto(cfg.auto)
-      if (key === 'invisibles') refreshWhitespace()
       if (key === 'lines' || key === 'wrap')
         for (const t of tabs) if (t.body) syncCodeLines(t, true)
       if ((key === 'theme' || key === 'syntax') && !current.editor)
@@ -209,12 +207,15 @@ function persist() {
     stars,
     active: current?.path,
     drafts: tabs
-      .filter((t) => !t.path && t.draft)
+      .filter((t) => !t.path && t.draft != null)
       .map((t) => ({
         name: t.name,
         mode: t.mode,
         text: t.draft,
         targetEol: t.targetEol,
+        targetEncoding: t.targetEncoding,
+        indent: t.indent,
+        tabSize: t.tabSize,
         language: t.language,
         syntaxMode: t.syntaxMode,
       })),
@@ -223,6 +224,8 @@ function persist() {
       .map((t) => ({
         path: t.path,
         syntaxMode: t.syntaxMode,
+        indent: t.indent,
+        tabSize: t.tabSize,
         page: t.page,
         mode: t.mode,
         top: t.restoreTop || t.scroll?.scrollTop || 0,
@@ -327,15 +330,22 @@ async function flushAuto(t) {
   clearTimeout(t.timer)
   const value = documentValue(t)
   if (!modified(t, value)) {
-    if (t.draft && !t.path) {
+    if (t.draft != null && !t.path) {
       delete t.draft
       await persist()
     }
     return
   }
   if (t.path) return save(t, false, true)
-  if (t.draft === value && t.draftEol === t.targetEol && !t.saveError) return
+  if (
+    t.draft === value &&
+    t.draftEol === t.targetEol &&
+    t.draftEncoding === t.targetEncoding &&
+    !t.saveError
+  )
+    return
   t.draftEol = t.targetEol
+  t.draftEncoding = t.targetEncoding
   t.draft = value
 
   try {
@@ -383,12 +393,11 @@ function count() {
     : ''
 }
 function modified(t, value = documentValue(t)) {
-  return value !== t.savedText || !!t.targetEol
+  return value !== t.savedText || !!t.targetEol || !!t.targetEncoding
 }
 function dirty(t) {
   if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
   const value = documentValue(t)
-  if (t === current) reflectIndent(value)
   if (t === current && t.language) updateSyntax(t)
   if (t === current && !t.reading) queueFind(value)
   t.saved = false
@@ -397,6 +406,7 @@ function dirty(t) {
   if (t.external && !changed && t.dirty) queueReload(t)
   if (changed !== t.dirty) {
     t.dirty = changed
+    if (t === current) reflectEncoding(t)
     drawTabs()
   }
   if (t === current) {
@@ -404,7 +414,7 @@ function dirty(t) {
     if (!panel && !t.language) outline()
   }
   clearTimeout(t.timer)
-  if (cfg.auto && !t.external && (changed || t.draft) && !t.composing)
+  if (cfg.auto && !t.external && (changed || t.draft != null) && !t.composing)
     t.timer = setTimeout(() => flushAuto(t), 1000)
   showSaveState()
 }
@@ -450,6 +460,7 @@ async function create(data = {}, top = 0) {
     ...data,
     name:
       data.name || '未命名 ' + ++sequence + '.' + extensionFor(data.language),
+    ...indentSettings(data),
     dirty: false,
     fold: new Set(),
   }
@@ -473,11 +484,13 @@ async function create(data = {}, top = 0) {
   await mountMarkdown(t, initialMode, top)
 }
 async function mountMarkdown(t, initialMode, top = 0) {
+  t.pane.style.setProperty('--tab-width', t.tabSize)
   t.node = el('div', t.pane)
   await new Promise((resolve, reject) => {
     const v = new Vditor(t.node, {
       cdn,
       mode: 'wysiwyg',
+      tab: indentString(t),
       lang: 'zh_CN',
       height: '100%',
       cache: { enable: false },
@@ -535,6 +548,13 @@ async function mountMarkdown(t, initialMode, top = 0) {
             return
           }
           t.editor = v
+          for (const action of ['undo', 'redo']) {
+            const button = t.node.querySelector(
+              '.vditor-toolbar [data-type="' + action + '"]',
+            )
+            const svg = $('#textToolbar [data-action="' + action + '"] svg')
+            button?.replaceChildren(svg.cloneNode(true))
+          }
           t.releaseTableToolbar = constrainTableToolbar(v)
           t.body = t.node.querySelector('.vditor-wysiwyg .vditor-reset')
           t.syncBlocks = blockPanes(t.body)
@@ -545,7 +565,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.baseline = v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
-          if (t.draft) {
+          if (t.draft != null) {
             t.dirty = true
             drawTabs()
           }
@@ -617,6 +637,8 @@ function openFiles(paths, restore = false) {
               {
                 ...data,
                 mode: item.mode,
+                indent: item.indent,
+                tabSize: item.tabSize,
                 reading: !!item.reading,
                 syntaxMode: data.language ? item.syntaxMode : undefined,
               },
@@ -642,7 +664,8 @@ async function save(t = current, as = false, automatic = false) {
   clearTimeout(t.timer)
   const value = documentValue(t),
     old = t.path,
-    targetEol = t.targetEol
+    targetEol = t.targetEol,
+    targetEncoding = t.targetEncoding
   t.saving = (async () => {
     try {
       const language = t.syntaxMode || t.language
@@ -654,6 +677,7 @@ async function save(t = current, as = false, automatic = false) {
         extensionFor(language),
         automatic,
         targetEol,
+        targetEncoding,
       )
       if (!result) {
         if (automatic) t.saveError = true
@@ -661,6 +685,7 @@ async function save(t = current, as = false, automatic = false) {
       }
       delete t.draft
       if (t.targetEol === targetEol) delete t.targetEol
+      if (t.targetEncoding === targetEncoding) delete t.targetEncoding
       t.external = false
       t.saveError = false
       t.saved = automatic
@@ -821,7 +846,7 @@ function removeTab(t) {
   releaseEditors(t)
   t.pane?.remove()
   if (t.path) call('release', t.path)
-  if (t.draft) persist()?.catch(notice)
+  if (t.draft != null) persist()?.catch(notice)
   if (!tabs.length) home()
   else activate(t === current ? tabs[Math.min(i, tabs.length - 1)] : current)
 }
@@ -889,18 +914,26 @@ function queueReload(t) {
   clearTimeout(t.reloadTimer)
   t.reloadTimer = setTimeout(() => reloadDisk(t), 100)
 }
-async function reloadDisk(t) {
+async function reloadDisk(t, reopen) {
   if (!tabs.includes(t) || !t.path) return
   const busy = () =>
     t.composing || t.saving || t.loadingPage || t.closing || !hasDocument(t)
+  if (reopen && (t.reloading || busy() || modified(t))) {
+    notice('请在文档保存完成后重新打开')
+    return
+  }
   if (t.reloading || busy()) return queueReload(t)
   const { path, page, id } = t
   t.reloading = true
   let accepted = false
   try {
-    const data = await call('checkDisk', path, page)
+    const data = await call('checkDisk', path, page, reopen)
     if (!tabs.includes(t) || path !== t.path) return
-    if (busy() || page !== t.page || id !== t.id) return queueReload(t)
+    if (busy() || page !== t.page || id !== t.id) {
+      if (reopen) throw Error('文件状态已变化，请重试')
+      return queueReload(t)
+    }
+    if (reopen && modified(t)) throw Error('请先保存编辑')
     if (data && !t.pages && modified(t)) {
       throw Error('有未保存的编辑，已暂停自动保存。请另存或手动保存。')
     }
@@ -913,6 +946,16 @@ async function reloadDisk(t) {
     }
   } catch (error) {
     if (!tabs.includes(t) || path !== t.path || t.id !== id) return
+    if (reopen) {
+      if (t === current) {
+        const reason = error.message.replace(
+          /^Error invoking remote method 'ink': (?:Type)?Error: /,
+          '',
+        )
+        notice('重新打开失败，已保留原文。' + reason)
+      }
+      return
+    }
     clearTimeout(t.timer)
     if (t === current && !t.external)
       notice('磁盘文件已更改或无法读取。' + error.message)
@@ -933,6 +976,8 @@ function applyDisk(t, data) {
   Object.assign(t, data, {
     saved: false,
     targetEol: undefined,
+    targetEncoding: undefined,
+    ...indentSettings(data),
     dirty: false,
     saveError: false,
     position: null,
@@ -951,6 +996,7 @@ function applyDisk(t, data) {
     }
     if (t.mode !== 'source') indexPreview(t, text)
   }
+  applyIndent(t)
   if (t.review) loadReview(t, t.review.revision)
   if (selection) t.sourceView.restoreSelection(selection)
   if (focused) t.sourceView.focus()
