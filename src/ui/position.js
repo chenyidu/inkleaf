@@ -166,7 +166,29 @@ function queueAlignment(t) {
   })
 }
 
+// During the first layout CodeMirror may scroll itself to compensate for
+// measured line heights. Preserve the mode-switch anchor until layout settles.
+function settlePosition(t) {
+  const token = (t.settling = {})
+  let left = 5
+  function frame() {
+    if (t.settling !== token) return
+    alignPosition(t)
+    if (--left) requestAnimationFrame(frame)
+    else t.settling = null
+  }
+  requestAnimationFrame(frame)
+}
+for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart'])
+  window.addEventListener(
+    event,
+    () => {
+      if (current) current.settling = null
+    },
+    { capture: true, passive: true },
+  )
 function paneScrolled(t, from) {
+  if (t.settling && t.position != null) return
   if (current !== t || (t.mode !== 'split' && from !== t.scroll)) return
   if (Math.abs(alignedTops.get(from) - from.scrollTop) < 1) return
   alignedTops.set(from, from.scrollTop)

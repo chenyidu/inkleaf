@@ -295,7 +295,7 @@ function assistant(win) {
         return JSON.parse(safeStorage.decryptString(fs.readFileSync(target)))
       }
       if (!Array.isArray(items)) throw Error('无效批注')
-      if (!items.length) return fs.rmSync(target, { force: true })
+      if (!items.length) return require('./unlink.cjs')(target)
       if (!safeStorage.isEncryptionAvailable()) throw Error('无法加密保存批注')
       const bytes = safeStorage.encryptString(JSON.stringify(items))
       fs.mkdirSync(dir, { recursive: true })

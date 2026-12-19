@@ -20,7 +20,7 @@ function atomic(p, bytes, expected) {
       throw Error('文件已变化 ' + p)
     fs.renameSync(tmp, p)
   } finally {
-    fs.rmSync(tmp, { force: true })
+    require('./unlink.cjs')(tmp)
   }
 }
 module.exports = ({ win, originals, vault }) => {

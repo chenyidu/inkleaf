@@ -72,12 +72,16 @@ async function checkMermaidLabels(app, p, temp) {
       assert.ok(Math.abs(actual - scale) < 0.001)
       const name = path.join(temp, 'labels-' + scale + '.md')
       fs.writeFileSync(name, md)
-      await p.evaluate((file) => openFiles([file]), name)
+      await p.evaluate((file) => {
+        openFiles([file])
+      }, name)
       await p.waitForFunction(
-        () =>
+        (file) =>
+          current.path === file &&
           current.body?.querySelectorAll(
             '.language-mermaid svg .node foreignObject',
           ).length === 3,
+        name,
       )
       await measure(scale)
       await p.evaluate(() => setMode(current, 'reading'))

@@ -188,7 +188,7 @@ async function save(
     fs.renameSync(tmp, target)
     vault.forget(p)
   } finally {
-    fs.rmSync(tmp, { force: true })
+    require('./unlink.cjs')(tmp)
   }
   track(p, file)
   return info(p, file)

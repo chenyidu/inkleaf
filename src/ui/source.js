@@ -157,7 +157,8 @@ function setMode(t, mode, focus = true) {
   t.position = position
   if (usesSource(t)) t.sourceView.refresh()
   alignPosition(t)
-  queueAlignment(t)
+  if (usesSource(t)) settlePosition(t)
+  else queueAlignment(t)
   if (keepFind) {
     findBar.hidden = false
     queryBox.focus({ preventScroll: true })

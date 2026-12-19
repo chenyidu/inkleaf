@@ -23,7 +23,7 @@ function versions(dir, storage) {
       fs.writeFileSync(tmp, data, { flush: true })
       fs.renameSync(tmp, p)
     } finally {
-      fs.rmSync(tmp, { force: true })
+      require('./unlink.cjs')(tmp)
     }
   }
   function read(id) {
@@ -48,7 +48,7 @@ function versions(dir, storage) {
   )
   function drop(id) {
     if (rows.has(id)) {
-      fs.rmSync(path.join(dir, id), { force: true })
+      require('./unlink.cjs')(path.join(dir, id))
       rows.delete(id)
     }
   }

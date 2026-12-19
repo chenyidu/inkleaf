@@ -22,3 +22,5 @@
 编码弹窗的 `close` 事件异步派发。连续切换保存编码时，在实际打开弹窗时绑定标签，处理关闭事件时仅在弹窗仍关闭时解除绑定，避免上一次关闭清空新目标。
 
 即时模式接受 AI 改写后，自动保存会推进渲染基线。用 undoProjection 保留这次改写前的渲染值和 Markdown，避免撤销时通过 Vditor 重序列化补出末尾换行。测试撤销后应等待 savedText 与 documentValue 一致，不能只检查 dirty 和 saving，编辑器变更通知可能稍后才到。
+
+Windows 上 Node.js 24.13 在特定长度的中文路径下用 rmSync(force) 清理已重命名的临时文件可能异常退出。单文件清理使用 [unlink.cjs](../../src/unlink.cjs)，只忽略 ENOENT，保留其他错误。

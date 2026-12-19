@@ -112,7 +112,7 @@ module.exports = (win) => ({
       return '已导出 ' + files.length + ' 张 PNG'
     } finally {
       view.destroy()
-      fs.rmSync(doc, { force: true })
+      require('./unlink.cjs')(doc)
       fs.rmdirSync(dir)
     }
   },
