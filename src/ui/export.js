@@ -1,5 +1,5 @@
 const publishDocument = (() => {
-  const { actions, panel, button, select, box, row } = studio
+  const { panel, button, select, box, row } = studio
   function clean(root) {
     root
       .querySelectorAll(
@@ -76,12 +76,11 @@ const publishDocument = (() => {
       node.remove()
     }
   }
-  function open() {
-    const t = current,
-      text = documentValue(t),
-      { selected } = studio.selection(t, text)
+  async function open(type, t, text, { selected }) {
     const chapters = t.language ? [] : aiChapters(text)
-    const p = panel('导出与复制'),
+    const p = panel(
+        '导出 ' + (type === 'docx' ? 'Word（.docx）' : type.toUpperCase()),
+      ),
       r = row(p)
     const scope = select(r, [
       ['all', '全文'],
@@ -89,17 +88,14 @@ const publishDocument = (() => {
       ...chapters.map((h, i) => [String(i), '章节 · ' + h.label]),
     ])
     if (selected) scope.value = 'selection'
-    const format = select(r, [
-      ['pdf', 'PDF'],
-      ['html', '离线 HTML'],
-      ['png', '长图 PNG'],
-      ['copy', '复制富文本'],
-    ])
     el(
       'span',
       p,
       '',
-      '浅色排版 · 本地图片内嵌，远程图片仅保留说明 · 长图自动分段',
+      type === 'docx'
+        ? '正文与表格可编辑，图表和公式作为图片插入。远程图片仅保留说明。'
+        : '浅色排版 · 本地图片内嵌，远程图片仅保留说明' +
+            (type === 'png' ? ' · 长图自动分段' : ''),
     )
     const run = button(
       r,
@@ -111,13 +107,14 @@ const publishDocument = (() => {
           : scope.value === 'selection'
             ? selected
             : text
-        const type = format.value
+
         run.disabled = true
         run.textContent = '生成中…'
         try {
           const html = await render(t, raw)
           if (!p.isConnected || !box.open) return
-          const result = await call('exportDoc', type, name(t), html, raw)
+          studio.validate(t, text)
+          const result = await call('exportDoc', type, name(t), html)
           if (result) {
             box.close()
             notice(result)
@@ -130,6 +127,5 @@ const publishDocument = (() => {
       'primary',
     )
   }
-  actions.push(['导出与复制', open, (t) => hasDocument(t) && !t.pages])
-  return { render }
+  return { render, open }
 })()

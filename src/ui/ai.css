@@ -170,11 +170,6 @@ body {
 #aiSettings p {
   font-size: 12px;
 }
-#aiPrefs {
-  margin-left: 16px;
-  color: var(--accent);
-}
-
 #aiHistory {
   min-width: 0;
   flex: 1;
@@ -964,7 +959,6 @@ body {
 #chatResults .aiRow {
   margin: 6px 0;
 }
-#aiSettings,
 #aiCommandDialog {
   max-height: 88vh;
   overflow: auto;

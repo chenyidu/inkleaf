@@ -76,7 +76,7 @@
 
 ## 使用自定义 API
 
-点击面板齿轮或「设置 → AI 设置…」。输入兼容 OpenAI Chat Completions 的服务地址、模型名称和 API Key。例如本机模型可以使用 `http://127.0.0.1:11434/v1` 和本机已安装的模型名称。支持完整的 `/chat/completions` 地址。模型服务可能计费。
+点击面板齿轮或「设置 → AI 设置」。输入兼容 OpenAI Chat Completions 的服务地址、模型名称和 API Key。例如本机模型可以使用 `http://127.0.0.1:11434/v1` 和本机已安装的模型名称。支持完整的 `/chat/completions` 地址。模型服务可能计费。
 
 建议优先使用 HTTPS。若供应商只提供 HTTP，例如 `http://model.example:8080/v1`，请关闭「仅允许本机 API」，并勾选「允许此地址使用 HTTP」后测试或保存。HTTP 会明文传输 API Key、问题和提交的材料，请仅在可信网络中使用。保存后会记住该地址的确认，更换地址需重新确认。本机回环地址可直接使用 HTTP。
 

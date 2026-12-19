@@ -7,7 +7,7 @@
     status = $('#aiStatus'),
     run = $('#aiRun'),
     web = $('#aiWeb'),
-    dialog = $('#aiSettings')
+    dialog = $('#prefs')
   const tasks = {
     总结文档: '总结这份文档，列出核心观点、关键结论和待解决的问题。',
     解释选中: '用通俗的语言解释选中内容，包括术语、原理和示例。',
@@ -1587,13 +1587,18 @@
     await ready()
     cancelFill()
     if (busy || loading) return notice('请等待会话加载或停止生成')
-    $('#prefs').close()
+    settings('aiSettings')
+  }
+  dialog.addEventListener('settingsopen', async () => {
+    await ready()
+    if (!dialog.open) return
+    $('#aiForm').inert = !!(busy || loading)
     listProfiles(profile, true)
     showProfile()
     $('#aiLocal').checked = info.local
-    dialog.showModal()
-  }
-  $('#aiPrefs').onclick = $('#aiConfig').onclick = configure
+    if (busy || loading) $('#aiCheck').textContent = '请等待会话加载或停止生成'
+  })
+  $('#aiConfig').onclick = configure
   $('#aiCancel').onclick = () => dialog.close()
   dialog.onclose = () => {
     if (testing) call('aiStop')

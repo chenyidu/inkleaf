@@ -27,12 +27,12 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 | [格式工具栏](.agents/notes/format-toolbars.md)、选区格式操作、状态栏格式切换 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | 状态栏场景提示、提示目录与中文右键菜单 | `src/ui/tips.js`、`style.css`、`navigation.js`、`src/main.cjs` | `modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
-| Git 基线与正文批注 | `src/git.cjs`、`src/ui/compare.js`、`compare.css` | `git.test.cjs` |
+| Git、磁盘与本地版本对比和正文批注 | `src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`compare.css` | `git.test.cjs` |
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
 | [本地版本、跨文件查找与撤销](.agents/notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`text.test.cjs` |
-| 标题、资源和导出 | `src/assets.cjs`、`src/export.cjs`、`author.js`、`export.js` | `workspace.test.cjs` |
+| 标题、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs` |
 | 性能、延迟渲染与包体 | `performance.js`、`position.js`、`scripts/dist/` | `npm run performance`、`templates.test.cjs`、`mermaid.test.cjs` |
-| 查找、替换和匹配 | `src/ui/find.js`、`matching.js` | `find.test.cjs` |
+| 查找、替换和匹配 | `src/ui/find.js`、`matching.js`、`workspace.js` | `find.test.cjs`、`workspace.test.cjs` |
 
 表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。
 

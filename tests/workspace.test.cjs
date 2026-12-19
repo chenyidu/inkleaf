@@ -42,36 +42,131 @@ const fs = require('node:fs'),
       cfg.auto = false
     })
     const btn = (text) =>
-      p.locator('#studio button').filter({ hasText: text }).first()
-    const open = async (label) => {
-      await p.click('#studioOpen')
-      await btn(label).click()
-    }
+      p
+        .locator('#studio button,#globalPanel button')
+        .filter({ hasText: text })
+        .first()
     const close = () => p.evaluate(() => studio.box.close())
-    await open('本地版本与恢复')
-    await btn('创建版本').click()
-    await p.waitForFunction(
-      () => document.querySelector('#studio select')?.options.length === 3,
+    assert.equal(await p.locator('#studioOpen').count(), 0)
+    await p.locator('nav button').nth(1).click()
+    await app.evaluate(({ shell, dialog }, dir) => {
+      global.revealed = []
+      shell.showItemInFolder = (file) => global.revealed.push(file)
+      shell.openPath = async (path) => {
+        global.directory = path
+        return ''
+      }
+      dialog.showOpenDialog = async () => ({ filePaths: [dir] })
+    }, dir)
+    await p.waitForSelector('#fileSearch')
+    await p.dblclick('#directoryScope')
+    assert.equal(await app.evaluate(() => global.directory), dir)
+    await p.click('#directoryScope')
+    await p.click('.directoryChoices [data-scope=open]')
+    await p.waitForSelector('.fileResults .history')
+    assert.equal(await p.locator('.fileResults button').count(), 1)
+    await p.click('#directoryScope')
+    await p.click('.directoryChoices [data-scope=custom]')
+    await p.waitForSelector('.fileResults button[title$="other.txt"]')
+    await p.keyboard.press('Control+d')
+    await p.waitForSelector('#base:enabled')
+    assert.equal(await p.inputValue('#base'), 'disk')
+    await p.evaluate(() =>
+      call('snapshot', current.path, documentValue(current), '保存前'),
     )
-    await close()
-    await open('检查失效链接')
+    await p.click('#diffClose')
+    await p.evaluate(() => setMode(current, 'edit'))
+    await app.evaluate(({ Menu }) => {
+      const popup = Menu.prototype.popup
+      Menu.prototype.popup = function () {
+        Menu.prototype.popup = popup
+        global.formats = this.items
+          .find((i) => i.label === '导出')
+          .submenu.items.map((i) => i.label)
+        this.items.find((i) => i.label === '检查失效链接').click()
+      }
+    })
+    await p.evaluate(() =>
+      current.body.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      ),
+    )
     await p.getByText(/2 个本地目标 · 1 处失效/).waitFor()
     await close()
-    await open('批量调整标题')
-    await btn('降低一级').click()
+    assert.deepEqual(await app.evaluate(() => global.formats), [
+      'Word',
+      'PDF',
+      'HTML',
+      'PNG',
+    ])
+    await p.locator('nav button').first().click()
+    await p.click('section .batchHeadings')
+    assert.equal(await p.locator('dialog[open]').count(), 0)
+    await p.check('.headingItem input')
+    await p.getByText('降低一级', { exact: true }).click()
+    assert.ok(await p.isChecked('.headingItem input'))
+    await p.locator('.headingTools').getByText('完成', { exact: true }).click()
     assert.equal(await p.evaluate(() => documentValue(current)), '#' + source)
+    await p.click('#search')
+    assert.equal(await p.inputValue('#findScope'), 'current')
+    assert.equal(await p.locator('#globalFind').count(), 0)
+    await p.fill('#query', 'first')
+    await p.selectOption('#findScope', 'open')
+    await p.getByText('0 个文件 · 0 处', { exact: true }).waitFor()
+    await p.selectOption('#findScope', 'choose')
+    await p.waitForFunction(() => findScope.value === 'custom')
+    assert.equal(await p.getAttribute('#findScope', 'title'), dir)
+    await p.waitForSelector('#globalPanel details')
+    await app.evaluate(({ dialog }) => {
+      dialog.showOpenDialog = async () => ({ canceled: true })
+    })
+    await p.selectOption('#findScope', 'choose')
+    await p.waitForFunction(() => findScope.value === 'custom')
+    assert.ok(await p.isVisible('#globalPanel details'))
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+f')
+    assert.equal(await p.inputValue('#findScope'), 'current')
     await p.keyboard.press('Control+Shift+h')
-    await p.getByPlaceholder('查找内容', { exact: true }).fill('first')
-    await p.getByPlaceholder('替换为（可留空）').fill('changed')
+    assert.equal(await p.inputValue('#findScope'), 'folder')
+    await p.waitForSelector('#globalPanel details')
+    assert.equal(
+      await p.locator('#globalPanel input[type=checkbox]').count(),
+      0,
+    )
+    await p.fill('#replacement', 'changed')
+    await p.waitForSelector('#globalPanel .primary')
+    await p.fill('#replacement', '')
+    await p.waitForSelector('#globalPanel details')
+    assert.equal(await p.locator('#globalPanel .primary').count(), 0)
+    await p.fill('#replacement', 'changed')
+    const globalRect = await p.locator('#query').boundingBox()
+    await p.selectOption('#findScope', 'current')
+    assert.deepEqual(await p.locator('#query').boundingBox(), globalRect)
+    assert.equal(await p.inputValue('#query'), 'first')
+    await p.selectOption('#findScope', 'folder')
+    assert.equal(await p.inputValue('#replacement'), 'changed')
     await p.getByText('1 个文件 · 1 处', { exact: true }).waitFor()
+    const hit = p.locator('#globalPanel input[type=checkbox]').last()
+    await hit.uncheck()
+    await p.keyboard.press('Control+Shift+h')
+    assert.equal(await hit.isChecked(), false)
+    await hit.check()
+    await p.click('#next')
+    assert.equal(await p.innerText('#matches'), '1 / 1')
     p.on('dialog', (d) => d.accept())
+    assert.ok(
+      await p.evaluate(() => findBar.scrollWidth <= findBar.clientWidth),
+    )
+    await p.locator('nav button').nth(1).click()
+    await p.fill('#fileSearch', 'other')
+    await p.waitForSelector('.fileResults .history')
     await btn('替换勾选项').click()
-    await p.waitForFunction(() => !studio.box.open)
+    await p.waitForFunction(() => findBar.hidden)
     assert.equal(fs.readFileSync(other, 'utf8'), '\ufeffchanged\r\nsecond\r\n')
     assert.equal(fs.readFileSync(ignored, 'utf8'), 'first')
     await p.keyboard.press('Control+Shift+h')
     await btn('撤销上次').click()
-    await p.waitForFunction(() => !studio.box.open)
+    await p.waitForFunction(() => findBar.hidden)
     assert.equal(fs.readFileSync(other, 'utf8'), '\ufefffirst\r\nsecond\r\n')
     await p.waitForTimeout(80)
     const stale = await p.evaluate(() =>
@@ -90,9 +185,10 @@ const fs = require('node:fs'),
     )
     assert.equal(fs.readFileSync(other, 'utf8'), 'external')
     await p.keyboard.press('Control+p')
-    await p.getByPlaceholder('输入文件名或路径').fill('oth')
-    await btn('other.txt').waitFor()
-    await close()
+    await p.waitForSelector('#fileSearch:focus')
+    await p.fill('#fileSearch', 'oth')
+    await p.waitForSelector('.fileResults button[title$="other.txt"]')
+    await p.locator('nav button').first().click()
     await p.evaluate(() => {
       setMode(current, 'source')
       current.sourceView.goto(1)
@@ -113,12 +209,44 @@ const fs = require('node:fs'),
     })
     assert.equal(assets[0], assets[1])
     assert.equal(assets[2].length, 1)
+    const photo = path.join(dir, 'photo.png')
+    fs.writeFileSync(
+      photo,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAwMCAO+aS9kAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    )
+    const previous = await p.evaluate(() => documentValue(current))
+    await p.evaluate(() => {
+      const text = documentValue(current)
+      studio.edit(current, text, text + '\n\n![照片](photo.png)')
+      return author.links(true)
+    })
+    await btn('整理到资源目录').click()
+    await p.waitForFunction(() => !studio.box.open)
+    const dest = await p.evaluate(
+      () =>
+        author.destinations(documentValue(current)).find((i) => i.image).href,
+    )
+    assert.match(dest, /^assets\//)
+    assert.deepEqual(
+      fs.readFileSync(path.join(dir, decodeURIComponent(dest))),
+      fs.readFileSync(photo),
+    )
+    await p.evaluate(
+      (text) => studio.edit(current, documentValue(current), text),
+      previous,
+    )
     const html = await p.evaluate(async () =>
-      publishDocument.render(current, documentValue(current)),
+      publishDocument.render(
+        current,
+        documentValue(current) + '\n\n|项目|数量|\n|---|---|\n|测试|2|',
+      ),
     )
     assert.match(html, /class="katex"/)
     assert.match(html, /<svg/)
-    for (const fmt of ['html', 'pdf', 'png', 'copy']) {
+    for (const fmt of ['html', 'pdf', 'png', 'docx']) {
       const dest = path.join(root, 'export.' + fmt)
       await app.evaluate(({ dialog }, filePath) => {
         dialog.showSaveDialog = async () => ({ filePath })
@@ -127,15 +255,26 @@ const fs = require('node:fs'),
         ([fmt, html]) => call('exportDoc', fmt, 'a.md', html, '正文'),
         [fmt, html],
       )
-      if (fmt === 'copy')
-        assert.match(
-          await app.evaluate(async ({ clipboard }) =>
-            (await (await clipboard.read())[0].getType('text/html')).text(),
-          ),
-          /katex/,
+      assert.ok(fs.statSync(dest).size > 1000)
+      assert.equal(await app.evaluate(() => global.revealed.at(-1)), dest)
+      if (fmt === 'docx') {
+        const zip = await require('unzipper').Open.file(dest)
+        const xml = (
+          await zip.files.find((f) => f.path === 'word/document.xml').buffer()
+        ).toString()
+        assert.match(xml, /测试标题/)
+        assert.match(xml, /Heading2/)
+        assert.match(xml, /<w:tbl>/)
+        assert.ok(
+          zip.files.filter((f) => /^word\/media\/.+/.test(f.path)).length >= 2,
         )
-      else assert.ok(fs.statSync(dest).size > 1000)
+      }
     }
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => ({ canceled: true })
+    })
+    await p.evaluate(() => call('exportDoc', 'html', 'cancel.md', 'cancel'))
+    assert.equal(await app.evaluate(() => global.revealed.length), 4)
     await p.waitForFunction(async () => {
       const records = await call('recoveries', true)
       return records.length === 1 && records[0].text === documentValue(current)
@@ -154,13 +293,19 @@ const fs = require('node:fs'),
       () =>
         typeof loaded !== 'undefined' &&
         loaded &&
-        studio.actions.some(([label]) => label === '恢复草稿'),
+        Number(document.querySelector('#versionSettings').dataset.pending),
     )
-    await again.click('#studioOpen')
-    await again.getByRole('button', { name: '恢复草稿', exact: true }).click()
+    await again.click('#settings')
+    await again.click('#versionPrefs')
+    await again.waitForSelector('#versionPrefs[aria-current=true]')
+    assert.equal(await again.locator('dialog[open]').count(), 1)
+
     await again.getByRole('button', { name: '恢复', exact: true }).click()
     await again.waitForFunction(
-      () => !studio.box.open && current.dirty && !current.path,
+      () =>
+        !document.querySelector('#prefs').open &&
+        current.dirty &&
+        !current.path,
     )
     assert.equal(await again.evaluate(() => documentValue(current)), saved)
     assert.equal(fs.readFileSync(file, 'utf8'), source)
@@ -173,13 +318,29 @@ const fs = require('node:fs'),
         '改动' + documentValue(current),
       ),
     )
-    await again.click('#studioOpen')
-    await again.getByRole('button', { name: '本地版本与恢复' }).click()
-    await again.locator('#studio select').first().selectOption('disk')
+    await again.keyboard.press('Control+d')
+    await again.waitForSelector('#base:enabled')
+    assert.ok(await again.locator('#base optgroup[label="本地历史"]').count())
+    await again.selectOption('#base', 'disk')
     again.on('dialog', (d) => d.accept())
-    await again.getByRole('button', { name: '恢复此处' }).first().click()
-    await again.waitForFunction(() => !studio.box.open)
+    await again.click('#restoreBase')
+    await again.waitForFunction(() => !current.review)
     assert.equal(await again.evaluate(() => documentValue(current)), before)
+    assert.equal(fs.readFileSync(file, 'utf8'), source)
+    await again.evaluate(() => {
+      const text = documentValue(current)
+      studio.edit(current, text, text.replace('测试标题', '临时标题'))
+    })
+    await again.keyboard.press('Control+d')
+    await again.waitForSelector('#base:enabled')
+    await again.selectOption('#base', 'disk')
+    await again.waitForSelector('#annotations button')
+    await again.keyboard.press('F7')
+    await again.click('#note .restorePart')
+    await again.waitForFunction(
+      (text) => documentValue(current) === text,
+      before,
+    )
     assert.equal(fs.readFileSync(file, 'utf8'), source)
     console.log(
       'PASS versions, recovery, headings, links, workspace search, ignore, batch undo, conflicts, image deduplication and exports',

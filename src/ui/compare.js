@@ -335,6 +335,19 @@ function showNote(change, lock) {
     String(change.before.links) === String(change.after.links)
   )
     el('small', note, 'labelText', '文字相同，格式发生变化')
+  if (lock && !current.pages && !current.external) {
+    let patch
+    try {
+      patch = localPatch(current, review, change)
+    } catch {}
+    if (patch != null)
+      studio.button(
+        note,
+        '恢复此处',
+        () => restoreReview(review, patch),
+        'restorePart',
+      )
+  }
   note.hidden = false
   note.scrollTop = 0
   positionNote()
@@ -377,12 +390,12 @@ function syncReview(t) {
   $('#compare').classList.toggle('on', !!r)
   if (t.language) t.sourceView.setReview(r?.changes || [])
   if (!r) return
-  baseSelect.replaceChildren()
-  for (const [id, title, disabled] of r.options) {
-    const option = new Option(title, id)
-    option.disabled = !!disabled
-    baseSelect.add(option)
-  }
+  studio.fill(baseSelect, r.options)
+  const disk = t.external && r.revision === 'disk'
+  $('#restoreBase').hidden =
+    !!t.pages || r.busy || r.text == null || (!disk && r.text === r.current)
+  $('#restoreBase').textContent = disk ? '使用磁盘内容' : '恢复此版本'
+  $('#keepMine').hidden = $('#saveMine').hidden = !t.external || !!t.pages
   baseSelect.value = r.revision
   baseSelect.title = baseSelect.selectedOptions[0]?.text || ''
   baseSelect.disabled = r.busy
@@ -429,40 +442,32 @@ function jumpChange(step) {
 async function loadReview(t, revision) {
   const r = (t.review = { ...t.review })
   r.busy = true
+  r.text = null
+  r.current = documentValue(t)
+  r.file = t.path
   r.changes = []
   r.index = -1
   r.revision = revision
   r.error = ''
   if (t === current) syncReview(t)
   try {
-    const base = await call('gitBase', t.path, revision, t.page)
+    const versions = await studio.baselines(t)
     if (r !== t.review) return
-    if (revision === 'HEAD') {
-      const latest = base.latest
-      r.headLabel = latest
-        ? '上次提交 · ' + latest.id.slice(0, 7)
-        : '上次提交 · 无此文件'
-      r.options = [
-        [
-          'HEAD',
-          latest
-            ? r.headLabel + ' · ' + latest.date + ' · ' + latest.title
-            : r.headLabel,
-        ],
-        ['index', '暂存区', base.conflict],
-        ...base.history.map((h) => [
-          h.id,
-          h.date + ' · ' + h.id.slice(0, 7) + ' · ' + h.title,
-        ]),
-      ]
-    }
-    r.label =
-      revision === 'HEAD'
-        ? r.headLabel
-        : revision === 'index'
-          ? '暂存区'
-          : '提交 · ' + revision.slice(0, 7)
-    r.changes = t.language ? diffText(t, base.text) : diffBlocks(t, base.text)
+    r.options = versions.items
+    if (!revision || !versions.items.some(([key]) => key === revision))
+      revision = versions.preferred
+    r.revision = revision
+    const item = r.options.find(([key]) => key === revision)
+    if (!item) throw Error(versions.error || '暂无可对比版本')
+    r.label = item[1].split(' · ').slice(0, 2).join(' · ')
+    if (revision === 'disk' && versions.error && !t.external)
+      r.error = versions.error
+    const text = await versions.get(revision)
+    if (r !== t.review) return
+    r.text = text
+    r.changes = t.language ? diffText(t, text) : diffBlocks(t, text)
+    if (r.changes.length) r.error = ''
+    else if (r.current !== text) r.error = '排版或源码不同，正文无差异'
   } catch (e) {
     if (r !== t.review) return
     r.error = e.message.split('Error: ').pop()
@@ -484,7 +489,7 @@ function compare() {
     return
   }
   if (!t.path || !hasDocument(t) || t.composing) {
-    notice('请先打开 Git 管理的文件')
+    notice('请先打开已保存的文件')
     return
   }
   hideFind()
@@ -493,10 +498,101 @@ function compare() {
     schedule()
   }
   t.review = { options: [['HEAD', '上次提交']] }
-  loadReview(t, 'HEAD')
+  loadReview(t)
 }
 $('#compare').onclick = compare
 baseSelect.onchange = () => loadReview(current, baseSelect.value)
 $('#diffPrev').onclick = () => jumpChange(-1)
 $('#diffNext').onclick = () => jumpChange(1)
 $('#diffClose').onclick = () => endReview(current)
+
+// Only offer a partial restore when the annotation identifies one source change.
+function localPatch(t, r, change) {
+  if (t.language) {
+    const next = r.current ? r.current.split('\n') : []
+    const index = change.atEnd ? next.length : change.number - 1
+    next.splice(
+      index,
+      change.count,
+      ...(change.before ? change.before.text.split('\n') : []),
+    )
+    return next.join('\n')
+  }
+  const parts = Diff.diffLines(r.text, r.current, { timeout: 150 })
+  if (!parts) return
+  let offset = 0,
+    match
+  for (let i = 0; i < parts.length; i++) {
+    const d = parts[i]
+    if (!d.removed && !d.added) {
+      offset += d.value.length
+      continue
+    }
+    const old = d.removed ? d.value : ''
+    const now = d.added ? d.value : parts[i + 1]?.added ? parts[++i].value : ''
+    if (
+      (!change.after || now.includes(change.after.text)) &&
+      (!change.before || old.includes(change.before.text))
+    ) {
+      if (match != null) return
+      match =
+        r.current.slice(0, offset) + old + r.current.slice(offset + now.length)
+    }
+    offset += now.length
+  }
+  if (match != null) {
+    const changes = diffBlocks(t, match)
+    if (
+      changes.length === 1 &&
+      changes[0].anchor === change.anchor &&
+      changes[0].before?.text === change.before?.text
+    )
+      return match
+  }
+}
+async function restoreReview(r, patch) {
+  const t = current
+  const verify = () => {
+    if (t !== current || t.review !== r || r.file !== t.path || r.busy)
+      throw Error('版本已变化，请重新对比')
+    studio.validate(t, r.current)
+  }
+  verify()
+  const disk = t.external && r.revision === 'disk'
+  if (
+    !confirm(
+      disk
+        ? '放弃当前编辑，使用磁盘内容？'
+        : (patch != null
+            ? '恢复这处差异？'
+            : '将全文恢复到「' + r.label + '」？') +
+            '开启自动保存后会写回文件。',
+    )
+  )
+    return
+  await call('snapshot', t.path, r.current, '恢复前')
+  verify()
+  if (disk) {
+    const data = await call('checkDisk', t.path, t.page)
+    verify()
+    if (!data || data.pages || normalizeText(data.text) !== r.text)
+      throw Error('磁盘已变更，请重新对比')
+    endReview(t)
+    await applyDisk(t, data)
+    t.external = false
+    studio.track(t, false)
+    await call('finishReload', t.path, t.id, true)
+    showSaveState()
+  } else {
+    studio.edit(t, r.current, patch ?? r.text)
+    if (patch != null && t === current) await loadReview(t, r.revision)
+  }
+}
+$('#restoreBase').onclick = () =>
+  studio.guard(() => restoreReview(current.review))()
+$('#keepMine').onclick = () => studio.guard(() => save(current))()
+$('#saveMine').onclick = () => studio.guard(() => save(current, true))()
+$('#diskStatus').onclick = () => {
+  if (current.review) loadReview(current, 'disk')
+  else compare()
+}

@@ -119,8 +119,9 @@ async function stop() {
   assert((await value()).includes('dog dog category bobcat dog'))
   await search('dog')
   await p.fill('#replacement', '')
-  await p.click('#all')
-  assert(!(await value()).includes('dog'))
+  assert(await p.isDisabled('#all'))
+  await p.press('#replacement', 'Control+Enter')
+  assert((await value()).includes('dog dog category bobcat dog'))
   await search('category')
   await expected('1 / 1')
   for (const id of ['splitMode', 'sourceMode', 'mode', 'editMode']) {
@@ -129,7 +130,8 @@ async function stop() {
     assert.equal(await p.inputValue('#query'), 'category')
     assert.equal(await p.getAttribute('#wholeWord', 'aria-pressed'), 'true')
     await expected('1 / 1')
-    assert.equal(await p.isVisible('#replacement'), id !== 'mode')
+    assert.ok(await p.isVisible('#replacement'))
+    assert.equal(await p.isDisabled('#replacement'), id === 'mode')
   }
   assert(!errors.length)
   console.log('PASS find and replace')

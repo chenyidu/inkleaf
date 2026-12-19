@@ -96,6 +96,7 @@ function reflectMode(t) {
     button.setAttribute('aria-pressed', String(i === index))
   })
   document.body.classList.toggle('reading', !!t.reading)
+  $('#replacement').disabled = !!t.reading && !multiFileFind()
   document.body.classList.toggle('sourceActive', usesSource(t))
   document.body.classList.toggle('splitActive', t.mode === 'split')
   reflectText(t)

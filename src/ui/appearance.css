@@ -39,26 +39,103 @@
   font-family: inherit;
 }
 #prefs {
-  width: min(748px, 96vw);
-  padding: 20px 24px 22px;
+  width: min(850px, 94vw);
+  height: min(720px, 88vh);
+  padding: 0;
+  overflow: hidden;
 }
 #prefs h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  height: 55px;
+  margin: 0;
+  padding: 0 21px;
+  font-size: 17px;
+  border-bottom: 1px solid var(--line);
 }
 #settingsBody {
   display: grid;
-  grid-template-columns: minmax(245px, 0.95fr) minmax(325px, 1.05fr);
-  gap: 24px;
+  height: calc(100% - 55px);
+  grid-template-columns: 155px minmax(0, 1fr);
 }
-#appearance {
-  min-width: 0;
+#settingsNav {
+  padding: 15px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow: auto;
 }
-#options {
-  border-left: 1px solid var(--line);
-  padding-left: 21px;
+#settingsNav button {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 3px;
+  justify-content: flex-start;
+  padding: 0 13px;
+}
+#settingsNav button[aria-current='true'] {
+  background: var(--active);
+  color: var(--accent);
+  font-weight: 600;
+}
+#settingsScroll {
+  position: relative;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: 0 24px;
+  overscroll-behavior: contain;
+}
+#settingsScroll > [data-category] {
+  padding: 20px 0 24px;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+}
+#settingsScroll #aiSettings {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+#settingsScroll #updates {
+  border-top: 0;
+  padding-bottom: 35px;
+}
+#settingsScroll input[type='range'] {
+  width: clamp(122px, 21vw, 210px);
+}
+#settingsScroll input[type='number'] {
+  width: 76px;
+}
+#versionFields .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+#versionFields .grow {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+#versionFields textarea {
+  resize: vertical;
+  width: 100%;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  margin: 7px 0 14px;
+}
+#versionFields label {
+  justify-content: flex-start;
+}
+#versionFields button {
+  color: var(--accent);
+  background: var(--active);
+  padding: 4px 9px;
+}
+#versionFields pre {
+  user-select: text;
 }
 #prefs label {
   gap: 8px;
@@ -74,9 +151,6 @@
 }
 #prefs :is(select, input):focus-visible {
   outline: 2px solid var(--accent);
-}
-#prefs #options input[type='range'] {
-  width: 122px;
 }
 #swatches {
   display: grid;
@@ -135,24 +209,13 @@
   border-radius: 5px;
 }
 #prefs h3 {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--accent);
   margin: 11px 0 4px;
 }
 #prefs h3:first-child {
   margin-top: 3px;
-}
-@media (max-width: 730px) {
-  #settingsBody {
-    gap: 12px;
-  }
-  #options {
-    padding-left: 12px;
-  }
-  #prefs {
-    padding: 12px;
-  }
 }
 #updates {
   margin-top: 16px;
@@ -199,4 +262,19 @@
   overflow-wrap: anywhere;
   line-height: 1.6;
   color: var(--fg);
+}
+
+#versionFields strong {
+  display: block;
+  margin: 16px 0 8px;
+}
+#versionFields strong:first-child {
+  margin-top: 10px;
+}
+#recoveryList {
+  color: var(--muted);
+  font-size: 12px;
+}
+#prefs h3:first-child {
+  margin-bottom: 12px;
 }

@@ -1,6 +1,11 @@
 const findBar = $('#find'),
   queryBox = $('#query'),
-  replaceBox = $('#replacement')
+  replaceBox = $('#replacement'),
+  findScope = $('#findScope'),
+  findFilter = $('#findFilter')
+function multiFileFind() {
+  return findScope.value !== 'current'
+}
 let results = [],
   pos = 0,
   sourceWithHits,
@@ -23,6 +28,7 @@ function clearHits() {
   results = []
 }
 function hideFind() {
+  resetFindScope()
   stopFind()
   clearHits()
   searchedValue = undefined
@@ -31,7 +37,8 @@ function hideFind() {
 function queueFind(value) {
   // Delayed Vditor notifications can arrive after a replacement or mode
   // switch. Keep valid matches active when the Markdown hasn't changed.
-  if (findBar.hidden || replacing || value === searchedValue) return
+  if (multiFileFind() || findBar.hidden || replacing || value === searchedValue)
+    return
   searchedValue = undefined
   stopFind()
   // Do not dispatch another transaction inside a CodeMirror update.
@@ -84,14 +91,22 @@ function makeRange(nodes, from, to) {
   range.setEnd(last.node, to - last.start)
   return range
 }
+function syncReplace() {
+  const enabled = !!replaceBox.value && !current?.reading && results.length > 0
+  $('#replace').disabled = $('#all').disabled = !enabled
+}
+replaceBox.oninput = () => {
+  if (multiFileFind()) queueGlobal?.()
+  else syncReplace()
+}
 function showMatches(scroll, error = '') {
   const active = results[pos]
   $('#matches').textContent =
     error || (active ? pos + 1 : 0) + ' / ' + results.length
   $('#matches').classList.toggle('error', !!error)
   queryBox.setAttribute('aria-invalid', String(!!error))
-  for (const id of ['prev', 'next', 'replace', 'all'])
-    $('#' + id).disabled = !active
+  syncReplace()
+  for (const id of ['prev', 'next']) $('#' + id).disabled = !active
   if (!active) return
   if (usesSource(current)) {
     sourceWithHits = current.sourceView
@@ -118,6 +133,7 @@ function showMatches(scroll, error = '') {
   }
 }
 function find(scroll = true) {
+  if (multiFileFind()) return queueGlobal?.()
   stopFind()
   clearHits()
   const query = queryBox.value
@@ -156,6 +172,7 @@ function find(scroll = true) {
   worker.postMessage({ texts, options })
 }
 function moveHit(step) {
+  if (multiFileFind()) return moveGlobal?.(step)
   if (!results.length) return
   pos = (pos + step + results.length) % results.length
   showMatches(true)
@@ -214,7 +231,13 @@ function replaceRendered(selected) {
   dirty(current)
 }
 function replace(all) {
-  if (current.reading || !results.length) return
+  if (
+    current.reading ||
+    !replaceBox.value ||
+    !results.length ||
+    multiFileFind()
+  )
+    return
   const selected = all ? results : results.slice(pos, pos + 1)
   replacing = true
   try {
@@ -234,14 +257,15 @@ function replace(all) {
     find()
   }
 }
-function openFind(replaceFocus = false) {
+function openFind(replaceFocus = false, scroll = true) {
   if (!hasDocument(current)) return
+  setFindScope('current')
   findBar.hidden = false
   const field =
     replaceFocus && !current.reading && queryBox.value ? replaceBox : queryBox
   field.focus()
   field.select()
-  find()
+  find(scroll)
 }
 for (const id of ['matchCase', 'wholeWord', 'regexp']) {
   const btn = $('#' + id)
@@ -260,10 +284,22 @@ queryBox.oninput = () => {
   find()
 }
 queryBox.onkeydown = (e) => {
+  if (multiFileFind()) {
+    if (e.key === 'Enter' && !e.isComposing) moveGlobal?.(e.shiftKey ? -1 : 1)
+    return
+  }
   if (e.key === 'Enter' && !e.isComposing) moveHit(e.shiftKey ? -1 : 1)
 }
 replaceBox.onkeydown = (e) => {
-  if (e.key === 'Enter' && !e.isComposing) replace(e.ctrlKey || e.metaKey)
+  if (multiFileFind()) {
+    if (!replaceBox.value && e.key === 'Enter' && !e.isComposing)
+      moveGlobal?.(e.shiftKey ? -1 : 1)
+    return
+  }
+  if (e.key === 'Enter' && !e.isComposing) {
+    if (!replaceBox.value) moveHit(e.shiftKey ? -1 : 1)
+    else replace(e.ctrlKey || e.metaKey)
+  }
 }
 $('#search').onclick = () => openFind()
 $('#prev').onclick = () => moveHit(-1)

@@ -317,11 +317,16 @@ const server = http.createServer(async (req, res) => {
     ),
   )
   assert.deepEqual(await app.evaluate(() => global.editorItems), [
+    '撤销',
+    '重做',
     '剪切',
     '复制',
     '粘贴',
     '全选',
     '显示不可见字符',
+    '检查失效链接',
+    '管理图片',
+    '导出',
   ])
   await select()
   await p.keyboard.press('Alt+q')

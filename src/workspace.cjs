@@ -2,7 +2,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   { randomUUID } = require('node:crypto'),
   { Worker } = require('node:worker_threads')
-const { dialog } = require('electron')
+const { dialog, shell } = require('electron')
 const { hash } = require('./versions.cjs')
 const { load, encode } = require('./files.cjs')
 function atomic(p, bytes, expected) {
@@ -23,50 +23,56 @@ function atomic(p, bytes, expected) {
     require('./unlink.cjs')(tmp)
   }
 }
-module.exports = ({ win, originals, vault }) => {
-  let worker,
-    latest,
+module.exports = ({ win, originals, vault, roots }) => {
+  const workers = new Map()
+  let latest,
     undo = [],
     custom
   const opened = (p) =>
     Array.from(originals.keys()).some(
       (s) => s.toLowerCase() === p.toLowerCase(),
     )
-  function stop() {
-    worker?.terminate()
-    worker = null
-    latest = null
+  function stop(channel = 'contents') {
+    workers.get(channel)?.terminate()
+    workers.delete(channel)
+    if (channel === 'contents') latest = null
+  }
+  function rootFor(q) {
+    if (q.scope === 'custom') {
+      const dir = q.quick ? q.directory : custom
+      if (!dir || (q.quick && !roots.has(dir))) throw Error('请先选择文件夹')
+      return dir
+    }
+    if (q.scope !== 'folder' && q.scope !== 'git') return
+    if (!originals.has(q.file)) throw Error('请先打开一个文件或选择文件夹')
+    let dir = path.dirname(q.file)
+    if (q.scope === 'git') {
+      while (!fs.existsSync(path.join(dir, '.git'))) {
+        if (path.dirname(dir) === dir) throw Error('未找到 Git 仓库')
+        dir = path.dirname(dir)
+      }
+    }
+    return dir
   }
   function search(q) {
-    stop()
-    let root
-    if (q.scope === 'custom') {
-      root = custom
-      if (!root) throw Error('请先选择文件夹')
-    }
-    if (['folder', 'git'].includes(q.scope)) {
-      if (!originals.has(q.file)) throw Error('请先打开一个文件或选择文件夹')
-      root = path.dirname(q.file)
-      if (q.scope === 'git')
-        while (!fs.existsSync(path.join(root, '.git'))) {
-          if (path.dirname(root) === root) throw Error('未找到 Git 仓库')
-          root = path.dirname(root)
-        }
-    }
+    const channel = q.quick ? 'files' : 'contents'
+    stop(channel)
+    const root = rootFor(q)
     return new Promise((resolve, reject) => {
-      const task = (worker = new Worker(
-        path.join(__dirname, 'search-worker.cjs'),
-        { workerData: { ...q, root, ignore: vault.prefs.ignore } },
-      ))
+      const task = new Worker(path.join(__dirname, 'search-worker.cjs'), {
+        workerData: { ...q, root, ignore: vault.prefs.ignore },
+      })
+      workers.set(channel, task)
       task.on('message', (r) => {
-        if (worker === task) {
+        if (workers.get(channel) === task) {
+          if (q.quick) return resolve(r)
           latest = { ...r, id: randomUUID() }
           resolve(latest)
         }
       })
       task.on('error', reject)
       task.on('exit', () => {
-        if (worker === task) worker = null
+        if (workers.get(channel) === task) workers.delete(channel)
         resolve(null)
       })
     })
@@ -98,11 +104,27 @@ module.exports = ({ win, originals, vault }) => {
   }
   return {
     ...require('./assets.cjs')({ win, originals }),
-    chooseFolder: async () => {
+    directoryRoot: (scope, file) => {
+      if (!['git', 'folder'].includes(scope)) throw Error('请选择目录')
+      const root = rootFor({ scope, file })
+      roots.add(root)
+      return root
+    },
+    openDirectory: async (dir) => {
+      if (!roots.has(dir) || !fs.statSync(dir).isDirectory())
+        throw Error('无法打开目录')
+      const error = await shell.openPath(dir)
+      if (error) throw Error(error)
+    },
+    chooseFolder: async (sidebar = false) => {
       const result = await dialog.showOpenDialog(win, {
         properties: ['openDirectory'],
       })
-      if (!result.canceled) return (custom = result.filePaths[0])
+      if (result.canceled) return
+      const dir = result.filePaths[0]
+      if (sidebar) roots.add(dir)
+      else custom = dir
+      return dir
     },
     searchFiles: search,
     stopSearch: stop,

@@ -6,6 +6,7 @@ const { load, supported } = require('./files.cjs')
 const image = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i
 function relative(p, target) {
   const rel = path.relative(path.dirname(p), target).replaceAll('\\', '/')
+  if (path.isAbsolute(rel)) return target.replaceAll('\\', '/')
   return rel
     .split('/')
     .map((s) =>
@@ -60,6 +61,38 @@ module.exports = ({ win, originals }) => {
     ...require('./export.cjs')(win),
     imageData: asset,
     assets: list,
+    imageAction: async (p, href, action) => {
+      opened(p)
+      const file = local(p, href)
+      if (!image.test(file) || !fs.statSync(file).isFile())
+        throw Error('找不到本地图片')
+      if (action === 'showImage') return shell.showItemInFolder(file)
+      if (action === 'openImage') {
+        const error = await shell.openPath(file)
+        if (error) throw Error(error)
+        return
+      }
+      if (action !== 'collect') return
+      const dir = folder(p)
+      if (path.dirname(file) === dir) return relative(p, file)
+      const data = await fs.promises.readFile(file)
+      const target = path.join(
+        dir,
+        hash(data).slice(0, 24) + path.extname(file).toLowerCase(),
+      )
+      fs.mkdirSync(dir, { recursive: true })
+      try {
+        await fs.promises.writeFile(target, data, { flag: 'wx' })
+      } catch (e) {
+        if (
+          e.code !== 'EEXIST' ||
+          fs.lstatSync(target).isSymbolicLink() ||
+          !(await fs.promises.readFile(target)).equals(data)
+        )
+          throw e
+      }
+      return relative(p, target)
+    },
     trashAsset: async (p, href) => {
       if (!list(p).includes(href))
         throw Error('只能清理本篇文档资源目录中的图片')

@@ -294,7 +294,7 @@ let app
   await page.waitForFunction(() =>
     document
       .querySelector('#reviewStatus')
-      .textContent.includes('尚未由 Git 跟踪'),
+      .textContent.includes('暂无历史版本'),
   )
   console.log('PASS Git comparison')
 })()

@@ -42,6 +42,7 @@ function outline() {
   section.replaceChildren()
   t.rows = []
   if (t.language) {
+    author.finishHeadings()
     el(
       'p',
       section,
@@ -50,6 +51,10 @@ function outline() {
         ? '大文件分页只读 · 查找仅限当前页'
         : '文本文件没有 Markdown 标题',
     )
+    return
+  }
+  if (author.headings(t, section)) {
+    section.scrollTop = prev
     return
   }
   const hs = usesSource(t)
@@ -110,27 +115,228 @@ async function tree(dir, parent) {
   }
   lucide.createIcons({ root: parent })
 }
+let stopFileSearch
+function focusFileSearch() {
+  if (!cfg.show) {
+    cfg.show = true
+    apply()
+    schedule()
+  }
+  if (panel !== 1) {
+    panel = 1
+    renderNav()
+  }
+  const input = $('#fileSearch')
+  input.focus()
+  input.select()
+}
+function fileBrowser(revision) {
+  const t = current
+  const header = el('div', section, 'fileSearchHeader')
+  const input = el('input', header)
+  input.id = 'fileSearch'
+  input.type = 'search'
+  input.placeholder = '搜索文件名或路径'
+  input.setAttribute('aria-label', input.placeholder)
+  const heading = el('button', header, 'directoryScope')
+  heading.id = 'directoryScope'
+  heading.setAttribute('aria-haspopup', 'true')
+  const title = el('span', heading, 'label')
+  heading.append(lucide.createElement(lucide.icons.ChevronDown))
+  const menu = el('div', header, 'directoryChoices')
+  const list = el('div', section, 'fileResults')
+  let dir = t.dir,
+    scope = dir ? 'folder' : 'open',
+    timer,
+    serial = 0,
+    cursor = -1,
+    enterPending = false
+  function toggle(open) {
+    menu.hidden = !open
+    heading.setAttribute('aria-expanded', String(open))
+    if (open) section.scrollTop = 0
+  }
+  toggle(false)
+  function cancel() {
+    clearTimeout(timer)
+    serial++
+    call('stopSearch', 'files').catch(notice)
+  }
+  const outside = (e) => {
+    if (!header.contains(e.target)) toggle(false)
+  }
+  document.addEventListener('pointerdown', outside, true)
+  stopFileSearch = () => {
+    cancel()
+    document.removeEventListener('pointerdown', outside, true)
+  }
+  const valid = () => revision === navVersion && header.isConnected
+  function describe() {
+    title.textContent =
+      scope === 'open'
+        ? '已打开文档'
+        : scope === 'current'
+          ? '当前文档'
+          : (scope === 'git' ? 'Git · ' : '') + (basename(dir) || dir)
+    heading.title =
+      (dir ? dir + ' · 双击在文件资源管理器中打开 · ' : '') + '单击切换搜索域'
+    for (const b of menu.children)
+      b.classList.toggle('on', b.dataset.scope === scope)
+  }
+  async function update() {
+    if (!valid()) return
+    const n = ++serial,
+      term = input.value.trim()
+    const group = el('div', list)
+    list.replaceChildren(group)
+    cursor = -1
+    if (!term && dir) {
+      await tree(dir, group)
+    } else {
+      const docs = new Map()
+      for (const tab of tabs) {
+        if (!hasDocument(tab) || (scope === 'current' && tab !== t)) continue
+        const path = tab.path || 'draft:' + crypto.randomUUID()
+        docs.set(path.toLowerCase(), { tab, path, label: name(tab) })
+      }
+      const records = Array.from(docs.values(), ({ path, label, tab }) => ({
+        path,
+        label: term && tab.path ? tab.path : label,
+      }))
+      let files
+      if (!term)
+        files = records.map((d) => ({ path: d.path, relative: d.label }))
+      else {
+        el('p', group, '', '正在搜索…')
+        const result = await call('searchFiles', {
+          quick: true,
+          scope: dir ? 'custom' : scope,
+          directory: dir,
+          docs: records,
+          term: term.replaceAll('/', '\\'),
+        })
+        if (!result || !valid() || n !== serial) return
+        files = result.found
+        group.replaceChildren()
+      }
+      for (const item of files) {
+        const doc = docs.get(item.path.toLowerCase())
+        const b = el('button', group, 'history')
+        b.title = doc && !doc.tab.path ? item.relative : item.path
+        const label = el('span', b, 'label', basename(item.relative))
+        el('small', label, '', dir ? item.relative : doc?.tab.path || '草稿')
+        b.onclick = () =>
+          doc && tabs.includes(doc.tab)
+            ? activate(doc.tab)
+            : openFiles([item.path])
+      }
+      if (files.length && term) {
+        cursor = 0
+        group.firstChild.classList.add('on')
+      }
+    }
+    if (!valid() || n !== serial) return
+    if (!group.children.length)
+      el('p', group, '', term ? '没有匹配的文件' : '暂无文件')
+    if (enterPending && document.activeElement === input) {
+      enterPending = false
+      group.querySelector('button')?.click()
+    }
+  }
+  function refresh(delay = 0) {
+    cancel()
+    enterPending = false
+    list.replaceChildren()
+    section.scrollTop = 0
+    timer = setTimeout(
+      () =>
+        update().catch((e) => {
+          if (valid()) list.textContent = e.message.split('Error: ').pop()
+        }),
+      delay,
+    )
+  }
+  for (const [key, label] of [
+    ['folder', '当前文件所在目录'],
+    ['open', '已打开文档'],
+    ['current', '当前文档'],
+    ['git', 'Git 仓库'],
+    ['custom', '选择文件夹…'],
+  ]) {
+    const b = studio.button(menu, label, async () => {
+      toggle(false)
+      const root =
+        key === 'custom'
+          ? await call('chooseFolder', true)
+          : ['folder', 'git'].includes(key)
+            ? await call('directoryRoot', key, t.path)
+            : null
+      if (!valid() || (key === 'custom' && !root)) return
+      dir = root
+      scope = key
+      describe()
+      refresh()
+      input.focus()
+    })
+    b.dataset.scope = key
+    b.disabled =
+      key === 'current'
+        ? !hasDocument(t)
+        : ['folder', 'git'].includes(key) && !t.path
+  }
+  heading.onclick = () => toggle(menu.hidden)
+  heading.ondblclick = studio.guard(() => {
+    toggle(false)
+    if (dir) return call('openDirectory', dir)
+  })
+  input.onfocus = () => toggle(false)
+  input.oninput = () => refresh(input.value ? 150 : 0)
+  input.onkeydown = (e) => {
+    if (e.isComposing) return
+    const buttons = list.querySelectorAll('button')
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      const choice = buttons[cursor < 0 ? 0 : cursor]
+      if (choice) choice.click()
+      else if (input.value.trim()) enterPending = true
+      return
+    }
+    if (!buttons.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    list.querySelector('.on')?.classList.remove('on')
+    cursor =
+      cursor < 0
+        ? e.key === 'ArrowDown'
+          ? 0
+          : buttons.length - 1
+        : (cursor + (e.key === 'ArrowUp' ? -1 : 1) + buttons.length) %
+          buttons.length
+    buttons[cursor].classList.add('on')
+    buttons[cursor].scrollIntoView({ block: 'nearest' })
+  }
+  header.onkeydown = (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      e.preventDefault()
+      toggle(false)
+      input.focus()
+    }
+  }
+  describe()
+  refresh()
+}
 function renderNav() {
+  stopFileSearch?.()
+  stopFileSearch = null
   const revision = ++navVersion
   ;[...$('nav').children].forEach((b, i) =>
     b.classList.toggle('on', i === panel),
   )
   if (!panel) return outline()
+  author.finishHeadings()
   section.replaceChildren()
   if (panel === 1) {
-    if (!current.dir) return el('p', section, '', '打开文件后显示所在目录')
-    const heading = el(
-      'button',
-      section,
-      '',
-      basename(current.dir) || current.dir,
-    )
-    heading.title = current.dir
-    heading.onclick = () => call('reveal', current.path)
-    const group = el('div', section)
-    return tree(current.dir, group).catch((e) => {
-      if (revision === navVersion) notice(e)
-    })
+    section.scrollTop = 0
+    return fileBrowser(revision)
   }
   const input = el('input', section)
   input.placeholder = '搜索文件名或路径'
@@ -292,7 +498,46 @@ window.oncontextmenu = (e) => {
         !!current.pages ||
         (current.mode === 'split' && current.body.contains(e.target))
       : !!e.target.readOnly
-    call('action', 'menu', documentMenu ? !!cfg.invisibles : null, readOnly)
+    if (!documentMenu) return void call('action', 'menu', null, readOnly)
+    const t = current,
+      exportable = hasDocument(t) && !t.pages,
+      md = !!(exportable && !t.language && t.path)
+    const img = md && e.target.closest('img')
+    const href =
+      t.body?.contains(e.target) &&
+      e.target.closest('a[href]')?.getAttribute('href')
+    const table = t.body?.contains(e.target) && e.target.closest('table')
+    const text = exportable ? documentValue(t) : ''
+    const range = exportable ? author.selection(t, text) : null
+    const image = img && author.imageAt(t, text, img)
+    studio.guard(async () => {
+      const key = await call('action', 'menu', !!cfg.invisibles, readOnly, {
+        exportable,
+        md,
+        link: !!href,
+        table: !!table,
+        image: !!image,
+        absolute: !!image && author.absolute(image.href),
+      })
+      if (!key || current !== t) return
+      if (key === 'undo' || key === 'redo') {
+        if (t.reading) return
+        if (usesSource(t)) t.sourceView.format(key)
+        else
+          t.node
+            .querySelector('.vditor-toolbar [data-type="' + key + '"]')
+            .click()
+        return
+      }
+      studio.validate(t, text)
+      if (key === 'openLink') return followLink(t, href)
+      if (key === 'copyLink') return call('copy', href)
+      if (key === 'copyTable') return call('copy', table.innerText)
+      if (key === 'links' || key === 'images')
+        return author.links(key === 'images', readOnly)
+      if (key.endsWith('Image')) return author.imageAction(t, text, image, key)
+      return publishDocument.open(key, t, text, range)
+    })()
   }
 }
 window.ondragover = (e) => e.preventDefault()
@@ -339,6 +584,10 @@ window.addEventListener(
     if (current.review && key === 'f7') {
       e.preventDefault()
       jumpChange(e.shiftKey ? -1 : 1)
+      return
+    }
+    if (key === 'escape' && findBar.hidden && author.finishHeadings()) {
+      outline()
       return
     }
     if (key === 'escape' && current.review && $('#find').hidden) {

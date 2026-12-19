@@ -1,6 +1,5 @@
 const author = (() => {
-  const { actions, panel, row, button, box, select, edit, validate, guard } =
-    studio
+  const { panel, row, button, box, select, edit, validate, guard } = studio
   const md = (t) => hasDocument(t) && !t.language && !t.pages
   const editable = (t) => md(t) && !t.reading
   function selection(t, text) {
@@ -27,50 +26,134 @@ const author = (() => {
     const from = aiLocation({ t, text, range, selected })
     return { from, to: from + selected.length, selected }
   }
-  function headings() {
-    const t = current,
-      text = documentValue(t),
-      sel = studio.selection(t, text)
-    const p = panel('批量调整标题层级')
-    const rows = positionParser
-      .parse(text, {})
-      .filter((x) => x.type === 'heading_open' && x.map)
+  let adjusting
+  function headings(t, parent) {
+    if (!t.editor || t.language || t.pages) {
+      adjusting = null
+      return false
+    }
+    if (
+      adjusting &&
+      (t !== adjusting.tab || t.reading || documentValue(t) !== adjusting.text)
+    )
+      adjusting = null
+    if (!adjusting) {
+      const start = button(
+        parent,
+        '批量调整标题层级',
+        () => {
+          if (t.reading) setMode(t, 'edit', false)
+          const text = documentValue(t)
+          adjusting = { tab: t, text, selection: selection(t, text) }
+          outline()
+        },
+        'quickOpen batchHeadings',
+      )
+      start.prepend(lucide.createElement(lucide.icons.ListTree))
+      start.onmousedown = (e) => e.preventDefault()
+      if (t.reading) start.title = '切换到即时模式并调整标题层级'
+      return false
+    }
+    const { text, selection: sel } = adjusting
+    const tokens = positionParser.parse(text, {})
     const lines = text.split('\n'),
       offsets = [0]
     for (const line of lines) offsets.push(offsets.at(-1) + line.length + 1)
-    const r = row(p),
-      list = el('div', p, 'results'),
-      items = rows.map((x) => {
-        const i = x.map[0]
-        return studio.check(
-          list,
-          lines[i],
-          !sel.selected || (offsets[i] < sel.to && offsets[i + 1] > sel.from),
-        )
+    const rows = []
+    tokens.forEach((tok, i) => {
+      if (tok.type !== 'heading_open' || !tok.map) return
+      const [from, to] = tok.map
+      rows.push({
+        from,
+        to,
+        level: Number(tok.tag[1]),
+        label: tokens[i + 1].content,
+        atx: tok.markup.startsWith('#'),
       })
-    if (!items.length) {
-      el('span', p, '', '没有标题')
-      return
+    })
+    const tools = el('div', parent, 'headingTools')
+    const finish = () => {
+      adjusting = null
+      outline()
     }
-    button(r, '全部', () => items.forEach((n) => (n.checked = true)))
-    button(r, '全不选', () => items.forEach((n) => (n.checked = false)))
-    for (const d of [-1, 1])
-      button(r, d < 0 ? '提升一级' : '降低一级', () => {
-        rows.forEach((x, j) => {
-          if (!items[j].checked) return
-          const i = x.map[0],
-            level = Number(x.tag[1]) + d
-          if (level < 1 || level > 6) return
-          const marker = '#'.repeat(level)
-          if (x.map[1] === i + 2 && !/^\s*#/.test(lines[i])) {
-            lines[i] = marker + ' ' + lines[i].trim()
-            lines[i + 1] = null
-          } else
-            lines[i] = lines[i].replace(/^(.*?)(#{1,6})(?=\s|$)/, '$1' + marker)
-        })
-        edit(t, text, lines.filter((x) => x !== null).join('\n'))
-        box.close()
+    const first = el('div', tools)
+    const all = studio.check(first, '全选')
+    button(first, '完成', finish)
+    const actions = el('div', tools)
+    const up = button(actions, '提升一级', () => shift(-1))
+    const down = button(actions, '降低一级', () => shift(1))
+    const base = Math.min(6, ...rows.map((r) => r.level))
+    const checked = (adjusting.checked ??= rows.map(
+      (r) =>
+        !!sel?.selected && offsets[r.from] < sel.to && offsets[r.to] > sel.from,
+    ))
+    const inputs = rows.map(({ level, label }, i) => {
+      const l = el('label', parent, 'headingItem')
+      l.style.paddingLeft = (level - base) * 10 + 4 + 'px'
+      const c = el('input', l)
+      c.type = 'checkbox'
+      c.checked = !!checked[i]
+      c.onchange = () => {
+        checked[i] = c.checked
+        sync()
+      }
+      el('small', l, '', 'H' + level)
+      el('span', l, 'label', label || '无标题')
+      l.title = label
+      return c
+    })
+    if (!rows.length) el('p', parent, '', '暂无标题')
+    function sync() {
+      const n = checked.filter(Boolean).length
+      all.disabled = !rows.length
+      all.checked = n > 0 && n === rows.length
+      all.indeterminate = n > 0 && !all.checked
+      up.disabled = !rows.some((r, i) => checked[i] && r.level > 1)
+      down.disabled = !rows.some((r, i) => checked[i] && r.level < 6)
+    }
+    all.onchange = () => {
+      inputs.forEach((c, i) => (checked[i] = c.checked = all.checked))
+      sync()
+    }
+    sync()
+    function shift(step) {
+      if (t !== current || !editable(t)) return
+      validate(t, text)
+      const scroll = parent.scrollTop
+      const next = lines.slice()
+      rows.forEach(({ from, to, level, atx }, i) => {
+        level += step
+        if (!checked[i] || level < 1 || level > 6) return
+        const marker = '#'.repeat(level)
+        if (atx)
+          next[from] = lines[from].replace(
+            /^(.*?)(#{1,6})(?=\s|$)/,
+            '$1' + marker,
+          )
+        else if (level <= 2)
+          next[to - 1] = lines[to - 1].replace(/[=-]+(?=\s*$)/, (m) =>
+            (level === 1 ? '=' : '-').repeat(m.length),
+          )
+        else {
+          next[from] = lines[from].replace(
+            /^((?:\s*>\s*)*\s*)/,
+            '$1' + marker + ' ',
+          )
+          next[to - 1] = null
+        }
       })
+      const result = next.filter((x) => x !== null).join('\n')
+      edit(t, text, result)
+      adjusting = { tab: t, text: result, checked }
+      outline()
+      parent.scrollTop = scroll
+    }
+    return true
+  }
+  function finishHeadings() {
+    if (!adjusting) return false
+    adjusting = null
+    return true
   }
   function anchors(text) {
     const seen = new Map(),
@@ -134,14 +217,53 @@ const author = (() => {
     }
     return items.sort((a, b) => a.from - b.from)
   }
-  async function links(images) {
+  const absolute = (href) => /^(?:[a-z]:[\\/]|\/(?!\/))/i.test(href)
+  function imageAt(t, text, img) {
+    const src = img.getAttribute('src')
+    if (!src || /^(?:data:|https?:|\/\/)/i.test(src)) return
+    const matches = destinations(text).filter(
+      (d) =>
+        d.image &&
+        positionParser.normalizeLink(d.href) ===
+          positionParser.normalizeLink(src),
+    )
+    const index = [...t.body.querySelectorAll('img')]
+      .filter((n) => n.getAttribute('src') === src)
+      .indexOf(img)
+    return matches[index]
+  }
+  async function imageAction(t, text, item, key) {
+    if (!item) return
+    const { href, from, to } = item
+    if (key === 'openImage' || key === 'showImage')
+      return call('imageAction', t.path, href, key)
+    if (!editable(t)) return
+    const next =
+      key === 'changeImage'
+        ? await call('chooseLink', t.path)
+        : (await call('linkTarget', t.path, href)).href
+    if (key === 'relativeImage' && absolute(next))
+      throw Error('跨盘图片请使用「整理到资源目录」')
+    if (next) edit(t, text, text.slice(0, from) + next + text.slice(to))
+  }
+  async function links(images, readOnly = false) {
     const t = current,
       text = documentValue(t),
-      p = panel(images ? '图片资源' : '本地链接检查')
+      p = panel(images ? '管理图片' : '检查失效链接')
     const summary = row(p),
       list = el('div', p, 'results'),
       used = new Set(),
-      changes = []
+      changes = [],
+      collect = []
+    const filter =
+      images &&
+      select(summary, [
+        ['all', '全部'],
+        ['missing', '失效'],
+        ['absolute', '绝对路径'],
+        ['unused', '本篇未引用'],
+      ])
+    if (images) filter.disabled = true
     let broken = 0,
       total = 0
     for (const item of destinations(text)) {
@@ -164,7 +286,11 @@ const author = (() => {
       if (!found) broken++
       if (found && !images) continue
       const line = row(list)
+      line.classList.toggle('missing', !found)
+      line.classList.toggle('absolute', absolute(href))
       if (image && found) {
+        if (!/[?#]/.test(href) && !collect.some((c) => c.from === item.from))
+          collect.push(item)
         used.add(target.href.toLowerCase())
         const thumb = el('img', line, 'thumb')
         thumb.src =
@@ -172,10 +298,21 @@ const author = (() => {
           t.id +
           '/?file=' +
           encodeURIComponent(decodeURIComponent(target.href))
-        if (href !== target.href && !/[?#]/.test(href))
+        if (
+          absolute(href) &&
+          !absolute(target.href) &&
+          href !== target.href &&
+          !/[?#]/.test(href)
+        )
           changes.push({ ...item, next: target.href })
       }
-      el('span', line, 'grow', (found ? '' : '失效 · ') + href)
+      el(
+        'span',
+        line,
+        'grow',
+        (found ? (absolute(href) ? '绝对路径 · ' : '正常 · ') : '失效 · ') +
+          href,
+      )
       button(line, '定位', () => {
         validate(t, text)
         box.close()
@@ -183,13 +320,18 @@ const author = (() => {
         t.sourceView.goto(text.slice(0, from).split('\n').length)
         t.sourceView.restoreSelection({ anchor: from, head: to })
       })
-      button(line, '重新选择', async () => {
-        const next = await call('chooseLink', t.path)
-        if (next) {
-          edit(t, text, text.slice(0, from) + next + text.slice(to))
-          box.close()
-        }
-      })
+      if (images && found)
+        button(line, '显示', () =>
+          call('imageAction', t.path, href, 'showImage'),
+        )
+      if (!readOnly)
+        button(line, found ? '更换' : '修复', async () => {
+          const next = await call('chooseLink', t.path)
+          if (next) {
+            edit(t, text, text.slice(0, from) + next + text.slice(to))
+            box.close()
+          }
+        })
     }
     el(
       'span',
@@ -198,28 +340,62 @@ const author = (() => {
       '已检查 ' + total + ' 个本地目标 · ' + broken + ' 处失效',
     )
     if (!images) return
-    if (changes.length)
-      button(summary, '统一为相对路径', () => {
+    if (!readOnly && changes.length)
+      button(summary, '转换为相对路径', () => {
         let next = text
         for (const c of changes.reverse())
           next = next.slice(0, c.from) + c.next + next.slice(c.to)
         edit(t, text, next)
         box.close()
       })
+    if (!readOnly && collect.length)
+      button(summary, '整理到资源目录', async (e) => {
+        if (
+          !confirm('将本地图片复制到 assets/文档名/ 并更新引用？原图将保留。')
+        )
+          return
+        const control = e.currentTarget
+        control.disabled = true
+        try {
+          let next = text
+          for (const item of [...collect].reverse()) {
+            if (!p.isConnected || !box.open) return
+            const href = await call('imageAction', t.path, item.href, 'collect')
+            next = next.slice(0, item.from) + href + next.slice(item.to)
+          }
+          if (!p.isConnected || !box.open) return
+          edit(t, text, next)
+          box.close()
+        } finally {
+          control.disabled = false
+        }
+      })
     for (const href of await call('assets', t.path)) {
       if (used.has(href.toLowerCase())) continue
       const r = row(list)
+      r.classList.add('unused')
       el('span', r, 'grow', '本篇未引用 · ' + href)
-      button(r, '移到回收站', async () => {
-        validate(t, text)
-        if (
-          confirm('其他文档可能仍在使用这张图片。确认移到回收站？\n' + href)
-        ) {
-          await call('trashAsset', t.path, href)
-          r.remove()
-        }
-      })
+      if (!readOnly)
+        button(r, '移到回收站', async () => {
+          validate(t, text)
+          if (
+            confirm('其他文档可能仍在使用这张图片。确认移到回收站？\n' + href)
+          ) {
+            await call('trashAsset', t.path, href)
+            r.remove()
+            filter.onchange?.()
+          }
+        })
     }
+    filter.disabled = false
+    const empty = el('p', p, '', '没有符合条件的图片')
+    filter.onchange = () => {
+      for (const line of list.children)
+        line.hidden =
+          filter.value !== 'all' && !line.classList.contains(filter.value)
+      empty.hidden = !!list.querySelector('.row:not([hidden])')
+    }
+    filter.onchange()
   }
   const pop = el('div', document.body, 'linkComplete')
   pop.hidden = true
@@ -460,10 +636,15 @@ const author = (() => {
   }
   window.addEventListener('drop', incoming, true)
   window.addEventListener('paste', incoming, true)
-  actions.push(
-    ['批量调整标题层级', headings, editable],
-    ['检查失效链接', () => links(false), (t) => md(t) && t.path],
-    ['图片资源与相对路径', () => links(true), (t) => md(t) && t.path],
-  )
-  return { selection, anchors, destinations }
+  return {
+    selection,
+    anchors,
+    destinations,
+    headings,
+    finishHeadings,
+    links,
+    imageAt,
+    imageAction,
+    absolute,
+  }
 })()

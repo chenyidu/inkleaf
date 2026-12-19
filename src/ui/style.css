@@ -558,7 +558,7 @@ select {
   accent-color: var(--accent);
 }
 #find {
-  width: min(465px, calc(100vw - 28px));
+  width: min(550px, calc(100% - 32px));
   position: absolute;
   right: 20px;
   top: 42px;
@@ -707,10 +707,10 @@ select {
   background: var(--accent);
   opacity: 1;
 }
-#options input[type='number'] {
+#settingsScroll input[type='number'] {
   width: 78px;
 }
-#options input[type='range'] {
+#settingsScroll input[type='range'] {
   padding: 0;
   cursor: pointer;
 }
@@ -772,7 +772,7 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
 }
 
 .reading :is(#work .vditor-toolbar, #sourceToolbar),
-.reading #find > div:last-child,
+.reading #find:not(.global) #replaceRow :is(#replace, #all),
 .readonly .vditor-wysiwyg__popover {
   display: none !important;
 }
@@ -809,4 +809,192 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
   max-width: calc(100% - 8px);
   white-space: normal;
   opacity: 1;
+}
+
+#find {
+  max-height: calc(100% - 60px);
+  overflow: auto;
+}
+#find.global :is(#replace, #all) {
+  visibility: hidden;
+}
+#find #matches {
+  width: 64px;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#find .findScope {
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+  padding-top: 3px;
+}
+#findScope {
+  min-width: 0;
+  max-width: 48%;
+  width: 164px;
+  font: inherit;
+  color: var(--fg);
+  text-overflow: ellipsis;
+}
+#find #findFilter {
+  min-width: 0;
+  font: inherit;
+}
+#find .findScope label {
+  cursor: pointer;
+}
+
+#find {
+  display: flex;
+  flex-direction: column;
+}
+#find > div {
+  flex: none;
+}
+#find #globalPanel {
+  min-height: 0;
+  overflow: auto;
+}
+.quickOpen {
+  position: sticky;
+  top: -11px;
+  z-index: 1;
+  background: var(--panel);
+  margin-bottom: 6px;
+}
+.quickOpen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#find input[type='checkbox'] {
+  width: 14px;
+  flex: none;
+  height: 14px;
+  accent-color: var(--accent);
+}
+#find .findScope {
+  font-size: 12px;
+  color: var(--muted);
+}
+.quickOpen svg {
+  width: 15px;
+  height: 15px;
+}
+
+#find #globalPanel .active {
+  background: var(--active);
+  color: var(--accent);
+}
+#find #globalPanel .row .grow {
+  overflow-wrap: anywhere;
+}
+
+.reading #find:not(.global) #replacement {
+  pointer-events: none;
+  opacity: 0.6;
+}
+#find button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.headingTools {
+  position: sticky;
+  top: -11px;
+  background: var(--panel);
+  padding: 5px 0 8px;
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+.headingTools > div,
+.headingItem,
+.headingTools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  justify-content: flex-start;
+}
+.headingTools button {
+  width: auto;
+  flex: 1;
+  justify-content: center;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 0 4px;
+}
+.headingTools button:disabled {
+  opacity: 0.4;
+}
+.headingTools > div:first-child button {
+  flex: none;
+  margin-left: auto;
+}
+.headingTools input,
+.headingItem input {
+  margin: 0;
+  width: 14px;
+  flex: none;
+}
+.headingItem {
+  padding-right: 5px;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.headingItem:hover,
+.headingItem:has(:checked) {
+  background: var(--hover);
+}
+.headingItem small {
+  flex: none;
+  font: 11px var(--mono);
+}
+.headingItem .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileSearchHeader {
+  position: sticky;
+  top: -11px;
+  z-index: 2;
+  background: var(--panel);
+  padding: 5px 0;
+}
+.fileSearchHeader input {
+  margin-bottom: 4px;
+}
+.directoryScope span {
+  flex: 1;
+  text-align: left;
+}
+.directoryScope svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  flex: none;
+}
+.directoryChoices {
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 5px 18px #0002;
+  border: 1px solid var(--line);
+  max-height: 45vh;
+  overflow: auto;
+}
+.directoryChoices button:disabled {
+  opacity: 0.5;
+}
+.fileResults button {
+  scroll-margin-top: 83px;
 }

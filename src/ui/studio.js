@@ -1,6 +1,5 @@
 const studio = (() => {
-  const box = $('#studio'),
-    actions = []
+  const box = $('#studio')
   function guard(fn) {
     return async (e) => {
       try {
@@ -13,9 +12,10 @@ const studio = (() => {
       }
     }
   }
-  function panel(title, small = false) {
+  function panel(title) {
+    hideFind()
     box.replaceChildren()
-    box.classList.toggle('compact', small)
+
     const bar = row(box)
     el('strong', bar, 'grow', title)
     button(bar, '×', () => box.close())
@@ -78,19 +78,14 @@ const studio = (() => {
   }
   async function recover(show = false) {
     const list = await call('recoveries')
-    if (!list.length) {
-      if (show) {
-        box.close()
-        notice('没有待恢复的草稿')
-      }
-      return
-    }
+    $('#versionSettings').dataset.pending = String(list.length)
     if (!show) {
-      notice('有未恢复的编辑，请打开「文档工具 → 恢复草稿」')
-      actions.unshift(['恢复草稿', () => recover(true)])
+      if (list.length) notice('有未恢复的编辑，请打开「设置 → 本地版本与诊断」')
       return
     }
-    const p = panel('异常退出 · 恢复为新草稿')
+    const p = $('#recoveryList')
+    if (!p) return
+    p.replaceChildren()
     for (const item of list) {
       if (
         tabs.some(
@@ -113,7 +108,7 @@ const studio = (() => {
       const done = async () => {
         await call('dismissRecovery', item.id)
         r.remove()
-        if (!p.children.length) box.close()
+        if (!p.children.length) p.textContent = '没有待恢复的草稿'
       }
       button(r, '恢复', async () => {
         await create({
@@ -124,12 +119,13 @@ const studio = (() => {
         current.savedText = ''
         dirty(current)
         await done()
+        $('#prefs').close()
       })
       button(r, '丢弃', () => {
         if (confirm('永久丢弃这份恢复草稿？')) return done()
       })
     }
-    if (!p.children.length) box.close()
+    if (!p.children.length) p.textContent = '没有待恢复的草稿'
   }
   function validate(t, text) {
     if (
@@ -152,169 +148,103 @@ const studio = (() => {
     if (t.mode !== old) setMode(t, old, false)
     dirty(t)
   }
-  async function history() {
-    const t = current,
-      base = documentValue(t),
-      file = t.path
-    const list = await call('snapshots', file)
-    let disk
-    try {
-      disk = normalizeText(await call('diskText', file))
-    } catch {}
+  async function baselines(t) {
+    const file = t.path
+    let error = ''
+    const [list, head, disk] = await Promise.all([
+      t.pages ? [] : call('snapshots', file),
+      call('gitBase', file, 'HEAD', t.page).catch((e) => {
+        error = e.message.split('Error: ').pop()
+      }),
+      t.pages
+        ? undefined
+        : call('diskText', file)
+            .then(normalizeText)
+            .catch(() => undefined),
+    ])
     const items = [
-      ['now', '当前正文'],
-      ...(disk != null ? [['disk', '磁盘内容']] : []),
+      ...(disk != null ? [['disk', '磁盘内容', false, '当前版本']] : []),
       ...list.map((r) => [
         r.id,
         new Date(r.time).toLocaleString() + ' · ' + r.reason,
+        false,
+        '本地历史',
       ]),
     ]
-    const p = panel('本地版本 · ' + name(t))
-    const tools = row(p)
-    button(tools, '创建版本', async () => {
-      if (!(await call('snapshot', file, base, '手动')))
-        throw Error('请检查备份设置和排除路径')
-      await history()
-    })
-    button(tools, '另存当前正文', () => {
-      box.close()
-      return save(t, true)
-    })
-    if (t.external) {
-      button(tools, '使用磁盘内容', async () => {
-        if (!confirm('放弃当前编辑，使用磁盘内容？')) return
-        await call('snapshot', file, base, '重新加载前')
-        const data = await call('checkDisk', file, t.page)
-        validate(t, base)
-        if (!data || data.pages || normalizeText(data.text) !== disk)
-          throw Error('磁盘已变更，请重新对比')
-        applyDisk(t, data)
-        t.external = false
-        track(t, false)
-        await call('finishReload', file, t.id, true)
-        showSaveState()
-        box.close()
-      })
-      button(tools, '覆盖磁盘', () => {
-        validate(t, base)
-        box.close()
-        return save(t)
-      })
+    if (head) {
+      const h = head.latest
+      items.push(
+        [
+          'HEAD',
+          h
+            ? '上次提交 · ' +
+              h.id.slice(0, 7) +
+              ' · ' +
+              h.date +
+              ' · ' +
+              h.title
+            : '上次提交 · 无此文件',
+          false,
+          'Git',
+        ],
+        ['index', '暂存区', head.conflict, 'Git'],
+        ...head.history.map((v) => [
+          v.id,
+          v.date + ' · ' + v.id.slice(0, 7) + ' · ' + v.title,
+          false,
+          'Git',
+        ]),
+      )
     }
-    const r = row(p),
-      a = select(r, items)
-    a.value =
-      t.external && disk != null ? 'disk' : list[0]?.id || items.at(-1)[0]
-    el('span', r, '', '对比')
-    const b = select(r, items),
-      ops = row(p),
-      out = el('div', p, 'results')
-    const get = async (id) => {
-      if (id === 'now') return base
+    const preferred =
+      t.external && disk != null
+        ? 'disk'
+        : head
+          ? 'HEAD'
+          : list[0]?.id || 'disk'
+    async function get(id) {
       if (id === 'disk') return disk
-      if (id.startsWith('git:')) {
-        const version = await call('gitBase', file, id.slice(4))
-        if (version.missing) throw Error('此版本没有该文件')
-        return normalizeText(version.text)
-      }
-      return normalizeText(await call('versionText', id))
+      if (id.endsWith('.snap'))
+        return normalizeText(await call('versionText', id))
+      const base =
+        id === 'HEAD' ? head : await call('gitBase', file, id, t.page)
+      if (!base) throw Error(error)
+      if (base.missing && id !== 'HEAD') throw Error('此版本没有该文件')
+      return normalizeText(base.text)
     }
-    button(tools, '加入 Git 版本', async (e) => {
-      const control = e.currentTarget
-      const versions = await call('gitBase', file, 'HEAD')
-      if (!control.isConnected) return
-      const opts = [
-        ...(!versions.conflict ? [['index', '暂存区']] : []),
-        ...[versions.latest, ...versions.history]
-          .filter(Boolean)
-          .map((v) => [
-            v.id,
-            v.date + ' · ' + v.id.slice(0, 7) + ' · ' + v.title,
-          ]),
-      ]
-      for (const menu of [a, b])
-        for (const [id, title] of opts)
-          menu.add(new Option('Git · ' + title, 'git:' + id))
-      control.remove()
-      if (versions.latest) {
-        a.value = 'git:' + versions.latest.id
-        await render()
-      }
-    })
-    let serial = 0
-    async function render() {
-      const n = ++serial
-      const [x, y] = await Promise.all([get(a.value), get(b.value)])
-      if (n !== serial) return
-      out.replaceChildren()
-      ops.replaceChildren()
-      async function restore(text) {
-        if (!confirm('恢复到当前编辑区？自动保存开启时会写入文件。')) return
-        await call('snapshot', file, base, '恢复前')
-        edit(t, base, text)
-        box.close()
-      }
-      button(ops, '恢复左侧版本', () => restore(x))
-      button(ops, '左侧版本另存为', async () => {
-        box.close()
-        await create({ text: x, language: t.language })
-        current.savedText = ''
-        dirty(current)
-        await save(current, true)
-      })
-      if (a.value.endsWith('.snap'))
-        button(ops, '删除左侧版本', async () => {
-          if (confirm('永久删除该本地版本？')) {
-            await call('dropVersion', a.value)
-            await history()
-          }
-        })
-      if (x === y) {
-        el('p', out, '', '没有差异')
-        return
-      }
-      const delta = Diff.diffLines(x, y, { timeout: 400 })
-      if (!delta) {
-        el('p', out, '', '差异过多，请另存后查看')
-        return
-      }
-      let offset = 0
-      for (let i = 0; i < delta.length; i++) {
-        const d = delta[i]
-        if (!d.added && !d.removed) {
-          offset += d.value.length
-          continue
-        }
-        const left = d.removed ? d.value : '',
-          right = d.added
-            ? d.value
-            : delta[i + 1]?.added
-              ? delta[++i].value
-              : ''
-        const start = offset
-        offset += right.length
-        const h = row(out)
-        el(
-          'span',
-          h,
-          'grow',
-          '第 ' + y.slice(0, start).split('\n').length + ' 行',
-        )
-        if (b.value === 'now')
-          button(h, '恢复此处', () =>
-            restore(y.slice(0, start) + left + y.slice(start + right.length)),
-          )
-        if (left) el('pre', out, 'minus', left)
-        if (right) el('pre', out, 'plus', right)
-      }
+    return {
+      items,
+      preferred,
+      get,
+      error:
+        !head && !list.length
+          ? disk != null
+            ? '暂无历史版本 · 与磁盘内容一致'
+            : error
+          : '',
     }
-    a.onchange = b.onchange = guard(render)
-    await render()
   }
+  function fill(menu, items) {
+    menu.replaceChildren()
+    let group
+    for (const [key, title, disabled, label = '版本'] of items) {
+      if (group?.label !== label) {
+        group = el('optgroup', menu)
+        group.label = label
+      }
+      const option = new Option(title, key)
+      option.disabled = !!disabled
+      group.append(option)
+    }
+  }
+  let versionRequest = 0
   async function settingsPanel() {
-    $('#prefs').close()
+    const serial = ++versionRequest
     const prefs = await call('versionOptions')
-    const p = panel('本地版本与诊断')
+    if (serial !== versionRequest) return
+    const p = $('#versionFields')
+    p.replaceChildren()
+    el('strong', p, '', '本地版本')
     const enabled = check(p, '自动保留本地版本', prefs.enabled)
     const fields = {}
     for (const [k, label] of Object.entries({
@@ -330,13 +260,15 @@ const studio = (() => {
     }
     for (const [k, label] of [
       ['exclude', '不创建版本及恢复草稿的文件或目录（每行一个绝对路径）'],
-      ['ignore', '全局搜索排除规则（每行一个，支持 .gitignore 语法）'],
+      ['ignore', '排除规则（每行一个，支持 .gitignore 语法）'],
     ]) {
+      if (k === 'ignore') el('strong', p, '', '跨文件搜索')
       el('span', p, '', label)
       fields[k] = el('textarea', p)
       fields[k].value = prefs[k]
     }
     const r = row(p)
+    p.insertBefore(r, enabled.parentElement)
     el('span', r, 'grow', '占用 ' + (prefs.bytes / 1048576).toFixed(2) + ' MiB')
     const scope = select(r, [
       ['file', '当前文件'],
@@ -344,7 +276,7 @@ const studio = (() => {
       ['month', '30 天以前'],
       ['all', '所有历史'],
     ])
-    button(r, '清理', async () => {
+    button(r, '清理历史', async () => {
       const k = scope.value
       if (k === 'file' && !current?.path) throw Error('请选择已保存文件')
       if (confirm('确认删除所选版本？此操作不可撤销。')) {
@@ -356,85 +288,55 @@ const studio = (() => {
         await settingsPanel()
       }
     })
-    button(r, '诊断', async () => {
-      const data = await call('metrics')
-      el(
-        'pre',
-        p,
-        '',
-        '标签页 ' +
-          tabs.length +
-          ' · 工作集 ' +
-          Math.round(data.reduce((n, m) => n + m[1], 0) / 1024) +
-          ' MiB\n' +
-          data
-            .map(([type, n]) => type + ' ' + Math.round(n / 1024) + ' MiB')
-            .join('\n'),
-      )
+    el('strong', p, '', '恢复与诊断')
+    const extra = row(p)
+    const recovery = el('div', p)
+    recovery.id = 'recoveryList'
+    recover(true).catch(notice)
+    button(extra, '打开日志目录', () => call('diagnostics', 'logs'))
+    button(extra, '导出诊断信息', async () => {
+      if (await call('diagnostics', 'export')) notice('已导出诊断信息')
     })
-    button(
-      r,
-      '保存',
-      async () => {
-        const next = { enabled: enabled.checked }
-        for (const [k, n] of Object.entries(fields))
-          next[k] = n.type === 'number' ? Number(n.value) : n.value
+    const report = el('pre', p)
+    report.hidden = true
+    button(extra, '查看诊断', async () => {
+      const data = await call('metrics')
+      report.hidden = false
+      report.textContent =
+        '标签页 ' +
+        tabs.length +
+        ' · 工作集 ' +
+        Math.round(data.reduce((n, m) => n + m[1], 0) / 1024) +
+        ' MiB\n' +
+        data
+          .map(([type, n]) => type + ' ' + Math.round(n / 1024) + ' MiB')
+          .join('\n')
+    })
+    const saved = el('small', p)
+    async function saveSettings() {
+      if (!enabled.isConnected) return
+      const next = { enabled: enabled.checked }
+      for (const [key, n] of Object.entries(fields)) {
+        if (n.type === 'number' && (!n.value || !n.validity.valid)) {
+          n.value = prefs[key]
+        }
+        next[key] = n.type === 'number' ? Number(n.value) : n.value
+      }
+      try {
         await call('versionOptions', next)
-        box.close()
-      },
-      'primary',
-    )
-  }
-  $('#versionPrefs').onclick = guard(settingsPanel)
-  $('#diskStatus').onclick = guard(history)
-  actions.push(
-    ['本地版本与恢复', history, (t) => t?.path && !t.pages],
-    ['本地版本与诊断', settingsPanel],
-  )
-  let savedSelection
-  function selection(t, text) {
-    return savedSelection?.t === t && savedSelection.text === text
-      ? savedSelection.range
-      : author.selection(t, text)
-  }
-  $('#studioOpen').onpointerdown = () => {
-    savedSelection = null
-    if (!hasDocument(current) || current.pages) return
-    const text = documentValue(current)
-    savedSelection = {
-      t: current,
-      text,
-      range: author.selection(current, text),
+        Object.assign(prefs, next)
+        saved.textContent = '已保存'
+      } catch (e) {
+        saved.textContent = e.message
+      }
     }
-  }
-  box.addEventListener('close', () => {
-    savedSelection = null
-  })
-  $('#studioOpen').onclick = () => {
-    const p = panel('文档工具', true)
-    const icons = {
-      恢复草稿: 'FileClock',
-      本地版本与恢复: 'History',
-      本地版本与诊断: 'Settings2',
-      快速打开: 'FolderOpen',
-      全局搜索: 'Search',
-      全局替换: 'ReplaceAll',
-      批量调整标题层级: 'Heading',
-      检查失效链接: 'Link2',
-      图片资源与相对路径: 'Images',
-      导出与复制: 'FileDown',
-    }
-    for (const [title, fn, ok] of actions) {
-      if (ok && !ok(current)) continue
-      const [label, shortcut] = title.split(/\s+/)
-      const entry = button(p, label, fn)
-      const glyph = lucide.icons[icons[label]]
-      if (glyph) entry.prepend(lucide.createElement(glyph))
-      if (shortcut) el('kbd', entry, '', shortcut)
-    }
+    for (const control of [enabled, ...Object.values(fields)])
+      control.onchange = saveSettings
   }
   return {
-    selection,
+    baselines,
+    fill,
+    settingsPanel,
     box,
     panel,
     button,
@@ -443,7 +345,7 @@ const studio = (() => {
     check,
     row,
     guard,
-    actions,
+
     edit,
     validate,
     track,

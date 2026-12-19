@@ -71,7 +71,7 @@
         <i data-lucide="folder-open"></i>
       </button>
       <button id="save" title="保存 Ctrl+S"><i data-lucide="save"></i></button>
-      <button id="compare" title="阅读批注 · 选择对比版本 Ctrl+D">
+      <button id="compare" title="版本对比（Ctrl+D）">
         <i data-lucide="git-compare"></i></button
       ><button id="star" title="关注文件"><i data-lucide="star"></i></button>
       <div id="modes" role="group" aria-label="文档模式">
@@ -101,7 +101,6 @@
       >
         AI
       </button>
-      <button id="studioOpen" title="文档工具"><i data-lucide="ellipsis"></i></button>
       <button id="settings" title="设置"><i data-lucide="settings"></i></button>
       <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
       <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
@@ -124,6 +123,9 @@
       <div id="comparison" hidden>
         <span>当前正文</span><i data-lucide="arrow-left-right"></i>
         <select id="base" aria-label="选择对比版本"></select>
+        <button id="restoreBase" title="恢复前会提示确认">恢复此版本</button>
+        <button id="keepMine" hidden>覆盖磁盘</button>
+        <button id="saveMine" hidden>另存当前正文</button>
         <span id="reviewStatus" role="status"></span>
         <button id="diffPrev" title="上一处 Shift+F7">
           <i data-lucide="arrow-up"></i>
@@ -258,11 +260,30 @@
           <button id="next" title="下一处 Enter">↓</button>
           <button id="dismiss" title="关闭 Esc">×</button>
         </div>
-        <div>
+        <div id="replaceRow">
           <input id="replacement" placeholder="替换为" aria-label="替换为" />
           <button id="replace">替换</button>
           <button id="all">全部替换</button>
         </div>
+
+        <div class="findScope">
+          <label for="findScope">查找范围</label>
+          <select id="findScope">
+            <option value="current">当前文件</option>
+            <option value="open">已打开文档</option>
+            <option value="folder">当前目录及子目录</option>
+            <option value="git">Git 仓库</option>
+            <option value="custom" hidden></option>
+            <option value="choose">选择文件夹…</option>
+          </select>
+          <input
+            id="findFilter"
+            aria-label="文件过滤"
+            placeholder="文件过滤，如 *.md, *.yaml"
+            hidden
+          />
+        </div>
+        <article id="globalPanel" hidden></article>
       </div>
     </main>
     <div
@@ -489,7 +510,11 @@
     </dialog>
     <dialog id="chatsDialog" closedby="any">
       <h2>会话管理</h2>
-      <input type="search" id="chatQuery" placeholder="搜索会话标题和对话内容" />
+      <input
+        type="search"
+        id="chatQuery"
+        placeholder="搜索会话标题和对话内容"
+      />
       <div id="chatResults"></div>
       <button id="deleteChats">删除所选</button
       ><button id="closeChats">完成</button>
@@ -504,64 +529,6 @@
       <form method="dialog">
         <h2>操作提示<button aria-label="关闭">×</button></h2>
         <div></div>
-      </form>
-    </dialog>
-    <dialog id="aiSettings" closedby="any">
-      <form id="aiForm">
-        <h2>AI 设置</h2>
-        <div class="aiRow">
-          <select id="aiProfile" aria-label="保存的模型"></select
-          ><button type="button" id="aiRemoveProfile">删除配置</button>
-        </div>
-        <p>
-          支持 OpenAI 兼容的 Chat Completions 接口。费用及用量由服务商决定。
-        </p>
-        <label
-          >API 地址<input required id="aiBase" placeholder="https://…/v1"
-        /></label>
-        <label id="aiHttpWarning" hidden
-          ><span
-            ><input id="aiHttp" type="checkbox" />允许此地址使用
-            HTTP。密钥、问题和文档内容将以明文传输，请仅在可信网络使用。</span
-          ></label
-        >
-        <label
-          >别名<input id="aiAlias" maxlength="48" placeholder="可选"
-        /></label>
-        <datalist id="modelNames"></datalist>
-        <div class="aiRow">
-          <button type="button" id="fetchModels">获取模型</button
-          ><button type="button" id="modelUp">上移</button
-          ><button type="button" id="modelDown">下移</button>
-        </div>
-        <label
-          >模型名称<input
-            required
-            id="aiModel"
-            list="modelNames"
-            placeholder="例如 qwen-plus"
-        /></label>
-        <label
-          >API Key<input type="password" autocomplete="off" id="aiKey"
-        /></label>
-        <label
-          ><span
-            ><input type="checkbox" id="aiClear" />清除已保存的密钥</span
-          ></label
-        >
-        <label
-          ><span
-            ><input type="checkbox" id="aiLocal" />仅允许本机
-            API，禁用网页版</span
-          ></label
-        >
-        <p>密钥由系统加密保存。测试连接只发送测试问题，不发送文档。</p>
-        <p id="aiCheck" role="status"></p>
-        <div class="aiRow">
-          <button type="button" id="aiTest">测试连接</button
-          ><button type="button" id="aiCancel">取消</button
-          ><button class="aiPrimary" id="aiSave">保存并使用</button>
-        </div>
       </form>
     </dialog>
     <button id="leaveFull" title="退出全屏 Esc">
@@ -686,19 +653,88 @@
     <dialog id="prefs" closedby="any">
       <h2>设置<button id="done">×</button></h2>
       <div id="settingsBody">
-        <div id="appearance">
-          <div id="themeChoice"></div>
-          <div id="swatches"></div>
-          <div id="fontChoices"></div>
-          <div id="typeSample">
-            <b>山海之间 · InkLeaf</b>风过松林，月照山川。<br />Read, write &amp;
-            explore.
-            <code class="hljs"
-              ><span class="hljs-keyword">const</span> page =
-              <span class="hljs-number">123</span>;</code
-            >
+        <div id="settingsNav" aria-label="设置分类"></div>
+        <div id="settingsScroll">
+          <div id="appearance" data-category="外观主题">
+            <div id="themeChoice"></div>
+            <div id="swatches"></div>
           </div>
-          <div id="updates">
+          <div data-category="阅读排版">
+            <div id="readingOptions"></div>
+            <div id="typeSample">
+              <b>山海之间 · InkLeaf</b>风过松林，月照山川。<br />Read, write
+              &amp; explore.
+              <code class="hljs"
+                ><span class="hljs-keyword">const</span> page =
+                <span class="hljs-number">123</span>;</code
+              >
+            </div>
+          </div>
+          <div id="codeOptions" data-category="代码显示"></div>
+          <div id="options" data-category="文件与窗口"></div>
+          <div id="versionSettings" data-category="本地版本与诊断">
+            <div id="versionFields"></div>
+          </div>
+          <div id="aiSettings" data-category="AI 设置">
+            <form id="aiForm">
+              <div class="aiRow">
+                <select id="aiProfile" aria-label="保存的模型"></select
+                ><button type="button" id="aiRemoveProfile">删除配置</button>
+              </div>
+              <p>
+                支持 OpenAI 兼容的 Chat Completions
+                接口。费用及用量由服务商决定。
+              </p>
+              <label
+                >API 地址<input required id="aiBase" placeholder="https://…/v1"
+              /></label>
+              <label id="aiHttpWarning" hidden
+                ><span
+                  ><input id="aiHttp" type="checkbox" />允许此地址使用
+                  HTTP。密钥、问题和文档内容将以明文传输，请仅在可信网络使用。</span
+                ></label
+              >
+              <label
+                >别名<input id="aiAlias" maxlength="48" placeholder="可选"
+              /></label>
+              <datalist id="modelNames"></datalist>
+              <div class="aiRow">
+                <button type="button" id="fetchModels">获取模型</button
+                ><button type="button" id="modelUp">上移</button
+                ><button type="button" id="modelDown">下移</button>
+              </div>
+              <label
+                >模型名称<input
+                  required
+                  id="aiModel"
+                  list="modelNames"
+                  placeholder="例如 qwen-plus"
+              /></label>
+              <label
+                >API Key<input type="password" autocomplete="off" id="aiKey"
+              /></label>
+              <label
+                ><span
+                  ><input type="checkbox" id="aiClear" />清除已保存的密钥</span
+                ></label
+              >
+              <label
+                ><span
+                  ><input type="checkbox" id="aiLocal" />仅允许本机
+                  API，禁用网页版</span
+                ></label
+              >
+              <p>密钥由系统加密保存。测试连接只发送测试问题，不发送文档。</p>
+              <p id="aiCheck" role="status"></p>
+              <div class="aiRow">
+                <button type="button" id="aiTest">测试连接</button
+                ><button type="button" id="aiCancel">取消</button
+                ><button class="aiPrimary" id="aiSave">保存并使用</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="updates" data-category="版本与更新">
             <div id="updateOptions"></div>
             <p id="updateStatus" role="status"></p>
             <div id="updateActions">
@@ -711,11 +747,6 @@
               <div id="updateNotes"></div>
             </details>
           </div>
-        </div>
-        <div>
-          <div id="options"></div>
-          <button id="versionPrefs">本地版本与诊断…</button>
-          <button id="aiPrefs">AI 设置…</button>
         </div>
       </div>
     </dialog>
@@ -758,6 +789,6 @@
     </dialog>
     <dialog id="zoom"><img /></dialog>
     <div id="toast" hidden></div>
-  <dialog id="studio" closedby="any"></dialog>
+    <dialog id="studio" closedby="any"></dialog>
   </body>
 </html>

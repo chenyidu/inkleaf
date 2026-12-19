@@ -9,38 +9,35 @@
   border-radius: 14px;
   box-shadow: 0 14px 50px #0003;
 }
-#studio.compact {
-  width: 310px;
-}
-#studio .stack,
-#studio .results {
+:is(#studio, #globalPanel) .stack,
+:is(#studio, #globalPanel) .results {
   display: flex;
   flex-direction: column;
   gap: 9px;
   min-width: 0;
 }
-#studio .results {
+:is(#studio, #globalPanel) .results {
   max-height: 49vh;
   overflow: auto;
   user-select: text;
 }
-#studio .row {
+:is(#studio, #globalPanel) .row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
 }
-#studio > .row {
+:is(#studio, #globalPanel) > .row {
   margin-bottom: 14px;
   font-size: 15px;
 }
-#studio .grow {
+:is(#studio, #globalPanel) .grow {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-#studio :is(input, select, textarea, button) {
+:is(#studio, #globalPanel) :is(input, select, textarea, button) {
   padding: 6px 10px;
   background: var(--bg);
   color: inherit;
@@ -50,76 +47,55 @@
   min-width: 0;
   max-width: 100%;
 }
-#studio button {
+:is(#studio, #globalPanel) button {
   text-align: left;
   height: auto;
   width: auto;
   overflow-wrap: anywhere;
 }
-#studio button:hover,
-#studio .active {
+:is(#studio, #globalPanel) button:hover,
+:is(#studio, #globalPanel) .active {
   background: var(--hover);
 }
-#studio .primary {
+:is(#studio, #globalPanel) .primary {
   background: var(--accent);
   color: white;
 }
-#studio.compact .stack {
-  gap: 2px;
-}
-#studio.compact .stack button {
-  justify-content: flex-start;
-  gap: 10px;
-  border: 0;
-  padding: 9px 6px;
-}
-#studio.compact .stack svg {
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-#studio.compact kbd {
-  margin-left: auto;
-  color: var(--muted);
-  font:
-    12px 'Segoe UI',
-    sans-serif;
-}
-#studio .results button {
+:is(#studio, #globalPanel) .results button {
   justify-content: flex-start;
   white-space: pre-wrap;
 }
-#studio label {
+:is(#studio, #globalPanel) label {
   justify-content: flex-start;
   display: flex;
   align-items: center;
   gap: 4px;
 }
-#studio pre {
+:is(#studio, #globalPanel) pre {
   white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
   padding: 8px;
   user-select: text;
 }
-#studio .plus {
+:is(#studio, #globalPanel) .plus {
   background: #32b67524;
 }
-#studio .minus {
+:is(#studio, #globalPanel) .minus {
   background: #f0505024;
 }
-#studio .issue {
+:is(#studio, #globalPanel) .issue {
   color: #df6351;
   margin-top: 10px;
 }
 #diskStatus {
   cursor: pointer;
 }
-#studio textarea {
+:is(#studio, #globalPanel) textarea {
   resize: vertical;
   user-select: text;
 }
-#studio .thumb {
+:is(#studio, #globalPanel) .thumb {
   max-width: 90px;
   max-height: 70px;
 }
@@ -146,14 +122,69 @@
 .linkComplete .active {
   background: var(--hover);
 }
-#studio details summary {
+:is(#studio, #globalPanel) details summary {
   cursor: pointer;
   margin: 5px 0;
   font-weight: 600;
 }
-#studio details .row {
+:is(#studio, #globalPanel) details .row {
   margin-bottom: 4px;
 }
-#studio details label {
+:is(#studio, #globalPanel) details label {
   display: inline-flex;
+}
+
+#find #globalPanel .grow {
+  flex: 1;
+  white-space: pre-wrap;
+}
+#globalPanel .results:empty {
+  display: none;
+}
+#globalPanel {
+  margin: 6px 3px;
+  font-size: 13px;
+}
+
+#comparison :is(#restoreBase, #keepMine, #saveMine),
+#note .restorePart {
+  white-space: nowrap;
+  padding: 4px 8px;
+  background: var(--active);
+  color: var(--accent);
+  width: auto;
+  font-size: 12px;
+}
+#note .restorePart {
+  margin-top: 8px;
+}
+#find label {
+  min-height: 24px;
+}
+#find #globalPanel .row {
+  flex-wrap: nowrap;
+}
+#find #globalPanel .results button {
+  min-width: 0;
+}
+#find #globalPanel .results {
+  max-height: min(45vh, calc(100vh - 342px));
+}
+#find #globalPanel .results label {
+  overflow-wrap: anywhere;
+}
+#comparison {
+  flex-wrap: wrap;
+}
+#comparison #base {
+  flex: 1;
+  max-width: 36%;
+}
+#comparison #reviewStatus {
+  min-width: 0;
+  flex: 1;
+}
+
+#studio .row .primary:last-child {
+  margin-left: auto;
 }

@@ -1,13 +1,7 @@
 const fs = require('node:fs'),
   path = require('node:path'),
   { pathToFileURL } = require('node:url')
-const {
-  BrowserWindow,
-  app,
-  clipboard,
-  ClipboardItem,
-  dialog,
-} = require('electron')
+const { BrowserWindow, app, dialog, shell } = require('electron')
 function mathStyle() {
   const dir = path.join(__dirname, 'vendor/vditor/dist/js/katex')
   return fs
@@ -23,8 +17,8 @@ function mathStyle() {
 const css =
   '*{box-sizing:border-box}body{color:#202631;background:white;font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;max-width:1000px;margin:auto;padding:36px;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}th,td{border:1px solid #c9d0da;padding:6px}th,pre{background:#f3f5f8}pre{white-space:pre-wrap;padding:14px;border-radius:8px}blockquote{border-left:4px solid #a2b3c8;padding-left:1em;color:#576270}h1,h2,h3{break-after:avoid}img,svg{max-width:100%}img,svg,tr,.katex-display{break-inside:avoid}a{color:#216bc0}.language-mermaid{text-align:center} @media print{body{padding:0;font-size:11pt}}'
 module.exports = (win) => ({
-  exportDoc: async (format, name, content, plain) => {
-    if (!['html', 'pdf', 'png', 'copy'].includes(format))
+  exportDoc: async (format, name, content) => {
+    if (!['html', 'pdf', 'png', 'docx'].includes(format))
       throw Error('不支持的格式')
     const style =
       '<style>' +
@@ -37,24 +31,19 @@ module.exports = (win) => ({
       '<body>' +
       content +
       '</body></html>'
-    if (format === 'copy') {
-      await clipboard.write([
-        new ClipboardItem({
-          'text/html': style + content,
-          'text/plain': plain,
-        }),
-      ])
-      return '已复制富文本'
-    }
     const result = await dialog.showSaveDialog(win, {
       defaultPath: path.parse(name).name + '.' + format,
       filters: [{ name: format.toUpperCase(), extensions: [format] }],
     })
     if (result.canceled) return
     const dest = result.filePath
+    const done = (message) => {
+      shell.showItemInFolder(dest)
+      return message
+    }
     if (format === 'html') {
       await fs.promises.writeFile(dest, html)
-      return '已导出 HTML'
+      return done('已导出 HTML')
     }
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'ink-export-'))
     const doc = path.join(dir, 'preview.html')
@@ -77,12 +66,17 @@ module.exports = (win) => ({
       const height = await wc.executeJavaScript(
         'document.fonts.ready.then(()=>Math.ceil(document.body.getBoundingClientRect().height))',
       )
+      if (format === 'docx') {
+        const data = await require('./word.cjs')(view)
+        await fs.promises.writeFile(dest, data)
+        return done('已导出 Word')
+      }
       if (format === 'pdf') {
         await fs.promises.writeFile(
           dest,
           await wc.printToPDF({ pageSize: 'A4', printBackground: true }),
         )
-        return '已导出 PDF'
+        return done('已导出 PDF')
       }
       const step = 4096,
         files = []
@@ -109,7 +103,7 @@ module.exports = (win) => ({
         if (img.isEmpty()) throw Error('生成图片失败')
         await fs.promises.writeFile(f, img.toPNG(), { flag: i ? 'wx' : 'w' })
       }
-      return '已导出 ' + files.length + ' 张 PNG'
+      return done('已导出 ' + files.length + ' 张 PNG')
     } finally {
       view.destroy()
       require('./unlink.cjs')(doc)

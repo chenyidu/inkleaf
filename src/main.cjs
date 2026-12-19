@@ -328,8 +328,35 @@ function start() {
     require('electron').safeStorage,
   )
   const methods = {
-    ...require('./workspace.cjs')({ win, originals, vault }),
+    ...require('./workspace.cjs')({ win, originals, vault, roots }),
     versionOptions: (next) => vault.configure(next),
+    diagnostics: async (action) => {
+      const dir = app.getPath('logs')
+      fs.mkdirSync(dir, { recursive: true })
+      if (action === 'logs') {
+        const error = await shell.openPath(dir)
+        if (error) throw Error(error)
+        return
+      }
+      if (action !== 'export') return
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath: 'InkLeaf-diagnostics.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (result.canceled) return
+      const data = {
+        time: new Date(),
+        version: app.getVersion(),
+        electron: process.versions.electron,
+        system: process.platform + ' ' + process.arch,
+        processes: app.getAppMetrics().map(({ type, memory }) => ({
+          type,
+          workingSetKiB: memory.workingSetSize,
+        })),
+      }
+      fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2))
+      return true
+    },
     metrics: () =>
       app.getAppMetrics().map((m) => [m.type, m.memory.workingSetSize]),
     snapshots: (p) => vault.list(p),
@@ -474,7 +501,7 @@ function start() {
       }
       return dest
     },
-    action: async (a, invisibles, readOnly) => {
+    action: async (a, invisibles, readOnly, context = {}) => {
       switch (a) {
         case 'min':
           win.minimize()
@@ -525,8 +552,59 @@ function start() {
                 click: (item) => wc.send('invisibles', item.checked),
               },
             )
-          Menu.buildFromTemplate(items).popup({ window: win })
-          break
+          return new Promise((resolve) => {
+            const command = (label, key) => ({
+              label,
+              click: () => resolve(key),
+            })
+            const separator = { type: 'separator' }
+            if (typeof invisibles === 'boolean') {
+              if (!readOnly)
+                items.unshift(
+                  command('撤销', 'undo'),
+                  command('重做', 'redo'),
+                  separator,
+                )
+              if (context.exportable) {
+                items.push(separator)
+                if (context.link)
+                  items.unshift(
+                    command('打开链接', 'openLink'),
+                    command('复制链接地址', 'copyLink'),
+                    separator,
+                  )
+                else if (context.table)
+                  items.unshift(command('复制表格', 'copyTable'), separator)
+                if (context.image) {
+                  items.push(
+                    command('打开图片', 'openImage'),
+                    command('在文件资源管理器中显示', 'showImage'),
+                  )
+                  if (!readOnly) {
+                    items.push(command('更换图片', 'changeImage'))
+                    if (context.absolute)
+                      items.push(command('转换为相对路径', 'relativeImage'))
+                  }
+                  items.push(separator)
+                }
+                if (context.md)
+                  items.push(
+                    command('检查失效链接', 'links'),
+                    command('管理图片', 'images'),
+                  )
+                items.push({
+                  label: '导出',
+                  submenu: ['Word', 'PDF', 'HTML', 'PNG'].map((fmt) =>
+                    command(fmt, fmt === 'Word' ? 'docx' : fmt.toLowerCase()),
+                  ),
+                })
+              }
+            }
+            Menu.buildFromTemplate(items).popup({
+              window: win,
+              callback: () => setImmediate(() => resolve(null)),
+            })
+          })
         }
       }
     },

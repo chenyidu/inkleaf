@@ -242,7 +242,8 @@ async function checkTypography() {
   await p.keyboard.press('Control+h')
   await p.fill('#query', '8080')
   assert.equal(await p.innerText('#matches'), '1 / 1')
-  assert.ok(!(await p.isVisible('#replacement')))
+  assert.ok(await p.isVisible('#replacement'))
+  assert.ok(await p.isDisabled('#replacement'))
   await p.keyboard.press('Control+e')
   await p.fill('#replacement', '9000')
   await p.click('#all')
@@ -318,7 +319,9 @@ async function checkTypography() {
   await p.locator('.vditor:visible a').first().click()
   await p.waitForFunction(() => current.language === 'yaml')
   assert.equal(
-    await p.evaluate(() => tabs.filter((t) => t.fileLanguage === 'yaml').length),
+    await p.evaluate(
+      () => tabs.filter((t) => t.fileLanguage === 'yaml').length,
+    ),
     1,
   )
   const md = file('read.md')

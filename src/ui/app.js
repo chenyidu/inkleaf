@@ -87,15 +87,46 @@ function apply() {
     }
 }
 system.onchange = apply
-function settings() {
+function settings(target) {
+  hideFind()
+  const prefs = $('#prefs'),
+    scroll = $('#settingsScroll'),
+    nav = $('#settingsNav')
+  const categories = [...scroll.querySelectorAll('[data-category]')]
+  nav.replaceChildren()
+  for (const group of categories) {
+    const label = group.dataset.category
+    const b = el('button', nav, '', label)
+    if (group.id === 'versionSettings') b.id = 'versionPrefs'
+    b.onclick = () => {
+      scroll.scrollTop = group.offsetTop
+    }
+  }
+  function highlightCategory() {
+    const i =
+      scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2
+        ? categories.length - 1
+        : Math.max(
+            0,
+            categories.findLastIndex(
+              (g) => g.offsetTop <= scroll.scrollTop + 16,
+            ),
+          )
+    ;[...nav.children].forEach((b, j) =>
+      b.setAttribute('aria-current', String(i === j)),
+    )
+  }
+  scroll.onscroll = highlightCategory
+  $('#readingOptions').replaceChildren()
+  $('#codeOptions').replaceChildren()
   $('#updateOptions').replaceChildren()
   $('#options').replaceChildren()
   $('#themeChoice').replaceChildren()
-  $('#fontChoices').replaceChildren()
+
   showPalette()
   Vditor.setCodeTheme(syntax(), cdn)
   for (const [key, title, values] of [
-    ['theme', '外观主题', themeChoices],
+    ['theme', '当前主题', themeChoices],
     ['wide', '正文铺满可用宽度'],
     [
       'width',
@@ -126,16 +157,11 @@ function settings() {
       ? $('#updateOptions')
       : key === 'theme'
         ? $('#themeChoice')
-        : ['font', 'latin', 'mono', 'syntax'].includes(key)
-          ? $('#fontChoices')
-          : $('#options')
-    const group = {
-      wide: '阅读排版',
-      code: '代码显示',
-      auto: '文件与启动',
-      checkUpdates: '版本与更新',
-    }[key]
-    if (group) el('h3', holder, '', group)
+        : ['code', 'syntax', 'wrap', 'lines', 'mono'].includes(key)
+          ? $('#codeOptions')
+          : ['tips', 'side', 'fullPath', 'auto', 'restore'].includes(key)
+            ? $('#options')
+            : $('#readingOptions')
     const row = el('label', holder, '', title),
       box = el('span', row)
     const type = !values
@@ -198,7 +224,23 @@ function settings() {
       schedule()
     }
   }
-  $('#prefs').showModal()
+  for (const group of categories) {
+    if (!group.querySelector(':scope > h3'))
+      group.prepend(el('h3', group, '', group.dataset.category))
+  }
+  prefs.showModal()
+  prefs.dispatchEvent(new Event('settingsopen'))
+  const destination =
+    typeof target === 'string' ? document.getElementById(target) : null
+  scroll.scrollTop = destination?.offsetTop || 0
+  highlightCategory()
+  studio
+    .settingsPanel()
+    .then(() => {
+      if (prefs.open && destination) scroll.scrollTop = destination.offsetTop
+      highlightCategory()
+    })
+    .catch(notice)
 }
 let noticeTimer, syncTimer
 function notice(msg) {

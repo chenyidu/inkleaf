@@ -16,6 +16,8 @@ const statusTips = (() => {
     table: ['编辑表格', '[Tab] 切换单元格'],
     width: ['调整正文宽度', '[双击] 铺满或还原正文'],
     search: ['查找', '[Enter] 下一处 · [Shift+Enter] 上一处'],
+    fileSearch: ['搜索文件名或路径', '[↑ ↓] 选择文件 · [Enter] 打开'],
+    batchReplace: ['全局替换', '勾选匹配项，确认后替换'],
     replace: ['替换', '[Enter] 替换 · [Ctrl+Enter] 全部替换'],
     ai: ['AI 输入', '[@] 快捷指令 · [#] 引用 · [Shift+Enter] 换行'],
     files: ['选择引用', '[↑ ↓] 选择 · [→] 展开 · [←] 返回 · [Enter] 确定'],
@@ -40,7 +42,13 @@ const statusTips = (() => {
     const active = document.activeElement
     if (active.matches('#aiPrompt,#aiInlinePrompt')) return 'ai'
     if (active.id === 'query') return 'search'
-    if (active.id === 'replacement') return 'replace'
+    if (active.id === 'fileSearch') return 'fileSearch'
+    if (active.id === 'replacement')
+      return !active.value
+        ? 'search'
+        : multiFileFind()
+          ? 'batchReplace'
+          : 'replace'
     if (!hasDocument(t)) return
     if (!review.hidden) return accept.disabled ? 'writing' : 'review'
     if ($('#widthGrip').matches(':hover,:active')) return 'width'
@@ -107,6 +115,7 @@ const statusTips = (() => {
     'focusout',
     'pointerup',
     'keyup',
+    'input',
   ])
     document.addEventListener(event, scheduleTip, true)
   document.addEventListener(
