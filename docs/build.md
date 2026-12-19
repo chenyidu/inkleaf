@@ -1,5 +1,7 @@
 # 开发与构建
 
+Windows 客户端使用 Electron。选型依据和实测数据见[桌面引擎选型与对比验证](architecture/desktop-engine-selection.md)。
+
 在 Windows x64 安装 Node.js 24、npm 和 Git。在仓库根目录执行以下命令。首次安装和打包可能需要下载 Electron 与 NSIS。
 
 ```powershell
