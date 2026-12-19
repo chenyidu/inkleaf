@@ -146,7 +146,6 @@
   font-size: 13px;
 }
 
-#comparison :is(#restoreBase, #keepMine, #saveMine),
 #note .restorePart {
   white-space: nowrap;
   padding: 4px 8px;
@@ -173,18 +172,6 @@
 #find #globalPanel .results label {
   overflow-wrap: anywhere;
 }
-#comparison {
-  flex-wrap: wrap;
-}
-#comparison #base {
-  flex: 1;
-  max-width: 36%;
-}
-#comparison #reviewStatus {
-  min-width: 0;
-  flex: 1;
-}
-
 #studio .row .primary:last-child {
   margin-left: auto;
 }

@@ -1,12 +1,48 @@
 #comparison {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
+  flex-wrap: wrap;
   min-height: 40px;
   padding: 4px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   font-size: 12px;
+}
+#comparison label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: 1 1 140px;
+  min-width: 116px;
+  max-width: 300px;
+}
+#comparison button {
+  white-space: nowrap;
+}
+#reviewModes {
+  display: flex;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+#reviewModes button {
+  height: 24px;
+  padding: 0 9px;
+}
+#reviewModes button:disabled {
+  cursor: default;
+  background: transparent;
+}
+#comparison label + label,
+#reviewStatus {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+#reviewModes {
+  margin-left: 4px;
 }
 #comparison > span {
   white-space: nowrap;
@@ -16,13 +52,15 @@
   color: var(--muted);
 }
 #comparison select {
-  min-width: 100px;
-  max-width: 48%;
+  width: 100%;
+  min-width: 0;
   background: var(--bg);
   padding: 5px 8px;
 }
 #reviewStatus {
   margin-left: auto;
+  min-width: 65px;
+  flex: 1 0 65px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -157,4 +195,118 @@
   height: 2px;
   width: 36px;
   opacity: 0.7;
+}
+
+#reviewSurface {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--bg);
+  user-select: text;
+  overflow: hidden;
+}
+#work #reviewSurface.snapshot .vditor-reset {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  outline: none;
+}
+#reviewSurface.snapshot .language-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+#reviewSurface.sideBySide {
+  display: flex;
+  flex-direction: column;
+  --addition: #148054;
+  --deletion: #c03e40;
+}
+.pairHeading,
+.pairRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pairHeading {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.pairHeading strong {
+  padding: 9px 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.pairHeading strong + strong,
+.pairRow > div + div {
+  border-left: 1px solid var(--line);
+}
+.pairRows {
+  overflow: auto;
+  flex: 1;
+  outline: none;
+  padding: 12px 0 30vh;
+  font: var(--code) / 1.7 var(--mono);
+}
+.pairRow {
+  scroll-margin-top: 12px;
+}
+.pairRow > div {
+  display: flex;
+  min-width: 0;
+  padding-right: 12px;
+}
+.pairRow span {
+  user-select: none;
+  color: var(--muted);
+  min-width: 5ch;
+  text-align: right;
+  padding: 0 10px;
+}
+.pairRow pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  min-height: 1.7em;
+}
+.pairRow.delta > div {
+  background: color-mix(in srgb, var(--addition) 13%, transparent);
+}
+.pairRow.delta > div + div {
+  background: color-mix(in srgb, var(--deletion) 13%, transparent);
+}
+.pairRow.delta > div.missing {
+  background: var(--panel);
+}
+.pairRow.focusedChange {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+#work:has(#reviewSurface:not([hidden])) #spaceOverlay {
+  display: none;
+}
+
+#annotations:not([hidden]) ~ #widthGrip {
+  width: 14px;
+  right: max(0px, calc((100% - var(--width) - 88px) / 2));
+}
+.wide #annotations:not([hidden]) ~ #widthGrip {
+  right: 0;
+}
+#annotations:not([hidden]) ~ #widthGrip::after {
+  left: 5px;
+}
+#work:has(#annotations:not([hidden])) .textFile .sourceBox {
+  padding-right: 48px;
+}
+#work:has(.sideBySide) #widthGrip {
+  display: none;
+}
+.pairRow pre.noNewline:after {
+  content: ' 〔无末尾换行〕';
+  color: var(--muted);
+  user-select: none;
 }

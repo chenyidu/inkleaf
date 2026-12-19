@@ -82,10 +82,24 @@ let app
   await page.waitForFunction(
     () => typeof loaded !== 'undefined' && loaded && !!current?.editor,
   )
+  async function ready() {
+    await page.waitForSelector('#base:enabled')
+    assert.equal(await page.inputValue('#viewVersion'), 'latest')
+    assert.equal(await page.inputValue('#base'), 'none')
+    assert.ok(await page.isDisabled('#reviewNotes'))
+    assert.ok(await page.isDisabled('#reviewSplit'))
+    assert.equal(await page.locator('#annotations button').count(), 0)
+  }
+  async function selectHead() {
+    await ready()
+    await page.selectOption('#base', 'HEAD')
+    await page.waitForSelector('#base:enabled')
+  }
   await page.click('.vditor-wysiwyg h1')
   await page.keyboard.press('End')
   await page.keyboard.insertText('（未保存）')
   await page.keyboard.press('Control+d')
+  await selectHead()
   await page.waitForSelector('#annotations button', { state: 'attached' })
   assert(
     await page.evaluate(
@@ -94,6 +108,14 @@ let app
   )
   assert.equal(await page.locator('#annotations button').count(), 2)
   assert.equal(await page.locator('#base').inputValue(), 'HEAD')
+  assert.equal(
+    await page.locator('#viewVersion option[value=disk]').innerText(),
+    '上次保存版本',
+  )
+  assert.equal(
+    await page.locator('#viewVersion option[value=index]').innerText(),
+    '暂存版本',
+  )
   await page.locator('#annotations button').first().hover()
   assert((await page.innerText('#note')).includes('未保存'))
   assert(!(await page.innerText('#note')).includes('# 设计方案'))
@@ -115,6 +137,30 @@ let app
   await page.waitForSelector('#annotations button', { state: 'attached' })
   await page.keyboard.press('F7')
   assert((await page.innerText('#note')).includes('初始版本'))
+  assert.equal(await page.inputValue('#viewVersion'), 'latest')
+  await page.selectOption('#viewVersion', 'HEAD')
+  await page.waitForSelector('#reviewSurface h1')
+  assert.equal(await page.innerText('#reviewSurface h1'), '设计方案')
+  assert.equal(await page.inputValue('#base'), head.history[0].id)
+  await page.keyboard.press('F7')
+  assert.match(await page.innerText('#note'), /初始版本/)
+  assert.equal(await page.locator('#note .restorePart').count(), 0)
+  await page.click('#reviewSplit')
+  assert.equal(await page.isVisible('#widthGrip'), false)
+  const pair = page.locator('.pairRow.delta').first()
+  assert.match(await pair.locator('div').first().innerText(), /设计方案/)
+  assert.match(await pair.locator('div').last().innerText(), /初始版本/)
+  await page.keyboard.press('F7')
+  await page.waitForSelector('.pairRow.focusedChange')
+  await page.click('#reviewNotes')
+  await page.selectOption('#base', 'none')
+  await page.waitForSelector('#reviewSurface h1')
+  assert.ok(await page.isDisabled('#reviewSplit'))
+  assert.equal(await page.locator('#annotations button').count(), 0)
+  await page.selectOption('#base', 'latest')
+  await page.waitForSelector('#annotations button')
+  await page.keyboard.press('F7')
+  assert.match(await page.innerText('#note'), /未保存/)
   await page.keyboard.press('Control+d')
   assert.equal(await page.isVisible('#comparison'), false)
   assert(
@@ -125,6 +171,7 @@ let app
   assert.equal(fs.readFileSync(file, 'utf8'), before)
   assert.equal(git('ls-files', '--stage'), cached)
   await page.click('#compare')
+  await selectHead()
   await page.waitForSelector('#annotations button', { state: 'attached' })
   await page.click('#editMode')
   assert(
@@ -139,9 +186,8 @@ let app
   git('add', '--', '文档/无变化.md')
   await page.evaluate((path) => openFiles([path]), clean)
   await page.click('#compare')
-  await page.waitForFunction(
-    () => document.querySelector('[data-kind=add]') !== null,
-  )
+  await ready()
+  assert.equal(await page.locator('#viewVersion option[value=disk]').count(), 0)
   await page.selectOption('#base', 'index')
   await page.waitForFunction(() =>
     document.querySelector('#reviewStatus').textContent.includes('无差异'),
@@ -165,6 +211,7 @@ let app
   await page.evaluate((path) => openFiles([path]), multi)
   await page.waitForSelector('.vditor:visible .katex')
   await page.click('#compare')
+  await selectHead()
   await page.waitForFunction(() => current.review && !current.review.busy)
   const changes = await page.evaluate(() =>
     current.review.changes.map((c) => [c.kind, c.after?.text || c.before.text]),
@@ -203,7 +250,25 @@ let app
   fs.writeFileSync(many, paragraphs('修改稿'))
   await page.evaluate((path) => openFiles([path]), many)
   await page.click('#compare')
+  await selectHead()
   await page.waitForFunction(() => current.review?.changes.length === 80)
+  await page.evaluate(() => {
+    cfg.wide = true
+    apply()
+  })
+  await page.waitForFunction(() => {
+    const g = $('#widthGrip').getBoundingClientRect()
+    return (
+      current.review.changes.every(({ button }) => {
+        const b = button.getBoundingClientRect()
+        return button.hidden || b.left >= g.right || b.right <= g.left
+      }) &&
+      document.elementFromPoint(g.x + g.width / 2, g.y + g.height / 2) ===
+        $('#widthGrip')
+    )
+  })
+  await page.dblclick('#widthGrip')
+  assert.equal(await page.evaluate(() => cfg.wide), false)
   await page.locator('#annotations button').first().click()
   await page.mouse.move(25, 200)
   for (const index of [48, 76, 23, 0]) {
@@ -254,6 +319,7 @@ let app
   await page.keyboard.press('Control+Home')
   await page.keyboard.insertText('added: true\n')
   await page.keyboard.press('Control+d')
+  await selectHead()
   await page.waitForFunction(() => current.review?.changes.length === 2)
   assert.ok(await page.evaluate(() => current.reading && current.dirty))
   await page.waitForSelector('.cm-review-add')
@@ -264,8 +330,22 @@ let app
   await page.waitForSelector('#note:visible')
   assert.match(await page.innerText('#note'), /key199: 199/)
   assert.match(await page.innerText('#note'), /key199: 999/)
-  await page.selectOption('#base', 'index')
+  assert.equal(await page.locator('#base option[value=index]').count(), 0)
+  await page.selectOption('#viewVersion', 'HEAD')
+  await page.waitForSelector('#reviewSurface .cm-content')
+  assert.equal(await page.inputValue('#base'), 'none')
+  await page.selectOption('#base', 'latest')
   await page.waitForFunction(() => current.review?.changes.length === 2)
+  assert.equal(
+    await page.evaluate(() =>
+      current.review.source.text().includes('added: true'),
+    ),
+    false,
+  )
+  await page.keyboard.press('F7')
+  assert.match(await page.innerText('#note'), /added: true/)
+  await page.click('#reviewSplit')
+  await page.waitForSelector('.pairRow.delta')
   await page.click('#sourceMode')
   assert.ok(await page.isHidden('#comparison'))
   assert.equal(await page.locator('.cm-review-edit').count(), 0)
@@ -278,24 +358,22 @@ let app
   )
   await page.evaluate((p) => openFiles([p]), paged)
   await page.click('#compare')
+  await selectHead()
   await page.waitForFunction(() => current.review && !current.review.busy)
-  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 正文无差异')
+  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 无差异')
   await page.click('#nextPage')
   await page.waitForFunction(() => current.review?.changes.length === 1)
   await page.locator('#annotations button').first().hover()
   assert.match(await page.innerText('#note'), /xyz/)
   await page.click('#prevPage')
   await page.waitForFunction(() => current.page === 0 && !current.review.busy)
-  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 正文无差异')
+  assert.equal(await page.innerText('#reviewStatus'), '当前页 · 无差异')
   const loose = path.join(dir, '未跟踪.md')
   fs.writeFileSync(loose, '# 草稿')
   await page.evaluate((path) => openFiles([path]), loose)
   await page.click('#compare')
-  await page.waitForFunction(() =>
-    document
-      .querySelector('#reviewStatus')
-      .textContent.includes('暂无历史版本'),
-  )
+  await ready()
+  assert.equal(await page.innerText('#reviewStatus'), '—')
   console.log('PASS Git comparison')
 })()
   .catch((e) => {

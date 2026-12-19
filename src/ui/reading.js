@@ -53,7 +53,11 @@ const work = $('#work')
 work.addEventListener(
   'click',
   (e) => {
-    if (!current.body?.contains(e.target)) return
+    if (
+      !current.body?.contains(e.target) &&
+      !current.review?.body?.contains(e.target)
+    )
+      return
     const link = e.target.closest('a[href]')
     if (link) {
       e.preventDefault()

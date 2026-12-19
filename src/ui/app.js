@@ -782,6 +782,7 @@ async function save(t = current, as = false, automatic = false) {
         }
       } else Object.assign(t, result, { language: t.language })
       t.savedText = value
+      if (t.review) loadReview(t, t.review.revision)
       if (!usesSource(t) && documentValue(t) === value) {
         t.raw = value
         t.baseline = t.editor.getValue()
@@ -1027,7 +1028,10 @@ async function reloadDisk(t, reopen) {
     }
     const resume = t.external && !data
     t.external = false
-    if (resume) dirty(t)
+    if (resume) {
+      dirty(t)
+      if (t.review) loadReview(t, t.review.revision)
+    }
     if (data) {
       await applyDisk(t, data)
       accepted = true
@@ -1047,7 +1051,9 @@ async function reloadDisk(t, reopen) {
     clearTimeout(t.timer)
     if (t === current && !t.external)
       notice('磁盘文件已更改或无法读取。' + error.message)
+    const firstConflict = !t.external
     t.external = true
+    if (firstConflict && t.review) loadReview(t, t.review.revision)
   } finally {
     call('finishReload', path, id, accepted).catch(notice)
     t.reloading = false

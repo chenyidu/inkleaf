@@ -121,11 +121,14 @@
         <button id="add" title="新标签页"><i data-lucide="plus"></i></button>
       </div>
       <div id="comparison" hidden>
-        <span>当前正文</span><i data-lucide="arrow-left-right"></i>
-        <select id="base" aria-label="选择对比版本"></select>
-        <button id="restoreBase" title="恢复前会提示确认">恢复此版本</button>
-        <button id="keepMine" hidden>覆盖磁盘</button>
-        <button id="saveMine" hidden>另存当前正文</button>
+        <label
+          >查看<select id="viewVersion" aria-label="选择查看版本"></select
+        ></label>
+        <label>对比<select id="base" aria-label="选择对比版本"></select></label>
+        <div id="reviewModes" role="group" aria-label="差异展示">
+          <button id="reviewNotes">批注</button>
+          <button id="reviewSplit" title="按源码行左右对比">分屏</button>
+        </div>
         <span id="reviewStatus" role="status"></span>
         <button id="diffPrev" title="上一处 Shift+F7">
           <i data-lucide="arrow-up"></i>
@@ -166,6 +169,7 @@
       </div>
       <div id="work">
         <canvas id="spaceOverlay" hidden aria-hidden="true"></canvas>
+        <div id="reviewSurface" hidden></div>
         <div id="annotations" hidden></div>
         <div id="note" role="region" aria-label="变更批注" hidden></div>
         <div id="widthGrip" title="拖动调整正文宽度，双击铺满或还原"></div>

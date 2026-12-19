@@ -297,6 +297,18 @@ async function checkTypography() {
   await p.evaluate(() => flushAuto(current))
   assert.ok(await p.isVisible('#diskStatus'))
   assert.equal(await p.textContent('#autosave'), '自动保存已暂停')
+  await p.keyboard.press('Control+d')
+  await p.waitForSelector('#base:enabled')
+  assert.equal(await p.inputValue('#base'), 'none')
+  assert.equal(
+    await p.locator('#base option[value=disk]').innerText(),
+    '外部修改版本',
+  )
+  await p.click('#diskStatus')
+  await p.waitForSelector('#base:enabled')
+  assert.equal(await p.inputValue('#base'), 'disk')
+  await p.click('#sourceMode')
+  assert.equal(await text(), local)
   await p.click('#autosave')
   assert.equal(await p.evaluate(() => save()), false)
   assert.equal(fs.readFileSync(file('gb18030.txt'), 'utf8'), 'external edit')

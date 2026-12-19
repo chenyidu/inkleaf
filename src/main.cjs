@@ -600,6 +600,22 @@ function start() {
                 })
               }
             }
+            if (
+              context.restoreView ||
+              context.restoreComparison ||
+              context.conflict
+            ) {
+              items.push(separator)
+              if (context.restoreView)
+                items.push(command('恢复查看版本…', 'restoreView'))
+              if (context.restoreComparison)
+                items.push(command('恢复对比版本…', 'restoreComparison'))
+              if (context.conflict)
+                items.push(
+                  command('覆盖外部修改…', 'keepMine'),
+                  command('另存当前正文…', 'saveMine'),
+                )
+            }
             Menu.buildFromTemplate(items).popup({
               window: win,
               callback: () => setImmediate(() => resolve(null)),

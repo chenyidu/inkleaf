@@ -128,6 +128,14 @@ async function compareBase(file, revision, page) {
     }
   }
   const latest = history.shift()
-  return { head, latest, history, conflict, missing: !oid, text }
+  return {
+    head,
+    latest,
+    history,
+    conflict,
+    stagedChange: !!index && index[1] !== committed,
+    missing: !oid,
+    text,
+  }
 }
 module.exports = compareBase

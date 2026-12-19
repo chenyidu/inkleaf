@@ -287,6 +287,22 @@ async function launch(args) {
   await page.click('#mode')
   await page.dblclick('#widthGrip')
   assert(await page.evaluate(() => cfg.wide))
+  const wideGrip = await page.locator('#widthGrip').boundingBox()
+  const xGrip = wideGrip.x + wideGrip.width / 2,
+    yGrip = wideGrip.y + wideGrip.height / 2
+  await page.mouse.click(xGrip, yGrip)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.move(xGrip - 1, yGrip)
+  await page.mouse.up({ clickCount: 2 })
+  assert.deepEqual(
+    await page.evaluate(() => [
+      cfg.wide,
+      cfg.width,
+      current.body.querySelector('p').offsetWidth,
+    ]),
+    [false, 670, 670],
+  )
+  await page.dblclick('#widthGrip')
   await drag('#widthGrip', -30)
   assert(
     await page.evaluate(

@@ -127,5 +127,5 @@ const publishDocument = (() => {
       'primary',
     )
   }
-  return { render, open }
+  return { render, open, clean }
 })()

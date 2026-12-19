@@ -413,7 +413,11 @@ $('#widthGrip').onpointerdown = (e) => {
     ).getBoundingClientRect()
   const start = Math.min(cfg.wide ? Infinity : cfg.width, area.width - 88)
   grip.setPointerCapture(e.pointerId)
+  let dragging = false
   grip.onpointermove = (ev) => {
+    // A small tremor during the second double-click must not replace the stored width.
+    if (!dragging && Math.abs(ev.clientX - e.clientX) < 4) return
+    dragging = true
     cfg.width = Math.max(
       280,
       Math.min(
@@ -427,7 +431,7 @@ $('#widthGrip').onpointerdown = (e) => {
   }
   grip.onlostpointercapture = () => {
     grip.onpointermove = null
-    schedule()
+    if (dragging) schedule()
   }
 }
 $('#grip').onpointerdown = (e) => {
@@ -489,7 +493,7 @@ $('#work').addEventListener(
 $('#zoom').onclick = () => $('#zoom').close()
 window.oncontextmenu = (e) => {
   const documentMenu =
-    e.target.closest('.docPane') &&
+    e.target.closest('.docPane,#reviewSurface,#comparison') &&
     !e.target.closest('input,textarea,.vditor-toolbar')
   if (documentMenu || e.target.closest('[contenteditable],input,textarea')) {
     e.preventDefault()
@@ -500,7 +504,9 @@ window.oncontextmenu = (e) => {
       : !!e.target.readOnly
     if (!documentMenu) return void call('action', 'menu', null, readOnly)
     const t = current,
-      exportable = hasDocument(t) && !t.pages,
+      review = t.review,
+      overlay = !!e.target.closest('#reviewSurface,#comparison'),
+      exportable = hasDocument(t) && !t.pages && !overlay,
       md = !!(exportable && !t.language && t.path)
     const img = md && e.target.closest('img')
     const href =
@@ -511,15 +517,26 @@ window.oncontextmenu = (e) => {
     const range = exportable ? author.selection(t, text) : null
     const image = img && author.imageAt(t, text, img)
     studio.guard(async () => {
-      const key = await call('action', 'menu', !!cfg.invisibles, readOnly, {
-        exportable,
-        md,
-        link: !!href,
-        table: !!table,
-        image: !!image,
-        absolute: !!image && author.absolute(image.href),
-      })
-      if (!key || current !== t) return
+      const key = await call(
+        'action',
+        'menu',
+        overlay ? null : !!cfg.invisibles,
+        readOnly,
+        {
+          ...reviewMenu(t),
+          exportable,
+          md,
+          link: !!href,
+          table: !!table,
+          image: !!image,
+          absolute: !!image && author.absolute(image.href),
+        },
+      )
+      if (!key || current !== t || t.review !== review) return
+      if (key === 'restoreView' || key === 'restoreComparison')
+        return restoreReview(review, undefined, key === 'restoreView')
+      if (key === 'keepMine' || key === 'saveMine')
+        return save(t, key === 'saveMine')
       if (key === 'undo' || key === 'redo') {
         if (t.reading) return
         if (usesSource(t)) t.sourceView.format(key)

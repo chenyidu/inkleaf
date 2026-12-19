@@ -148,7 +148,7 @@ const studio = (() => {
     if (t.mode !== old) setMode(t, old, false)
     dirty(t)
   }
-  async function baselines(t) {
+  async function baselines(t, live) {
     const file = t.path
     let error = ''
     const [list, head, disk] = await Promise.all([
@@ -163,7 +163,18 @@ const studio = (() => {
             .catch(() => undefined),
     ])
     const items = [
-      ...(disk != null ? [['disk', '磁盘内容', false, '当前版本']] : []),
+      ...(disk != null && disk !== live
+        ? [
+            [
+              'disk',
+              t.external || disk !== t.savedText
+                ? '外部修改版本'
+                : '上次保存版本',
+              false,
+              '文档',
+            ],
+          ]
+        : []),
       ...list.map((r) => [
         r.id,
         new Date(r.time).toLocaleString() + ' · ' + r.reason,
@@ -172,36 +183,21 @@ const studio = (() => {
       ]),
     ]
     if (head) {
-      const h = head.latest
-      items.push(
-        [
-          'HEAD',
-          h
-            ? '上次提交 · ' +
-              h.id.slice(0, 7) +
-              ' · ' +
-              h.date +
-              ' · ' +
-              h.title
-            : '上次提交 · 无此文件',
-          false,
-          'Git',
-        ],
-        ['index', '暂存区', head.conflict, 'Git'],
-        ...head.history.map((v) => [
-          v.id,
-          v.date + ' · ' + v.id.slice(0, 7) + ' · ' + v.title,
-          false,
-          'Git',
-        ]),
-      )
+      if (head.stagedChange)
+        items.push(['index', '暂存版本', false, 'Git 历史'])
+      const commits = head.missing
+        ? head.history
+        : [head.latest, ...head.history]
+      for (const v of commits) {
+        if (v)
+          items.push([
+            v === head.latest ? 'HEAD' : v.id,
+            v.id.slice(0, 7) + ' · ' + v.title + ' · ' + v.date,
+            false,
+            'Git 历史',
+          ])
+      }
     }
-    const preferred =
-      t.external && disk != null
-        ? 'disk'
-        : head
-          ? 'HEAD'
-          : list[0]?.id || 'disk'
     async function get(id) {
       if (id === 'disk') return disk
       if (id.endsWith('.snap'))
@@ -212,17 +208,7 @@ const studio = (() => {
       if (base.missing && id !== 'HEAD') throw Error('此版本没有该文件')
       return normalizeText(base.text)
     }
-    return {
-      items,
-      preferred,
-      get,
-      error:
-        !head && !list.length
-          ? disk != null
-            ? '暂无历史版本 · 与磁盘内容一致'
-            : error
-          : '',
-    }
+    return { items, get, error }
   }
   function fill(menu, items) {
     menu.replaceChildren()

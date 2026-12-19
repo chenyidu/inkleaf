@@ -70,7 +70,7 @@ const fs = require('node:fs'),
     await p.waitForSelector('.fileResults button[title$="other.txt"]')
     await p.keyboard.press('Control+d')
     await p.waitForSelector('#base:enabled')
-    assert.equal(await p.inputValue('#base'), 'disk')
+    assert.equal(await p.inputValue('#base'), 'none')
     await p.evaluate(() =>
       call('snapshot', current.path, documentValue(current), '保存前'),
     )
@@ -321,9 +321,28 @@ const fs = require('node:fs'),
     await again.keyboard.press('Control+d')
     await again.waitForSelector('#base:enabled')
     assert.ok(await again.locator('#base optgroup[label="本地历史"]').count())
-    await again.selectOption('#base', 'disk')
+    const local = await again
+      .locator('#viewVersion optgroup[label="本地历史"] option')
+      .first()
+      .getAttribute('value')
+    await again.selectOption('#viewVersion', local)
+    await again.waitForSelector('#reviewSurface article')
+    assert.equal(
+      await again.evaluate(() => documentValue(current)),
+      '改动' + before,
+    )
+    await again.selectOption('#viewVersion', 'disk')
+    await again.waitForSelector('#viewVersion:enabled')
+    assert.equal(await again.inputValue('#base'), 'none')
     again.on('dialog', (d) => d.accept())
-    await again.click('#restoreBase')
+    await app.evaluate(({ Menu }) => {
+      const popup = Menu.prototype.popup
+      Menu.prototype.popup = function () {
+        Menu.prototype.popup = popup
+        this.items.find((i) => i.label === '恢复查看版本…').click()
+      }
+    })
+    await again.locator('#reviewSurface article').click({ button: 'right' })
     await again.waitForFunction(() => !current.review)
     assert.equal(await again.evaluate(() => documentValue(current)), before)
     assert.equal(fs.readFileSync(file, 'utf8'), source)
