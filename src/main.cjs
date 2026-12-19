@@ -15,6 +15,7 @@ const fs = require('node:fs'),
 const {
   language,
   supported,
+  fileKind,
   filters,
   load,
   encode,
@@ -24,7 +25,14 @@ const {
 const { resolveLink } = require('./links.cjs')
 const files = (args) =>
   args
-    .filter((p) => supported(p) && fs.existsSync(p))
+    .filter((p) => {
+      if (p.startsWith('-')) return false
+      try {
+        return fs.statSync(p, { throwIfNoEntry: false })?.isFile()
+      } catch {
+        return false
+      }
+    })
     .map((p) => path.resolve(p))
 const pending = files(process.argv.slice(1))
 let vault
@@ -51,8 +59,64 @@ else {
 const roots = new Set(),
   originals = new Map(),
   images = new Map()
-function read(p, page) {
-  const file = load(p, page)
+async function read(p, page, restore = false) {
+  const kind = fileKind(p)
+  const reveal = async () => {
+    if (restore) return
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'info',
+      message: '无法作为文本打开',
+      detail: p,
+      buttons: ['取消', '在资源管理器中显示'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (response === 1) shell.showItemInFolder(p)
+  }
+  if (kind !== 'text') {
+    if (restore) return
+    if (!fs.statSync(p).isFile()) throw Error('请选择普通文件')
+    if (kind === 'reveal' || fileKind(fs.realpathSync(p)) !== 'external')
+      return reveal()
+    const error = await shell.openPath(p)
+    if (error) return reveal()
+    return
+  }
+  let file
+  try {
+    file = load(p, page)
+  } catch (error) {
+    if (error.code === 'BINARY') return reveal()
+    if (
+      restore ||
+      !['AMBIGUOUS_ENCODING', 'ERR_ENCODING_INVALID_ENCODED_DATA'].includes(
+        error.code,
+      )
+    )
+      throw error
+    const buttons = [
+      '取消',
+      'GB18030',
+      'UTF-16LE',
+      'UTF-16BE',
+      'UTF-8',
+      '在资源管理器中显示',
+    ]
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: '无法确认文件编码，请选择读取方式',
+      detail: p + '\n只有能够无损解码的文件才会打开。',
+      buttons,
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (response === 5) {
+      shell.showItemInFolder(p)
+      return
+    }
+    if (!response) return
+    file = load(p, page, undefined, buttons[response])
+  }
   track(p, file)
   return info(p, file)
 }
@@ -103,7 +167,7 @@ function info(p, file, id = randomUUID()) {
     dir,
     id,
     text: file.text,
-    language: language(p),
+    language: file.pages ? language(p) || 'plain' : language(p),
     encoding: file.encoding + (file.bom === 3 ? ' BOM' : ''),
     eol: file.preferredEol || lineStyle(file.text),
     pages: file.pages,
@@ -129,14 +193,9 @@ async function save(
       supported('file.' + extension)
         ? extension
         : 'md'
-    const textFile = language(p || 'file.' + suffix)
     const result = await dialog.showSaveDialog(win, {
       defaultPath: p || '未命名.' + suffix,
-      filters: [
-        filters[textFile ? 2 : 1],
-        filters[textFile ? 1 : 2],
-        filters[3],
-      ],
+      filters,
     })
     if (result.canceled) return
     const next = result.filePath
@@ -149,8 +208,12 @@ async function save(
       throw Error('目标文件已打开，请先关闭该标签页')
     p = next
   }
-  if (!supported(p)) throw Error('请使用支持的文档扩展名')
+  if (!supported(p)) throw Error('请选择文本文件名，不能覆盖附件或可执行文件')
   const old = originals.get(p)
+  if (!old && fs.existsSync(p)) {
+    if (!supported(fs.realpathSync(p)) || load(p).pages)
+      throw Error('无法覆盖非文本文件或分页文件')
+  }
   if (
     old !== undefined &&
     (!fs.existsSync(p) || !fs.readFileSync(p).equals(old.bytes))
@@ -355,9 +418,7 @@ function start() {
       if (!roots.has(dir)) return []
       return fs
         .readdirSync(dir, { withFileTypes: true })
-        .filter((f) =>
-          f.isDirectory() ? !f.name.startsWith('.') : supported(f.name),
-        )
+        .filter((f) => (f.isDirectory() ? !f.name.startsWith('.') : f.isFile()))
         .map((f) => {
           const p = path.join(dir, f.name),
             folder = f.isDirectory()

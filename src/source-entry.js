@@ -15,6 +15,15 @@ import {
   StateEffect,
   StateField,
 } from '@codemirror/state'
+import { javascript } from '@codemirror/lang-javascript'
+import { html } from '@codemirror/lang-html'
+import { css } from '@codemirror/lang-css'
+import { python } from '@codemirror/legacy-modes/mode/python'
+import { c, cpp, java } from '@codemirror/legacy-modes/mode/clike'
+import { shell } from '@codemirror/legacy-modes/mode/shell'
+import { standardSQL } from '@codemirror/legacy-modes/mode/sql'
+import { go } from '@codemirror/legacy-modes/mode/go'
+import { rust } from '@codemirror/legacy-modes/mode/rust'
 import { json } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
 import { yaml } from '@codemirror/lang-yaml'
@@ -32,7 +41,22 @@ import {
 import { tags } from '@lezer/highlight'
 import { Decoration, highlightWhitespace, keymap } from '@codemirror/view'
 
+const streamLanguage = (parser) => () => StreamLanguage.define(parser)
 const parsers = {
+  javascript,
+  html,
+  css,
+  typescript: () => javascript({ typescript: true }),
+  jsx: () => javascript({ jsx: true }),
+  tsx: () => javascript({ typescript: true, jsx: true }),
+  python: streamLanguage(python),
+  c: streamLanguage(c),
+  cpp: streamLanguage(cpp),
+  java: streamLanguage(java),
+  shell: streamLanguage(shell),
+  sql: streamLanguage(standardSQL),
+  go: streamLanguage(go),
+  rust: streamLanguage(rust),
   yaml,
   json,
   xml,

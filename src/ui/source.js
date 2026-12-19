@@ -69,7 +69,7 @@ function ensureSource(t, text) {
       queueAlignment(t)
       if (t === current && t.review) scheduleLayout()
     },
-    t.language ? t.syntaxMode || t.language : undefined,
+    t.language || undefined,
     t.reading && !!t.language,
     cfg.invisibles,
     indentString(t),

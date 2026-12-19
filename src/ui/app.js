@@ -227,17 +227,20 @@ function persist() {
         indent: t.indent,
         tabSize: t.tabSize,
         language: t.language,
-        syntaxMode: t.syntaxMode,
       })),
     session: tabs
       .filter((t) => t.path)
       .map((t) => ({
         path: t.path,
-        syntaxMode: t.syntaxMode,
         indent: t.indent,
         tabSize: t.tabSize,
         page: t.page,
-        mode: t.mode,
+        mode:
+          t.languageOverride && !t.reading
+            ? t.fileLanguage
+              ? 'source'
+              : 'edit'
+            : t.mode,
         top: t.restoreTop || t.scroll?.scrollTop || 0,
       })),
   })
@@ -343,6 +346,7 @@ async function flushAuto(t) {
     t.pages ||
     !tabs.includes(t) ||
     t.closing ||
+    t.switchingLanguage ||
     t.composing ||
     t.external ||
     t.saveError
@@ -487,6 +491,7 @@ async function create(data = {}, top = 0) {
     name:
       data.name || '未命名 ' + ++sequence + '.' + extensionFor(data.language),
     ...indentSettings(data),
+    fileLanguage: data.language,
     dirty: false,
     fold: new Set(),
   }
@@ -559,6 +564,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
         math: { engine: 'KaTeX', inlineDigit: true },
       },
       input: () => {
+        if (!t.editor || t.switchingLanguage) return
         if (t.mode === 'edit') {
           t.position = null
           t.positionObserver?.disconnect()
@@ -658,7 +664,8 @@ function openFiles(paths, restore = false) {
           if (!restore && existing) touch(p)
           if (existing) activate(existing)
           else {
-            const data = await call('read', p, item.page)
+            const data = await call('read', p, item.page, restore)
+            if (!data) continue
             if (!restore) touch(p)
             await create(
               {
@@ -667,7 +674,6 @@ function openFiles(paths, restore = false) {
                 indent: item.indent,
                 tabSize: item.tabSize,
                 reading: !!item.reading,
-                syntaxMode: data.language ? item.syntaxMode : undefined,
               },
               item.top,
             )
@@ -683,7 +689,8 @@ function openFiles(paths, restore = false) {
   return queue
 }
 async function save(t = current, as = false, automatic = false) {
-  if (!hasDocument(t) || t.pages || t.trashing) return false
+  if (!hasDocument(t) || t.pages || t.trashing || t.switchingLanguage)
+    return false
   if (t.saving) {
     const ok = await t.saving
     if (!as && (!t.dirty || t.saveError || !ok)) return ok
@@ -695,7 +702,7 @@ async function save(t = current, as = false, automatic = false) {
     targetEncoding = t.targetEncoding
   t.saving = (async () => {
     try {
-      const language = t.syntaxMode || t.language
+      const language = t.language
       const result = await call(
         'save',
         old,
@@ -718,6 +725,8 @@ async function save(t = current, as = false, automatic = false) {
       t.saved = automatic
       if (old && old !== result.path) await call('release', old)
       if (old !== result.path) {
+        t.fileLanguage = result.language
+        t.languageOverride = false
         const live = documentValue(t)
         if (t.review) endReview(t)
         if (t === current) hideFind()
@@ -726,11 +735,10 @@ async function save(t = current, as = false, automatic = false) {
         } else {
           Object.assign(t, result)
           if (t.language) {
-            t.syntaxMode = undefined
             t.sourceView.setLanguage(t.language)
           } else updateImages(t)
         }
-      } else Object.assign(t, result)
+      } else Object.assign(t, result, { language: t.language })
       t.savedText = value
       if (!usesSource(t) && documentValue(t) === value) {
         t.raw = value
@@ -763,6 +771,7 @@ async function save(t = current, as = false, automatic = false) {
   return t.saving
 }
 async function mayClose(t) {
+  if (t.switchingLanguage) return false
   if (t.saving) await t.saving
   if (hasDocument(t) && !t.pages) t.dirty = modified(t)
   if (!t.dirty) return true
@@ -885,7 +894,8 @@ async function remount(t, data, text, mode) {
     text,
     mode: 'edit',
     reading: false,
-    syntaxMode: undefined,
+    previewTimer: 0,
+    settling: null,
     position: null,
     serialized: null,
   })
@@ -948,7 +958,12 @@ function queueReload(t) {
 async function reloadDisk(t, reopen) {
   if (!tabs.includes(t) || !t.path) return
   const busy = () =>
-    t.composing || t.saving || t.loadingPage || t.closing || !hasDocument(t)
+    t.switchingLanguage ||
+    t.composing ||
+    t.saving ||
+    t.loadingPage ||
+    t.closing ||
+    !hasDocument(t)
   if (reopen && (t.reloading || busy() || modified(t))) {
     notice('请在文档保存完成后重新打开')
     return
@@ -972,7 +987,7 @@ async function reloadDisk(t, reopen) {
     t.external = false
     if (resume) dirty(t)
     if (data) {
-      applyDisk(t, data)
+      await applyDisk(t, data)
       accepted = true
     }
   } catch (error) {
@@ -997,13 +1012,17 @@ async function reloadDisk(t, reopen) {
     showSaveState()
   }
 }
-function applyDisk(t, data) {
+async function applyDisk(t, data) {
   const searching = t === current && !findBar.hidden
   const focused = t === current && t.sourceBox?.contains(document.activeElement)
   const selection = usesSource(t) && t.sourceView.selection()
   const top = t.restoreTop || t.scroll.scrollTop
   if (searching) hideFind()
   clearTimeout(t.timer)
+  const previous = t.language
+  t.fileLanguage = data.language
+  if (data.pages) t.languageOverride = false
+  if (t.languageOverride) data.language = t.language
   Object.assign(t, data, {
     saved: false,
     targetEol: undefined,
@@ -1013,7 +1032,9 @@ function applyDisk(t, data) {
     saveError: false,
     position: null,
   })
-  if (t.language) {
+  if (!!previous !== !!t.language) {
+    await remount(t, data, data.text, t.reading ? 'reading' : 'edit')
+  } else if (t.language) {
     mountText(t, t.mode)
     t.sourceView.setReadonly(t.reading)
   } else {
@@ -1029,8 +1050,8 @@ function applyDisk(t, data) {
   }
   applyIndent(t)
   if (t.review) loadReview(t, t.review.revision)
-  if (selection) t.sourceView.restoreSelection(selection)
-  if (focused) t.sourceView.focus()
+  if (selection) t.sourceView?.restoreSelection(selection)
+  if (focused) t.sourceView?.focus()
   t.restoreTop = top
   restoreScroll(t)
   if (t.mode === 'split' && !top) t.body.scrollTop = 0

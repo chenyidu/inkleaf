@@ -318,7 +318,7 @@ async function checkTypography() {
   await p.locator('.vditor:visible a').first().click()
   await p.waitForFunction(() => current.language === 'yaml')
   assert.equal(
-    await p.evaluate(() => tabs.filter((t) => t.language === 'yaml').length),
+    await p.evaluate(() => tabs.filter((t) => t.fileLanguage === 'yaml').length),
     1,
   )
   const md = file('read.md')
@@ -706,7 +706,7 @@ async function checkTypography() {
     ]),
     [20, 1.68, 12, 500, 588, '20px'],
   )
-  assert.equal(await p.inputValue('#language'), 'yaml')
+  assert.equal(await p.inputValue('#language'), 'plain')
   assert.equal(await content().getAttribute('contenteditable'), 'false')
   assert.ok(
     await p.evaluate(() => stars.length === 1 && recent.includes(current.path)),

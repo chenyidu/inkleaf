@@ -218,7 +218,14 @@ async function stop() {
   await p.selectOption('#language', 'json')
   assert.equal(await toolbar.locator('button').count(), 0)
   assert.ok(await p.isVisible('#compact'))
-  for (const language of ['json', 'yaml', 'log', 'plain']) {
+  assert.deepEqual(await p.locator('#language option').allTextContents(), [
+    'MD',
+    'JSON',
+    'YAML',
+    'XML',
+    'TXT',
+  ])
+  for (const language of ['json', 'yaml', 'xml', 'plain']) {
     await p.selectOption('#language', language)
     assert.equal(
       await p.textContent('#language option:checked'),

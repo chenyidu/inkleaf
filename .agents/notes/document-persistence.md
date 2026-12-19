@@ -24,3 +24,8 @@
 即时模式接受 AI 改写后，自动保存会推进渲染基线。用 undoProjection 保留这次改写前的渲染值和 Markdown，避免撤销时通过 Vditor 重序列化补出末尾换行。测试撤销后应等待 savedText 与 documentValue 一致，不能只检查 dirty 和 saving，编辑器变更通知可能稍后才到。
 
 Windows 上 Node.js 24.13 在特定长度的中文路径下用 rmSync(force) 清理已重命名的临时文件可能异常退出。单文件清理使用 [unlink.cjs](../../src/unlink.cjs)，只忽略 ENOENT，保留其他错误。
+
+## 编辑语言与打开方式
+
+- [文件识别](../../src/files.cjs)中 fileKind 负责附件、定位与文本分流，language 仅决定编辑语言。未知后缀回退为 plain，加载仍需验证字节。快速打开只抽查文件头，批量替换必须通过完整解码和磁盘基线校验。
+- 已保存标签的 fileLanguage 由路径和分页状态决定，language 是实际编辑语言。跨编辑器重建时保留 documentValue 和 savedText 两份值，否则会把未保存的内容当成磁盘基线。原路径保存或外部刷新保留手动选择，另存、重开与恢复会话按文件重新识别。

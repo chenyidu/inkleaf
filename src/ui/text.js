@@ -1,22 +1,61 @@
-// Plain and structured documents use one CodeMirror view in both modes.
-const textLanguages = {
-  plain: 'TXT',
-  log: 'LOG',
-  yaml: 'YAML',
-  json: 'JSON',
-  toml: 'TOML',
-  ini: 'INI',
-  xml: 'XML',
-  csv: 'CSV',
-  tsv: 'TSV',
-  mdx: 'MDX',
-}
 const languageBox = $('#language')
-const markdownOption = new Option('MD', 'md')
-languageBox.add(markdownOption)
-for (const [value, label] of Object.entries(textLanguages))
-  languageBox.add(new Option(label, value))
-
+const coreLanguages = {
+  md: 'MD',
+  json: 'JSON',
+  yaml: 'YAML',
+  xml: 'XML',
+  plain: 'TXT',
+}
+const codeLabels = {
+  javascript: 'JS',
+  typescript: 'TS',
+  cpp: 'C++',
+  python: 'Python',
+  shell: 'Shell',
+  java: 'Java',
+  go: 'Go',
+  rust: 'Rust',
+}
+const languageLabel = (key) =>
+  coreLanguages[key] || codeLabels[key] || key.toUpperCase()
+function showLanguage(t) {
+  languageBox.hidden = !hasDocument(t)
+  if (languageBox.hidden) return
+  const key = t.language || 'md'
+  const detected = t.fileLanguage || 'md'
+  const signature = t.path ? detected : 'draft'
+  if (languageBox.dataset.list !== signature) {
+    languageBox.replaceChildren()
+    if (t.path) {
+      languageBox.add(
+        new Option('自动识别 · ' + languageLabel(detected), 'auto'),
+      )
+      if (!Object.hasOwn(coreLanguages, detected)) {
+        const option = new Option(languageLabel(detected), detected)
+        option.hidden = true
+        languageBox.add(option)
+      }
+    }
+    for (const [value, label] of Object.entries(coreLanguages))
+      languageBox.add(new Option(label, value))
+    languageBox.dataset.list = signature
+  }
+  languageBox.value = key
+  languageBox.disabled = !!(t.switchingLanguage || t.pages)
+  const ext =
+    (t.path ? basename(t.path) : t.name).match(/\.[^.]+$/)?.[0] || '无'
+  languageBox.title = t.pages
+    ? '大文件分页只读'
+    : t.path
+      ? '编辑语言：' +
+        languageLabel(key) +
+        (t.languageOverride ? '' : '（自动识别）') +
+        '\n文件扩展名：' +
+        ext +
+        '\n切换仅影响当前标签，不改文件名'
+      : '文件格式 · 同步更改草稿后缀'
+  languageBox.setAttribute('aria-label', t.path ? '编辑语言' : '文件格式')
+}
 function draftFormat(t, language) {
   const name = t.name.replace(/\.[^.]+$/, '') + '.' + extensionFor(language)
   const defaults =
@@ -25,42 +64,89 @@ function draftFormat(t, language) {
       : {}
   return { name, language, ...defaults, syntaxMode: undefined }
 }
-languageBox.onchange = async () => {
-  const t = current
-  if (!hasDocument(t) || t.saving || t.composing) return reflectText(t)
-  const language = languageBox.value === 'md' ? null : languageBox.value
-  if (t.path) {
-    if (!t.language || !language) return reflectText(t)
-    t.syntaxMode = language
-    t.sourceView.setLanguage(language)
-    updateSyntax(t)
-  } else {
-    const format = draftFormat(t, language)
-    if (!!t.language !== !!language) {
-      const text = documentValue(t)
-      clearTimeout(t.timer)
-      hideFind()
-      languageBox.disabled = true
-      try {
-        await remount(t, format, text, t.reading ? 'reading' : 'edit')
-        t.savedText = ''
-        dirty(t)
-      } finally {
-        if (current === t) languageBox.disabled = false
-      }
-    } else if (language) {
-      Object.assign(t, format)
-      t.sourceView.setLanguage(language)
-      applyIndent(t)
+async function changeEditor(t, format) {
+  const text = documentValue(t)
+  const { savedText, mode, language, name } = t
+  const source = usesSource(t)
+  if (!source) indexPreview(t, text, false)
+  const position = readPosition(t, t.scroll)
+  const selection = source ? t.sourceView.selection() : languageCaret(t, text)
+  if (t.review) endReview(t)
+  hideFind()
+  if (!language) t.lastMarkdownMode = mode
+  const next = t.reading
+    ? 'reading'
+    : format.language
+      ? 'source'
+      : t.lastMarkdownMode === 'reading'
+        ? 'edit'
+        : t.lastMarkdownMode || 'edit'
+  t.switchingLanguage = languageBox.disabled = true
+  clearTimeout(t.timer)
+  try {
+    try {
+      await remount(t, format, text, next)
+    } catch (error) {
+      await remount(t, { language, name }, text, mode)
+      throw error
     }
-    drawTabs()
-    if (current === t) {
-      reflectMode(t)
-      renderNav()
-      count()
+    if (!tabs.includes(t)) return
+    if (usesSource(t)) {
+      if (selection) t.sourceView.restoreSelection(selection)
+      t.sourceView.refresh()
+    } else {
+      indexPreview(t, text)
+      if (selection && current === t) languageCaret(t, text, selection)
+    }
+    t.position = position
+    alignPosition(t)
+    settlePosition(t)
+  } finally {
+    t.switchingLanguage = false
+    t.savedText = savedText
+    if (hasDocument(t)) {
+      t.dirty = modified(t)
+      if (t.dirty && cfg.auto && !t.external && !t.saveError)
+        t.timer = setTimeout(() => flushAuto(t), 1000)
     }
   }
-  if (current === t && !t.reading) (t.sourceView || t.editor).focus()
+}
+languageBox.onchange = async () => {
+  const t = current
+  if (
+    !hasDocument(t) ||
+    t.saving ||
+    t.composing ||
+    t.pages ||
+    t.reloading ||
+    t.switchingLanguage
+  )
+    return showLanguage(t)
+  const value = languageBox.value
+  const language =
+    value === 'auto' ? t.fileLanguage : value === 'md' ? null : value
+  const format = t.path ? { language } : draftFormat(t, language)
+  try {
+    if (!!t.language !== !!language) await changeEditor(t, format)
+    else if (language) {
+      t.sourceView.setLanguage(language)
+      Object.assign(t, format)
+      applyIndent(t)
+    }
+    t.languageOverride = !!t.path && language !== t.fileLanguage
+  } catch (error) {
+    notice(error)
+  }
+  drawTabs()
+  if (current === t) {
+    reflectMode(t)
+    renderNav()
+    count()
+    if (!t.reading) {
+      if (usesSource(t)) t.sourceView.focus()
+      else t.body.focus({ preventScroll: true })
+    }
+  }
   schedule()
 }
 
@@ -277,7 +363,7 @@ function convertWhitespace(t, range, convert) {
 
 const syntaxStatus = $('#syntaxStatus')
 const pretty = $('#pretty')
-const syntaxOf = (t) => t.syntaxMode || t.language
+const syntaxOf = (t) => t.language
 let syntaxTimer
 function updateSyntax(t) {
   clearTimeout(syntaxTimer)
@@ -359,20 +445,8 @@ function reflectText(t) {
   document.body.classList.toggle('textActive', active)
   $('#paging').hidden = !t.pages
   reflectFileOptions(t)
-  languageBox.hidden = !hasDocument(t)
-  languageBox.disabled = !!t.path && !active
+  showLanguage(t)
   if (!hasDocument(t)) return
-  markdownOption.hidden = markdownOption.disabled = !!t.path && active
-  languageBox.title = languageBox.disabled
-    ? 'Markdown'
-    : t.path
-      ? '语法高亮 · 仅当前标签'
-      : '文件格式 · 同步更改草稿后缀'
-  languageBox.setAttribute(
-    'aria-label',
-    t.path && active ? '语法高亮' : '文件格式',
-  )
-  languageBox.value = t.syntaxMode || t.language || 'md'
   if (t.pages) {
     $('#pageNumber').value = t.page + 1
     $('#pageNumber').max = t.pages

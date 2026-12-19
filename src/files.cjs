@@ -2,61 +2,88 @@ const fs = require('node:fs')
 const path = require('node:path')
 const iconv = require('iconv-lite')
 
-const formats = {
-  Markdown: ['md', 'markdown'],
-  text: [
-    'txt',
-    'text',
-    'log',
-    'mdx',
-    'yaml',
-    'yml',
-    'json',
-    'toml',
-    'ini',
-    'cfg',
-    'conf',
-    'properties',
-    'xml',
-    'csv',
-    'tsv',
-    'env',
-  ],
+// Language detection never grants permission to launch a file.
+const extensions = {
+  md: ['md', 'markdown'],
+  plain: ['txt', 'text'],
+  log: ['log'],
+  mdx: ['mdx'],
+  yaml: ['yaml', 'yml'],
+  json: ['json'],
+  toml: ['toml'],
+  xml: ['xml'],
+  csv: ['csv'],
+  tsv: ['tsv'],
+  ini: ['ini', 'cfg', 'conf', 'properties', 'env'],
+  javascript: ['js', 'cjs', 'mjs'],
+  jsx: ['jsx'],
+  typescript: ['ts', 'cts', 'mts'],
+  tsx: ['tsx'],
+  python: ['py', 'pyi'],
+  c: ['c', 'h'],
+  cpp: ['cc', 'cpp', 'cxx', 'hpp', 'hxx', 'hh'],
+  java: ['java'],
+  shell: ['sh', 'bash', 'zsh'],
+  sql: ['sql'],
+  html: ['html', 'htm'],
+  css: ['css'],
+  go: ['go'],
+  rust: ['rs'],
 }
-const aliases = {
-  yml: 'yaml',
-  txt: 'plain',
-  text: 'plain',
-  cfg: 'ini',
-  conf: 'ini',
-  properties: 'ini',
-  env: 'ini',
-}
+const byExtension = new Map(
+  Object.entries(extensions).flatMap(([key, list]) =>
+    list.map((ext) => [ext, key === 'md' ? null : key]),
+  ),
+)
 function language(p) {
-  const name = path.basename(p).toLowerCase()
-  const ext = name.split('.').at(-1)
-  if (!name.includes('.'))
-    return [
-      'license',
-      'readme',
-      'notice',
-      'changelog',
-      'dockerfile',
-      'makefile',
-    ].includes(name)
-      ? 'plain'
-      : undefined
-  if (formats.Markdown.includes(ext)) return null
-  if (formats.text.includes(ext))
-    return Object.hasOwn(aliases, ext) ? aliases[ext] : ext
+  const ext = path.basename(p).toLowerCase().split('.').at(-1)
+  return path.basename(p).includes('.') && byExtension.has(ext)
+    ? byExtension.get(ext)
+    : 'plain'
 }
-const supported = (p) => typeof p === 'string' && language(p) !== undefined
+const attachments =
+  /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|bmp|gif|webp|avif|ico|tiff?|mp[34]|wav|webm|flac|avi|mov|mkv|zip|7z|rar|tar|gz|bz2|xz)$/i
+const programs =
+  /\.(exe|com|dll|sys|scr|msi|msp|msix|lnk|pif|cpl|jar|url|appref-ms|application|iso|chm|hta|scf|library-ms|search-ms)$/i
+function fileKind(p) {
+  if (programs.test(p)) return 'reveal'
+  if (attachments.test(p)) return 'external'
+  return 'text'
+}
+const supported = (p) => typeof p === 'string' && !!p && fileKind(p) === 'text'
 const filters = [
-  { name: '支持的文档', extensions: Object.values(formats).flat() },
-  { name: 'Markdown', extensions: formats.Markdown },
-  { name: '文本与配置', extensions: formats.text },
   { name: '所有文件', extensions: ['*'] },
+  { name: 'Markdown', extensions: extensions.md },
+  {
+    name: '文本、配置与代码',
+    extensions: Object.values(extensions).slice(1).flat(),
+  },
 ]
+function binaryHeader(bytes) {
+  const prefix = bytes.subarray(0, 8).toString('hex')
+  return /^(89504e470d0a1a0a|ffd8ff|504b0304|504b0506|255044462d|7f454c46|d0cf11e0a1b11ae1|1f8b08|377abcaf271c|526172211a07|53514c6974652066|0061736d)/.test(
+    prefix,
+  )
+}
+function binaryError() {
+  return Object.assign(Error('包含二进制数据，已停止打开'), { code: 'BINARY' })
+}
+// Only sample matching candidates for quick open. Full search uses load().
+function looksText(p) {
+  const fd = fs.openSync(p, 'r')
+  try {
+    const head = Buffer.alloc(4096)
+    const bytes = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0))
+    if (binaryHeader(bytes)) return false
+    const meta = detect(bytes, true)
+    return (
+      meta.bom === 2 ||
+      !/[\0-\x08\x0e-\x1a\x1c-\x1f]/.test(bytes.toString('latin1'))
+    )
+  } finally {
+    fs.closeSync(fd)
+  }
+}
 
 const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true })
 function detect(bytes, partial = false) {
@@ -76,7 +103,9 @@ function detect(bytes, partial = false) {
         iconv.encode(text, 'gb18030').equals(bytes)
       )
         return { encoding: 'GB18030', bom: 0 }
-      throw Error('无法无损识别编码，请先转换为 UTF-8')
+      throw Object.assign(Error('无法无损识别编码，请指定字符集'), {
+        code: 'AMBIGUOUS_ENCODING',
+      })
     }
   }
   return { encoding: 'UTF-8', bom: 0 }
@@ -88,8 +117,7 @@ function decode(bytes, encoding) {
       : new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(
           bytes,
         )
-  if (/[\0-\x08\x0e-\x1a\x1c-\x1f]/.test(text))
-    throw Error('包含二进制控制字符，已停止打开')
+  if (/[\0-\x08\x0e-\x1a\x1c-\x1f]/.test(text)) throw binaryError()
   return text
 }
 function lineStyle(text) {
@@ -230,11 +258,13 @@ function load(p, index = 0, previousBytes, override) {
   if (!supported(p)) throw Error('不支持此文件类型')
   const stat = fs.statSync(p)
   if (!stat.isFile()) throw Error('请选择普通文件')
-  if (stat.size > 8 * 1024 * 1024 && language(p)) {
-    const header = Buffer.alloc(3),
+  if (stat.size > 8 * 1024 * 1024) {
+    if (override) throw Error('分页文件只支持 UTF-8 或带 BOM 的 UTF-16')
+    const header = Buffer.alloc(8),
       fd = fs.openSync(p, 'r')
     try {
-      fs.readSync(fd, header, 0, 3, 0)
+      fs.readSync(fd, header, 0, header.length, 0)
+      if (binaryHeader(header)) throw binaryError()
     } finally {
       fs.closeSync(fd)
     }
@@ -250,6 +280,22 @@ function load(p, index = 0, previousBytes, override) {
   }
   const bytes = fs.readFileSync(p)
   if (previousBytes?.equals(bytes)) return
+  if (binaryHeader(bytes)) throw binaryError()
+  if (!override && !detect(bytes, true).bom && bytes.includes(0)) {
+    // A regular pattern of zero bytes may be UTF-16 without a BOM.
+    // Require explicit confirmation and never include it in batch writes.
+    const sample = bytes.subarray(0, 4096)
+    if (bytes.length % 2 === 0 && sample.length >= 4) {
+      const zeroes = [0, 0]
+      for (let i = 0; i < sample.length; i++)
+        if (sample[i] === 0) zeroes[i % 2]++
+      if (!Math.min(...zeroes) && Math.max(...zeroes) >= sample.length / 4)
+        throw Object.assign(Error('请确认无 BOM 的 UTF-16 编码'), {
+          code: 'AMBIGUOUS_ENCODING',
+        })
+    }
+    throw binaryError()
+  }
   const meta = detect(bytes, !!override)
   if (override) {
     if (!encodings.has(override) || override === 'UTF-8 BOM')
@@ -271,6 +317,8 @@ function load(p, index = 0, previousBytes, override) {
   return { ...meta, bytes, text }
 }
 module.exports = {
+  fileKind,
+  looksText,
   language,
   supported,
   filters,

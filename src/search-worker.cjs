@@ -2,7 +2,7 @@ const { parentPort, workerData: q } = require('node:worker_threads')
 const fs = require('node:fs'),
   path = require('node:path'),
   ignore = require('ignore')
-const { load, supported } = require('./files.cjs')
+const { load, supported, looksText } = require('./files.cjs')
 const { hash } = require('./versions.cjs')
 const normalize = (s) => s.replace(/\r\n?/g, '\n')
 const escape = (s) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
@@ -43,6 +43,14 @@ function visit(p, relative) {
       if (i < 0) return
       score += i - pos - 1
       pos = i
+    }
+    if (!doc) {
+      try {
+        if (!looksText(p)) return
+      } catch {
+        skipped++
+        return
+      }
     }
     found.push({
       path: p,

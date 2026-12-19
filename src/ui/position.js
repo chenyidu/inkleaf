@@ -153,7 +153,7 @@ function placePosition(t, pane, position) {
 function alignPosition(t) {
   if (current !== t || t.position == null || !t.pane.isConnected) return
   if (usesSource(t)) placePosition(t, t.sourceView.scroll, t.position)
-  if (t.mode !== 'source') placePosition(t, t.body, t.position)
+  if (!t.language && t.mode !== 'source') placePosition(t, t.body, t.position)
 }
 
 // CodeMirror measures wrapped lines lazily. Images, math and Mermaid can
@@ -198,4 +198,44 @@ function paneScrolled(t, from) {
   }
   t.position = readPosition(t, from)
   placePosition(t, from === t.body ? t.sourceView.scroll : t.body, t.position)
+}
+
+// Map visible text runs in document order. Markdown delimiters have no
+// visible caret, so use the nearest following text for a hidden offset.
+function languageCaret(t, text, restore) {
+  const selection = getSelection()
+  if (!restore && !t.body.contains(selection.anchorNode)) return
+  let offset = 0
+  const runs = []
+  for (const block of textBlocks(t.body)) {
+    for (const { node } of block.nodes) {
+      const value = node.data.replace(/[\u200b\n]+$/g, '')
+      if (!value) continue
+      const start = text.indexOf(value, offset)
+      if (start < 0) continue
+      offset = start + value.length
+      runs.push({ node, start, end: offset })
+    }
+  }
+  if (!runs.length) return
+  if (restore) {
+    const point = (pos) => {
+      const run = runs.find((r) => r.end >= pos) || runs.at(-1)
+      return [run.node, Math.max(0, Math.min(run.end, pos) - run.start)]
+    }
+    selection.setBaseAndExtent(...point(restore.anchor), ...point(restore.head))
+    return
+  }
+  const source = (node, pos) => {
+    const run = runs.find((r) => r.node === node)
+    if (run) return Math.min(run.start + pos, run.end)
+    const next = node.childNodes[pos]
+    return next
+      ? (runs.find((r) => next.contains(r.node))?.start ?? 0)
+      : text.length
+  }
+  return {
+    anchor: source(selection.anchorNode, selection.anchorOffset),
+    head: source(selection.focusNode, selection.focusOffset),
+  }
 }
