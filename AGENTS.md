@@ -19,7 +19,6 @@ InkLeaf 是 Windows x64 上的本地 Markdown 与通用文本阅读和编辑器�
 | 修改目标 | 主要入口 | 对应测试（位于 `tests/`） |
 | --- | --- | --- |
 | [AI 助手](.agents/notes/ai.md)、内嵌网页、API 与写回 | `src/ai.cjs`、`src/ai-history.cjs`、`src/ai-fill.cjs`、`src/ui/ai.js`、`ai-tools.js`、`ai-context.js`、`ai-composer.js`、`ai-review.js`、`ai-messages.js`、`ai-notes.js`、`ai-diagram.html`、`ai.css` | [AI 验证](.agents/skills/inkleaf-verify-ai/SKILL.md)、`ai.test.cjs` |
-| [Tauri 技术原型](prototypes/tauri/README.md)（独立于正式客户端） | `prototypes/tauri/`、[WebView2 验证笔记](.agents/notes/webview2.md) | `verify.cjs`、`verify_pdf.py`，仅使用原型可执行文件 |
 | [自动更新](.agents/notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、文件读写、外部刷新、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`toolbar.test.cjs` |
