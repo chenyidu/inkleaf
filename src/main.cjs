@@ -122,6 +122,8 @@ async function read(p, page, restore = false) {
 }
 // Watch the path so atomic replacements and delete/recreate cycles are seen.
 function track(p, file) {
+  file.identity = vault.identity(p)
+  vault.historyKey(p, file.identity)
   if (!originals.has(p)) {
     fs.watchFile(p, { interval: 400, persistent: false }, () => {
       if (originals.has(p) && !win.isDestroyed())
@@ -135,11 +137,18 @@ function checkDisk(p, page, reopen) {
   if (!old) throw Error('文件未打开')
   if (reopen && old.pages) throw Error('大文件分页只读')
   const override = reopen === 'auto' ? undefined : reopen || old.override
-  const file = load(p, page, reopen ? undefined : old.bytes, override)
+  const physical = vault.identity(p)
+  const file = load(
+    p,
+    page,
+    reopen || physical !== old.identity ? undefined : old.bytes,
+    override,
+  )
   if (reopen && file.pages) throw Error('大文件分页只读')
   if (!file) return
   // Keep the save conflict baseline until the editor accepts the change.
   const data = info(p, file, old.id)
+  file.identity = physical
   old.candidate = file
   return data
 }
@@ -147,12 +156,6 @@ function finishReload(p, id, accepted) {
   const old = originals.get(p)
   if (!old?.candidate || old.id !== id) return
   if (accepted) {
-    if (!old.pages)
-      try {
-        vault.put(p, old.text, '外部更新前')
-      } catch (error) {
-        console.warn(error.message)
-      }
     originals.set(p, old.candidate)
   }
   delete old.candidate
@@ -216,7 +219,9 @@ async function save(
   }
   if (
     old !== undefined &&
-    (!fs.existsSync(p) || !fs.readFileSync(p).equals(old.bytes))
+    (!fs.existsSync(p) ||
+      vault.identity(p) !== old.identity ||
+      !fs.readFileSync(p).equals(old.bytes))
   ) {
     if (automatic) return
     if (
@@ -239,16 +244,14 @@ async function save(
       flush: true,
       mode: fs.statSync(target, { throwIfNoEntry: false })?.mode,
     })
-    if (old && fs.existsSync(target)) {
-      const before = fs.readFileSync(target)
-      if (before.equals(old.bytes))
-        vault.put(p, old.text, automatic ? '自动备份' : '保存前')
-      else {
-        if (automatic) return
-        vault.put(p, load(target).text, '覆盖磁盘前')
-      }
-    }
-    fs.renameSync(tmp, target)
+    if (
+      old &&
+      automatic &&
+      (vault.identity(p) !== old.identity ||
+        !fs.readFileSync(target).equals(old.bytes))
+    )
+      return
+    vault.replace(p, tmp, target)
     vault.forget(p)
   } finally {
     require('./unlink.cjs')(tmp)
@@ -359,8 +362,15 @@ function start() {
     },
     metrics: () =>
       app.getAppMetrics().map((m) => [m.type, m.memory.workingSetSize]),
-    snapshots: (p) => vault.list(p),
-    snapshot: (p, text, reason) => vault.put(p, text, reason),
+    snapshots: (p, live) => vault.list(p, live),
+    snapshot: (p, text, description) => {
+      if (originals.get(p)?.identity !== vault.identity(p)) {
+        if (description != null) throw Error('文件已被替换，请先核对外部修改')
+        return
+      }
+      return vault.put(p, text, description)
+    },
+    describeVersion: (id, description) => vault.describe(id, description),
     versionText: (id) => vault.read(id).text,
     dropVersion: (id) => {
       if (id.endsWith('.snap')) vault.drop(id)
@@ -371,9 +381,7 @@ function start() {
       return load(p, 0, undefined, originals.get(p).override).text
     },
     recovery: (p, text, lang) =>
-      text == null
-        ? vault.forget(p)
-        : vault.put(p, text, '异常退出', true, lang),
+      text == null ? vault.forget(p) : vault.put(p, text, null, true, lang),
     recoveries: (all) => vault.recover(all),
     dismissRecovery: (id) => {
       if (id.endsWith('.recover')) vault.drop(id)
@@ -475,6 +483,11 @@ function start() {
       if (originals.get(p) !== opened || !fs.lstatSync(p).isFile())
         throw Error('只能删除当前打开的普通文件')
       await shell.trashItem(p)
+      try {
+        vault.detach(p)
+      } catch (e) {
+        console.warn(e.message)
+      }
       return true
     },
     confirm: (name) =>
@@ -592,30 +605,14 @@ function start() {
                     command('检查失效链接', 'links'),
                     command('管理图片', 'images'),
                   )
-                items.push({
-                  label: '导出',
-                  submenu: ['Word', 'PDF', 'HTML', 'PNG'].map((fmt) =>
-                    command(fmt, fmt === 'Word' ? 'docx' : fmt.toLowerCase()),
-                  ),
-                })
               }
             }
-            if (
-              context.restoreView ||
-              context.restoreComparison ||
-              context.conflict
-            ) {
-              items.push(separator)
-              if (context.restoreView)
-                items.push(command('恢复查看版本…', 'restoreView'))
-              if (context.restoreComparison)
-                items.push(command('恢复对比版本…', 'restoreComparison'))
-              if (context.conflict)
-                items.push(
-                  command('覆盖外部修改…', 'keepMine'),
-                  command('另存当前正文…', 'saveMine'),
-                )
-            }
+            if (context.conflict)
+              items.push(
+                separator,
+                command('覆盖外部修改…', 'keepMine'),
+                command('另存当前正文…', 'saveMine'),
+              )
             Menu.buildFromTemplate(items).popup({
               window: win,
               callback: () => setImmediate(() => resolve(null)),

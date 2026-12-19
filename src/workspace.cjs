@@ -5,7 +5,7 @@ const fs = require('node:fs'),
 const { dialog, shell } = require('electron')
 const { hash } = require('./versions.cjs')
 const { load, encode } = require('./files.cjs')
-function atomic(p, bytes, expected) {
+function atomic(vault, p, bytes, expected) {
   const tmp = p + '.' + randomUUID() + '.tmp'
   try {
     fs.writeFileSync(tmp, bytes, {
@@ -18,7 +18,7 @@ function atomic(p, bytes, expected) {
       !fs.readFileSync(p).equals(expected)
     )
       throw Error('文件已变化 ' + p)
-    fs.renameSync(tmp, p)
+    vault.replace(p, tmp, p)
   } finally {
     require('./unlink.cjs')(tmp)
   }
@@ -77,28 +77,27 @@ module.exports = ({ win, originals, vault, roots }) => {
       })
     })
   }
-  function commit(changes, reason) {
+  function commit(changes) {
     for (const item of changes) {
       if (opened(item.p) || !fs.readFileSync(item.p).equals(item.before))
         throw Error('文件已打开或已变化，请重新搜索 ' + item.p)
-      if (!vault.excluded(item.p)) vault.put(item.p, load(item.p).text, reason)
     }
     const done = []
     try {
       for (const c of changes) {
-        atomic(c.p, c.after, c.before)
+        atomic(vault, c.p, c.after, c.before)
         done.push(c)
       }
     } catch (error) {
       const failed = []
       for (const c of done.reverse())
         try {
-          atomic(c.p, c.before, c.after)
+          atomic(vault, c.p, c.before, c.after)
         } catch {
           failed.push(c.p)
         }
       if (failed.length)
-        throw Error('回滚失败，请使用本地版本恢复 ' + failed.join('、'))
+        throw Error('回滚失败，请检查文件并从备份恢复 ' + failed.join('、'))
       throw error
     }
   }
@@ -145,7 +144,7 @@ module.exports = ({ win, originals, vault, roots }) => {
         }
         changes.push({ p, before: file.bytes, after: encode(text, file).bytes })
       }
-      commit(changes, '全局替换前')
+      commit(changes)
       undo = changes.map(({ p, before, after }) => ({
         p,
         before: after,
@@ -155,7 +154,7 @@ module.exports = ({ win, originals, vault, roots }) => {
       return undo.map((c) => c.p)
     },
     undoBatch: () => {
-      commit(undo, '撤销替换前')
+      commit(undo)
       undo = []
     },
   }

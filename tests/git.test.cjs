@@ -82,8 +82,35 @@ let app
   await page.waitForFunction(
     () => typeof loaded !== 'undefined' && loaded && !!current?.editor,
   )
+  async function checkMenus() {
+    const { left, right } = await page.evaluate(() => {
+      const items = (menu) =>
+        Array.from(menu.options, (o) => [
+          o.value,
+          o.text,
+          o.parentElement.label,
+          o.disabled,
+        ])
+      return { left: items(viewSelect), right: items(baseSelect) }
+    })
+    assert.equal(left[0][0], 'latest')
+    assert.equal(right[0][0], 'none')
+    const view = await page.inputValue('#viewVersion')
+    assert.deepEqual(
+      right.slice(1),
+      left
+        .slice(1)
+        .map(([key, label, group, disabled]) => [
+          key,
+          label,
+          group,
+          disabled || key === view,
+        ]),
+    )
+  }
   async function ready() {
     await page.waitForSelector('#base:enabled')
+    await checkMenus()
     assert.equal(await page.inputValue('#viewVersion'), 'latest')
     assert.equal(await page.inputValue('#base'), 'none')
     assert.ok(await page.isDisabled('#reviewNotes'))
@@ -119,11 +146,11 @@ let app
   await page.locator('#annotations button').first().hover()
   assert((await page.innerText('#note')).includes('未保存'))
   assert(!(await page.innerText('#note')).includes('# 设计方案'))
-  await page.locator('#annotations button').first().click()
-  await page.mouse.move(25, 200)
+  assert.equal(await page.innerText('#note .restorePart'), '恢复此处')
   fs.mkdirSync('.qa', { recursive: true })
   await page.screenshot({ path: '.qa/annotations.png' })
   assert(await page.isVisible('#note'))
+  assert.equal(await page.innerText('#note .restorePart'), '恢复此处')
   await page.click('#diffNext')
   assert((await page.innerText('#note')).includes('周一发布'))
   assert((await page.innerText('#note')).includes('周五发布'))
@@ -141,11 +168,13 @@ let app
   await page.selectOption('#viewVersion', 'HEAD')
   await page.waitForSelector('#reviewSurface h1')
   assert.equal(await page.innerText('#reviewSurface h1'), '设计方案')
+  await checkMenus()
   assert.equal(await page.inputValue('#base'), head.history[0].id)
   await page.keyboard.press('F7')
   assert.match(await page.innerText('#note'), /初始版本/)
   assert.equal(await page.locator('#note .restorePart').count(), 0)
   await page.click('#reviewSplit')
+  assert.equal(await page.locator('.restoreHunk').count(), 0)
   assert.equal(await page.isVisible('#widthGrip'), false)
   const pair = page.locator('.pairRow.delta').first()
   assert.match(await pair.locator('div').first().innerText(), /设计方案/)
@@ -157,19 +186,32 @@ let app
   await page.waitForSelector('#reviewSurface h1')
   assert.ok(await page.isDisabled('#reviewSplit'))
   assert.equal(await page.locator('#annotations button').count(), 0)
-  await page.selectOption('#base', 'latest')
+  await page.selectOption('#base', 'index')
   await page.waitForSelector('#annotations button')
   await page.keyboard.press('F7')
-  assert.match(await page.innerText('#note'), /未保存/)
+  assert.match(await page.innerText('#note'), /暂存/)
+  assert.equal(await page.locator('.restorePart').count(), 0)
   await page.keyboard.press('Control+d')
   assert.equal(await page.isVisible('#comparison'), false)
   assert(
     await page.evaluate(
-      () => current.editor.getValue().includes('未保存') && current.reading,
+      () => current.editor.getValue().includes('未保存') && !current.reading,
     ),
   )
   assert.equal(fs.readFileSync(file, 'utf8'), before)
   assert.equal(git('ls-files', '--stage'), cached)
+  for (const mode of ['source', 'split', 'reading', 'edit']) {
+    await page.evaluate((m) => setMode(current, m), mode)
+    await page.keyboard.press('Control+d')
+    await page.waitForSelector('#base:enabled')
+    await page.waitForSelector('#statusTip:has-text("退出版本对比")')
+    assert.equal(await page.locator('#modes .on').count(), 0)
+    await page.keyboard.press('Control+d')
+    await page.waitForFunction(
+      (m) => !current.review && current.mode === m,
+      mode,
+    )
+  }
   await page.click('#compare')
   await selectHead()
   await page.waitForSelector('#annotations button', { state: 'attached' })
@@ -226,6 +268,7 @@ let app
   assert((await page.innerText('#note')).includes('旧段落已删除'))
   await page.keyboard.press('F7')
   assert((await page.innerText('#note')).includes('十元'))
+  assert.equal(await page.innerText('#note .restorePart'), '恢复此处')
   await page.keyboard.press('F7')
   assert((await page.innerText('#note')).includes('新增段落'))
   await page.keyboard.press('Control+f')
@@ -241,6 +284,109 @@ let app
     ),
   )
 
+  // A restore at EOF must not reflow earlier empty paragraphs when leaving
+  // comparison or serializing the next edit in immediate mode.
+  const gapFile = path.join(dir, '恢复空行.md')
+  const gapOld = 'test\n\n\n\n\ntest\n',
+    gapLive = gapOld + '\n\n\nTEST\n'
+  fs.writeFileSync(gapFile, gapLive.replaceAll('\n', '\r\n'))
+  await page.evaluate((p) => openFiles([p]), gapFile)
+  const gapId = await page.evaluate(
+    (text) => call('snapshot', current.path, text, '原稿'),
+    gapOld,
+  )
+  await page.keyboard.press('Control+d')
+  await page.waitForSelector('#base:enabled')
+  await page.selectOption('#base', gapId)
+  await page.click('#reviewSplit:enabled')
+  await page.click('.restoreHunk')
+  await page.waitForSelector('#undoPart:enabled')
+  assert.equal(await page.evaluate(() => reviewText(current)), gapOld)
+  assert.equal(
+    await page.locator('#reviewSurface article > p:empty').count(),
+    3,
+  )
+  await page.click('#diffClose')
+  await page.click('#restoreConfirm .confirm')
+  await page.waitForFunction(() => !current.review && current.mode === 'edit')
+  assert.equal(await page.evaluate(() => current.editor.getValue()), gapOld)
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('!')
+  const gapEdited = gapOld.trimEnd() + '!\n'
+  await page.waitForFunction(
+    (text) => documentValue(current) === text,
+    gapEdited,
+  )
+  assert.ok(await page.evaluate(() => save()))
+  assert.equal(
+    fs.readFileSync(gapFile, 'utf8'),
+    gapEdited.replaceAll('\n', '\r\n'),
+  )
+  await page.evaluate(async (p) => {
+    await closeTab(current)
+    await openFiles([p])
+  }, gapFile)
+  assert.equal(await page.evaluate(() => current.editor.getValue()), gapEdited)
+  await page.click('#sourceMode')
+  assert.equal(await page.evaluate(() => current.sourceView.text()), gapEdited)
+  await page.click('#editMode')
+  assert.equal(await page.evaluate(() => current.editor.getValue()), gapEdited)
+  const adjacent = path.join(dir, '连续修改.md')
+  const adjacentOld = [
+    '# 旧标题',
+    '- **旧值**',
+    '- **旧值**',
+    '',
+    '|列|',
+    '|---|',
+    '|甲|',
+    '|乙|',
+    '',
+    '第一行',
+    '第二行',
+    '第三行',
+    '',
+  ].join('\n')
+  const adjacentNew = adjacentOld
+    .replace('旧标题', '新标题')
+    .replaceAll('旧值', '新值')
+    .replace('甲', '丙')
+    .replace('乙', '丁')
+    .replace('第一行', '第一处')
+    .replace('第三行', '第二处')
+  fs.writeFileSync(adjacent, adjacentNew)
+  await page.evaluate((p) => openFiles([p]), adjacent)
+  const oldId = await page.evaluate(
+    (text) => call('snapshot', current.path, text, '原稿'),
+    adjacentOld,
+  )
+  await page.keyboard.press('Control+d')
+  await page.waitForSelector('#base:enabled')
+  await page.selectOption('#base', oldId)
+  await page.waitForFunction(() => current.review?.changes.length === 6)
+  let expected = adjacentNew
+  for (const [index, from, to] of [
+    [2, '- **新值**\n\n', '- **旧值**\n\n'],
+    [2, '丙', '甲'],
+    [2, '丁', '乙'],
+    [2, '第一处\n第二行\n第二处', '第一行\n第二行\n第三行'],
+    [1, '新值', '旧值'],
+    [0, '新标题', '旧标题'],
+  ]) {
+    const n = page.locator('#annotations button').nth(index)
+    await n.hover()
+    await page.waitForSelector('#note .restorePart')
+    assert.equal(await page.innerText('#note .restorePart'), '恢复此处', from)
+    await page.click('#note .restorePart')
+    await page.waitForSelector('#undoPart:enabled')
+    expected = expected.replace(from, to)
+    assert.equal(await page.evaluate(() => reviewText(current)), expected)
+  }
+  assert.equal(expected, adjacentOld)
+  assert.equal(fs.readFileSync(adjacent, 'utf8'), adjacentNew)
+  await page.click('#undoAll')
+  await page.waitForSelector('#base:enabled')
+  await page.click('#diffClose')
   const many = path.join(dir, '滚动.md')
   const paragraphs = (version) =>
     Array.from({ length: 80 }, (_, i) => version + i).join('\n\n')
@@ -334,8 +480,9 @@ let app
   await page.selectOption('#viewVersion', 'HEAD')
   await page.waitForSelector('#reviewSurface .cm-content')
   assert.equal(await page.inputValue('#base'), 'none')
-  await page.selectOption('#base', 'latest')
-  await page.waitForFunction(() => current.review?.changes.length === 2)
+  await checkMenus()
+  await page.selectOption('#base', 'disk')
+  await page.waitForFunction(() => current.review?.changes.length === 1)
   assert.equal(
     await page.evaluate(() =>
       current.review.source.text().includes('added: true'),
@@ -343,7 +490,7 @@ let app
     false,
   )
   await page.keyboard.press('F7')
-  assert.match(await page.innerText('#note'), /added: true/)
+  assert.match(await page.innerText('#note'), /key199: 999/)
   await page.click('#reviewSplit')
   await page.waitForSelector('.pairRow.delta')
   await page.click('#sourceMode')
@@ -368,6 +515,89 @@ let app
   await page.click('#prevPage')
   await page.waitForFunction(() => current.page === 0 && !current.review.busy)
   assert.equal(await page.innerText('#reviewStatus'), '当前页 · 无差异')
+  const sample = path.join(dir, 'restore.txt')
+  const original = 'head\nremoved\ncontext\nold\nend'
+  fs.writeFileSync(sample, original)
+  git('add', '--', '文档/restore.txt')
+  commit('恢复测试')
+  const edited = 'head\ncontext\nnew\nend\nextra\n'
+  fs.writeFileSync(sample, edited)
+  await page.evaluate((p) => openFiles([p]), sample)
+  await page.click('#compare')
+  await selectHead()
+  await page.click('#reviewSplit')
+  const arrows = page.locator('.restoreHunk')
+  assert.equal(await arrows.count(), 2)
+
+  await arrows.first().click()
+  assert.equal(await page.evaluate(() => documentValue(current)), edited)
+  await page.waitForSelector('#undoPart:enabled')
+  await page.keyboard.press('Control+z')
+  await page.waitForFunction(() => current.review?.hunks?.length === 2)
+  await page.keyboard.press('Control+y')
+  await page.waitForFunction(
+    () => current.review?.split && current.review.hunks.length === 1,
+  )
+  assert.equal(
+    await page.evaluate(() => reviewText(current)),
+    'head\nremoved\ncontext\nnew\nend\nextra\n',
+  )
+  await arrows.first().click()
+  await page.waitForFunction(
+    () => current.review && !current.review.busy && !current.review.different,
+  )
+  assert.equal(await page.evaluate(() => reviewText(current)), original)
+  await page.keyboard.press('Control+d')
+  await page.waitForSelector('#restoreConfirm[open]')
+  assert.match(await page.innerText('#restoreConfirm'), /没有其他备份/)
+  await page.keyboard.press('Escape')
+  await page.click('#undoAll')
+  await page.waitForFunction(
+    () => !current.review.busy && !pendingRestore(current),
+  )
+  assert.equal(await page.evaluate(() => reviewText(current)), edited)
+  await page.click('#redoPart:enabled')
+  await page.waitForSelector('#base:enabled')
+  await page.click('#redoPart:enabled')
+  await page.waitForSelector('#base:enabled')
+  await page.click('#diffClose')
+  await page.check('#restoreConfirm input')
+  await page.click('#restoreConfirm .confirm')
+  await page.waitForFunction(() => !current.review)
+  assert.equal(await page.evaluate(() => documentValue(current)), original)
+  assert.ok(
+    await page.evaluate(async () =>
+      (await call('snapshots', current.path)).some((v) => v.manual),
+    ),
+  )
+  assert.equal(fs.readFileSync(sample, 'utf8'), edited)
+  const conflict = path.join(dir, 'conflict.txt')
+  const saved = 'alpha\nmiddle\nend',
+    external = 'alpha\nmiddle\nexternal'
+  fs.writeFileSync(conflict, saved)
+  await page.evaluate((p) => openFiles([p]), conflict)
+  await page.evaluate(() => {
+    cfg.auto = true
+    studio.edit(current, documentValue(current), 'local\nmiddle\nend')
+  })
+  fs.writeFileSync(conflict, external)
+  await page.waitForFunction(() => current.external)
+  await page.click('#diskStatus')
+  await page.click('#reviewSplit:enabled')
+  await arrows.first().click()
+  await page.waitForFunction(
+    () => current.review?.split && current.review.hunks.length === 1,
+  )
+  await page.evaluate(() => reloadDisk(current))
+  assert.equal(await page.evaluate(() => reviewText(current)), saved)
+  assert.ok(await page.evaluate(() => current.external && current.dirty))
+  assert.equal(fs.readFileSync(conflict, 'utf8'), external)
+  await arrows.first().click()
+  await page.waitForSelector('#base:enabled')
+  await page.click('#diffClose')
+  await page.click('#restoreConfirm .confirm')
+  await page.waitForFunction(() => !current.external && !current.dirty)
+  assert.equal(await page.evaluate(() => documentValue(current)), external)
   const loose = path.join(dir, '未跟踪.md')
   fs.writeFileSync(loose, '# 草稿')
   await page.evaluate((path) => openFiles([path]), loose)

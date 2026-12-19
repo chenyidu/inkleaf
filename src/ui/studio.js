@@ -49,7 +49,34 @@ const studio = (() => {
     l.append(label)
     return n
   }
+  let interval = 300000
+  function backupPolicy(options) {
+    interval = options.enabled ? options.minutes * 60000 : 0
+    for (const t of tabs) {
+      const scheduled = t.backupTimer
+      clearTimeout(scheduled)
+      delete t.backupTimer
+      if (scheduled || t.dirty) scheduleBackup(t)
+    }
+  }
+  function scheduleBackup(t) {
+    if (!t.path || !interval || t.backupTimer || t.pages) return
+    const path = t.path
+    t.backupTimer = setTimeout(
+      function run() {
+        delete t.backupTimer
+        if (!tabs.includes(t) || !hasDocument(t) || t.path !== path) return
+        if (t.composing || pendingRestore(t) || t.reloading || t.saving) {
+          t.backupTimer = setTimeout(run, 2000)
+          return
+        }
+        call('snapshot', path, documentValue(t)).catch(notice)
+      },
+      Math.min(interval, 2147483647),
+    )
+  }
   function track(t, changed) {
+    if (changed) scheduleBackup(t)
     clearTimeout(t.recoveryTimer)
     if (!changed) {
       delete t.recoveryDue
@@ -70,8 +97,6 @@ const studio = (() => {
           t.path || t.recoveryKey || crypto.randomUUID() + '-' + t.name
         const text = documentValue(t)
         call('recovery', t.recoveryKey, text, t.language).catch(notice)
-        if (t.path && !cfg.auto)
-          call('snapshot', t.path, text, '自动备份').catch(notice)
       },
       Math.max(0, Math.min(350, t.recoveryDue - Date.now())),
     )
@@ -152,7 +177,7 @@ const studio = (() => {
     const file = t.path
     let error = ''
     const [list, head, disk] = await Promise.all([
-      t.pages ? [] : call('snapshots', file),
+      t.pages ? [] : call('snapshots', file, live),
       call('gitBase', file, 'HEAD', t.page).catch((e) => {
         error = e.message.split('Error: ').pop()
       }),
@@ -175,28 +200,46 @@ const studio = (() => {
             ],
           ]
         : []),
-      ...list.map((r) => [
-        r.id,
-        new Date(r.time).toLocaleString() + ' · ' + r.reason,
-        false,
-        '本地历史',
-      ]),
     ]
+    const history = list.map((r) => ({
+      ...r,
+      source: r.manual ? '手动创建' : '自动备份',
+    }))
     if (head) {
-      if (head.stagedChange)
-        items.push(['index', '暂存版本', false, 'Git 历史'])
-      const commits = head.missing
+      if (head.stagedChange) items.push(['index', '暂存版本', false, 'Git'])
+      for (const v of head.missing
         ? head.history
-        : [head.latest, ...head.history]
-      for (const v of commits) {
+        : [head.latest, ...head.history]) {
         if (v)
-          items.push([
-            v === head.latest ? 'HEAD' : v.id,
-            v.id.slice(0, 7) + ' · ' + v.title + ' · ' + v.date,
-            false,
-            'Git 历史',
-          ])
+          history.push({
+            id: v === head.latest ? 'HEAD' : v.id,
+            time: Date.parse(v.date),
+            source: 'Git',
+            description: v.id.slice(0, 7) + ' · ' + v.title,
+          })
       }
+    }
+    for (const r of history.sort((a, b) => b.time - a.time)) {
+      const d = new Date(r.time),
+        pad = (n) => String(n).padStart(2, '0')
+      const when =
+        (d.getFullYear() === new Date().getFullYear()
+          ? ''
+          : d.getFullYear() + '-') +
+        pad(d.getMonth() + 1) +
+        '-' +
+        pad(d.getDate()) +
+        ' ' +
+        pad(d.getHours()) +
+        ':' +
+        pad(d.getMinutes())
+      items.push([
+        r.id,
+        [when, r.source, r.description].filter(Boolean).join(' · '),
+        r.same || r.unavailable,
+        r.source,
+        { ...r, when },
+      ])
     }
     async function get(id) {
       if (id === 'disk') return disk
@@ -231,13 +274,17 @@ const studio = (() => {
     const p = $('#versionFields')
     p.replaceChildren()
     el('strong', p, '', '本地版本')
-    const enabled = check(p, '自动保留本地版本', prefs.enabled)
+    const enabled = check(
+      p,
+      '自动备份（手动版本不受自动清理限制）',
+      prefs.enabled,
+    )
     const fields = {}
     for (const [k, label] of Object.entries({
       minutes: '自动备份间隔（分钟）',
       days: '保留天数',
-      count: '每个文件最多保留版本数',
-      mb: '历史容量上限（MiB）',
+      count: '每个文件最多保留自动备份数',
+      mb: '自动备份容量上限（MiB）',
     })) {
       const r = row(p)
       el('span', r, 'grow', label)
@@ -260,12 +307,12 @@ const studio = (() => {
       ['file', '当前文件'],
       ['week', '7 天以前'],
       ['month', '30 天以前'],
-      ['all', '所有历史'],
+      ['all', '所有自动备份'],
     ])
-    button(r, '清理历史', async () => {
+    button(r, '清理自动备份', async () => {
       const k = scope.value
       if (k === 'file' && !current?.path) throw Error('请选择已保存文件')
-      if (confirm('确认删除所选版本？此操作不可撤销。')) {
+      if (confirm('确认删除所选自动备份？此操作不可撤销。')) {
         await call(
           'clearVersions',
           k === 'file' ? current.path : null,
@@ -310,6 +357,7 @@ const studio = (() => {
       }
       try {
         await call('versionOptions', next)
+        backupPolicy(next)
         Object.assign(prefs, next)
         saved.textContent = '已保存'
       } catch (e) {
@@ -321,6 +369,8 @@ const studio = (() => {
   }
   return {
     baselines,
+    backupPolicy,
+    scheduleBackup,
     fill,
     settingsPanel,
     box,

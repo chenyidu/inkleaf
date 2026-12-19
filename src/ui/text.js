@@ -41,7 +41,7 @@ function showLanguage(t) {
     languageBox.dataset.list = signature
   }
   languageBox.value = key
-  languageBox.disabled = !!(t.switchingLanguage || t.pages)
+  languageBox.disabled = !!(t.switchingLanguage || t.pages || t.review)
   const ext =
     (t.path ? basename(t.path) : t.name).match(/\.[^.]+$/)?.[0] || '无'
   languageBox.title = t.pages
@@ -71,7 +71,7 @@ async function changeEditor(t, format) {
   if (!source) indexPreview(t, text, false)
   const position = readPosition(t, t.scroll)
   const selection = source ? t.sourceView.selection() : languageCaret(t, text)
-  if (t.review) endReview(t)
+  if (t.review) throw Error('请先退出版本对比')
   hideFind()
   if (!language) t.lastMarkdownMode = mode
   const next = t.reading
@@ -468,7 +468,7 @@ function mountText(t, mode) {
 }
 function textMode(t, mode, focus) {
   if (t.pages || !['source', 'reading'].includes(mode)) return
-  if (t.review && mode !== 'reading') endReview(t)
+
   t.mode = t.pane.dataset.mode = mode
   t.reading = mode === 'reading'
   t.sourceView.setReadonly(t.reading)

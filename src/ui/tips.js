@@ -6,6 +6,13 @@ const statusTips = (() => {
     accept = $('#aiAccept')
   let frame, previous, hovered
   const catalog = {
+    create: ['创建本地版本', '[Ctrl+Shift+D] 创建版本'],
+    compare: ['文件历史', '[Ctrl+D] 版本对比'],
+    exit: ['版本对比', '[Ctrl+D] 退出版本对比'],
+    changes: ['定位差异', '[F7] 下一处 · [Shift+F7] 上一处'],
+    pending: ['恢复内容', '[Ctrl+Z] 撤销 · [Ctrl+D] 确认并退出'],
+    saveRestore: ['保存恢复结果', '[Ctrl+S] 确认并保存'],
+    conflict: ['外部修改', '文件已在外部更改 · 自动保存已暂停'],
     editor: ['编辑正文', '[Alt+Q] 唤起 AI'],
     selected: ['选中文字', '[Alt+Q] AI 处理选中内容'],
     repeat: ['重复选区指令', '[Alt+Shift+Q] 复用上次指令'],
@@ -39,6 +46,9 @@ const statusTips = (() => {
   tip.onmousedown = (e) => e.preventDefault()
   tip.onclick = () => dialog.showModal()
   function scene(t) {
+    if (t?.external) return 'conflict'
+    if (pendingRestore(t)) return 'pending'
+    if (t?.review) return 'exit'
     const active = document.activeElement
     if (active.matches('#aiPrompt,#aiInlinePrompt')) return 'ai'
     if (active.id === 'query') return 'search'
@@ -78,13 +88,42 @@ const statusTips = (() => {
       return 'table'
     return 'editor'
   }
+  let cycle = '',
+    index = 0,
+    timer
   function paint() {
     frame = 0
-    const text = cfg.tips ? catalog[scene(current)]?.[1] || '' : ''
+    const key = cfg.tips ? scene(current) : null
+    const options = [key]
+    if (
+      (key === 'editor' || key === 'selected') &&
+      current.path &&
+      !current.reading
+    )
+      options.push('create', 'compare')
+    if (key === 'reading' && current.path) options.push('compare')
+    if (key === 'exit' && reviewCount(current.review)) options.push('changes')
+    if (key === 'pending') options.push('saveRestore')
+    const context = options.join(',') + '-' + current?.id
+    if (context !== cycle) {
+      cycle = context
+      index = 0
+      clearInterval(timer)
+      if (options.length > 1)
+        timer = setInterval(() => {
+          if (tip.matches(':hover') || dialog.open) return
+          index = (index + 1) % options.length
+          scheduleTip()
+        }, 6000)
+    }
+    const text =
+      (key === 'pending' ? '已恢复 ' + current.batch.index + ' 处 · ' : '') +
+      (catalog[options[index]]?.[1] || '')
     if (previous !== text) {
       previous = text
       tip.replaceChildren()
       draw(tip, text)
+      tip.animate([{ opacity: 0 }, { opacity: 1 }], 180)
     }
     tip.hidden = !text
     if (!text) return

@@ -9,11 +9,7 @@ const kinds = {
   add: ['＋', '新增内容'],
   remove: ['−', '删除内容'],
 }
-let displayed,
-  pinned = false,
-  closeTimer,
-  layoutFrame,
-  observed
+let displayed, closeTimer, layoutFrame, observed
 const resizeReview = new ResizeObserver(scheduleLayout)
 function describe(node) {
   const copy = node.cloneNode(true)
@@ -64,14 +60,24 @@ function readingBlocks(root) {
   for (const node of root.children) visit(node)
   return result
 }
-function diffBlocks(t, text, historicalBody) {
+function reviewFragment(t, text, historicalBody) {
   const template = document.createElement('template')
   if (historicalBody) template.content.append(historyMarkdown(t, text))
   else template.innerHTML = t.editor.vditor.lute.Md2VditorDOM(text)
-  const previous = readingBlocks(template.content),
+  return template.content
+}
+function diffBlocks(t, text, historicalBody, r) {
+  const previous = readingBlocks(reviewFragment(t, text, historicalBody)),
     present = readingBlocks(historicalBody || t.body)
+  if (r) r.blocks = { previous, present }
+  // Prefer a same-position match to a repeated neighbour. Otherwise restoring
+  // one duplicate can turn its sibling into an unrelated insertion/deletion.
+  if (previous.length === present.length)
+    previous.forEach((block, i) => {
+      if (block.key === present[i].key) block.aligned = present[i].aligned = i
+    })
   const delta = Diff.diffArrays(previous, present, {
-    comparator: (a, b) => a.key === b.key,
+    comparator: (a, b) => a.key === b.key && a.aligned === b.aligned,
     timeout: 1200,
   })
   if (!delta) throw Error('文档变更过多，请选择更近的提交。')
@@ -104,6 +110,7 @@ function diffBlocks(t, text, historicalBody) {
       const deleted = old.slice(fresh.length)
       changes.push({
         kind: 'remove',
+        removed: deleted,
         before: {
           text: deleted.map((n) => n.text).join('\n\n'),
           links: deleted.flatMap((n) => n.links),
@@ -274,11 +281,11 @@ function closeNote() {
   clearTimeout(closeTimer)
   displayed?.button.classList.remove('active')
   displayed = null
-  pinned = false
   note.hidden = true
 }
 function later() {
-  if (!pinned) closeTimer = setTimeout(closeNote, 220)
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(closeNote, 320)
 }
 function positionNote() {
   const area = margin.getBoundingClientRect(),
@@ -301,12 +308,10 @@ function positionNote() {
   note.style.top =
     Math.max(6, Math.min(desired, area.height - height - 6)) + 'px'
 }
-function showNote(change, lock) {
-  if (pinned && !lock) return
+function showNote(change) {
   closeNote()
   const review = current.review
   displayed = change
-  pinned = lock
   change.button.classList.add('active')
   review.index = review.changes.indexOf(change)
   statusReview()
@@ -314,7 +319,6 @@ function showNote(change, lock) {
   note.dataset.kind = change.kind
   const bar = el('div', note, 'noteTitle')
   el('strong', bar, '', kinds[change.kind][1])
-  el('small', bar, '', lock ? '已固定' : '点击标记固定')
   const close = el('button', bar, '', '×')
   close.title = '关闭批注'
   close.onclick = closeNote
@@ -344,7 +348,7 @@ function showNote(change, lock) {
     String(change.before.links) === String(change.after.links)
   )
     el('small', note, 'labelText', '文字相同，格式发生变化')
-  if (lock && review.view === 'latest' && !current.pages && !current.external) {
+  if (canRestore(current, review)) {
     let patch
     try {
       patch = localPatch(current, review, change)
@@ -356,6 +360,13 @@ function showNote(change, lock) {
         () => restoreReview(review, patch),
         'restorePart',
       )
+    else
+      studio.button(
+        note,
+        '在分屏中恢复…',
+        () => switchReview(true),
+        'restorePart',
+      ).title = '无法单独定位此批注，请在分屏中确认源码范围'
   }
   note.hidden = false
   note.scrollTop = 0
@@ -400,6 +411,7 @@ function historyMarkdown(t, text) {
     block.textContent = code.textContent
     code.parentNode.replaceWith(block)
   }
+  restoreParagraphGaps(tmp.content, text)
   return tmp.content
 }
 function showHistory(t, r) {
@@ -438,7 +450,8 @@ function showSplit(r) {
   const rows = el('div', surface, 'pairRows')
   rows.tabIndex = 0
   r.hunks = []
-  let left = 1,
+  let offset = 0,
+    left = 1,
     right = 1
   for (let i = 0; i < r.parts.length; i++) {
     const part = r.parts[i]
@@ -457,7 +470,27 @@ function showSplit(r) {
       b = lines(old)
     for (let j = 0; j < Math.max(a.length, b.length); j += chunk) {
       const row = el('div', rows, changed ? 'pairRow delta' : 'pairRow')
-      if (changed && !j) r.hunks.push(row)
+      if (changed && !j) {
+        r.hunks.push(row)
+        if (canRestore(current, r)) {
+          const start = offset,
+            end = start + (next?.value.length || 0)
+          const button = studio.button(
+            row,
+            '←',
+            () =>
+              restoreReview(
+                r,
+                r.current.slice(0, start) +
+                  (old?.value || '') +
+                  r.current.slice(end),
+              ),
+            'restoreHunk',
+          )
+          button.title = '将右侧这处变更恢复到左侧当前版本'
+          button.setAttribute('aria-label', button.title)
+        }
+      }
       for (const [block, num, values] of [
         [next, left, a],
         [old, right, b],
@@ -475,6 +508,7 @@ function showSplit(r) {
           pre.classList.add('noNewline')
       }
     }
+    offset += next?.value.length || 0
     left += next?.count || 0
     right += old?.count || 0
   }
@@ -518,12 +552,12 @@ function statusReview() {
   $('#reviewStatus').title = r.split
     ? '按行对齐显示源码'
     : r.error ||
-      (r.revision === 'none'
-        ? '选择对比版本后查看差异'
-        : '悬停查看，点击固定批注')
+      (r.revision === 'none' ? '选择对比版本后查看差异' : '悬停查看批注')
   $('#diffPrev').disabled = $('#diffNext').disabled = !n || r.busy
 }
 function syncReview(t) {
+  for (const menu of document.querySelectorAll('.inkMenu:popover-open'))
+    menu.hidePopover()
   closeNote()
   resizeReview.disconnect()
   observed?.removeEventListener('scroll', scheduleLayout)
@@ -535,7 +569,9 @@ function syncReview(t) {
   $('#comparison').hidden = !r
   margin.hidden = true
   $('#compare').classList.toggle('on', !!r)
-  const history = r?.view !== 'latest' && r?.viewText != null
+  updateRecoveryUI(t)
+  const history =
+    (r?.view !== 'latest' || pendingRestore(t)) && r?.viewText != null
   const overlay = history || !!r?.split
   if (t.pane) t.pane.inert = overlay
   $('#widthGrip').hidden = !!t.home || !!r?.split
@@ -544,7 +580,14 @@ function syncReview(t) {
   studio.fill(viewSelect, r.options)
   studio.fill(baseSelect, [
     ['none', '无', false, '对比'],
-    ...r.options.filter(([key]) => key !== r.view),
+    ...r.options
+      .filter(([key]) => key !== 'latest')
+      .map(([key, title, disabled, group]) => [
+        key,
+        title,
+        disabled || key === r.view,
+        group,
+      ]),
   ])
   for (const [menu, value] of [
     [viewSelect, r.view],
@@ -584,11 +627,10 @@ function syncReview(t) {
   for (const c of r.changes) {
     const button = el('button', margin, '', kinds[c.kind][0])
     button.dataset.kind = c.kind
-    button.setAttribute('aria-label', kinds[c.kind][1] + '，点击固定批注')
-    button.onmouseenter = () => showNote(c, false)
+    button.setAttribute('aria-label', kinds[c.kind][1] + '，悬停查看批注')
+    button.onmouseenter = () => showNote(c)
     button.onmouseleave = later
-    button.onclick = () =>
-      displayed === c && pinned ? closeNote() : showNote(c, true)
+    button.onclick = () => showNote(c)
     c.button = button
     if (c.kind === 'remove') c.line = el('div', margin, 'deletionLine')
     if (t.language) continue
@@ -626,25 +668,26 @@ function jumpChange(step) {
     block: tall ? (change.atEnd ? 'end' : 'start') : 'center',
   })
   layoutNotes()
-  showNote(change, true)
+  showNote(change)
 }
 const latestOption = ['latest', '当前版本', false, '文档']
 async function loadReview(
   t,
   revision = 'none',
   view = t.review?.view || 'latest',
+  previous = t.review,
 ) {
-  const previous = t.review
   const r = (t.review = {
     options: previous?.options || [latestOption],
     busy: true,
     file: t.path,
-    current: documentValue(t),
+    current: reviewText(t),
     changes: [],
     index: -1,
     view,
     revision,
     split: false,
+    preferSplit: previous?.split || previous?.preferSplit,
   })
   if (t === current) syncReview(t)
   try {
@@ -657,7 +700,21 @@ async function loadReview(
       r.view = view = 'latest'
       revision = 'none'
     }
-    if (revision === view || !available(revision)) revision = 'none'
+    const restoring =
+      pendingRestore(t) && view === 'latest' && revision === t.batch.revision
+    if (
+      restoring &&
+      !r.options.some((item) => item[0] === revision) &&
+      revision === 'disk'
+    )
+      r.options.splice(1, 0, ['disk', t.batch.label, true, '文档'])
+    if (
+      revision === 'latest' ||
+      revision === view ||
+      (!available(revision) &&
+        !(restoring && r.options.some((x) => x[0] === revision)))
+    )
+      revision = 'none'
     r.revision = revision
     const read = (id) => (id === 'latest' ? r.current : versions.get(id))
     const label = (id) =>
@@ -669,25 +726,35 @@ async function loadReview(
     r.viewLabel = label(view)
     const value = await read(view)
     if (t.review !== r) return
-    if (view !== 'latest' && !t.language) {
+    if ((view !== 'latest' || pendingRestore(t)) && !t.language) {
       r.body = document.createElement('article')
       r.body.className = 'vditor-reset'
       r.body.tabIndex = 0
       r.body.append(historyMarkdown(t, value))
     }
     r.viewText = value
-    if (view === previous?.view && value === previous?.viewText)
-      r.viewTop = previous.viewTop
+    if (view === previous?.view)
+      r.viewTop = previous.viewTop ?? t.scroll.scrollTop
     if (revision === 'none') return
     r.label = label(revision)
-    const text = await read(revision)
+    const text =
+      restoring &&
+      revision === 'disk' &&
+      !versions.items.some((x) => x[0] === 'disk')
+        ? t.batch.source
+        : await read(revision)
     if (t.review !== r) return
     r.text = text
     if (value === text) return
     r.different = true
-    r.changes = t.language ? diffText(t, text, r) : diffBlocks(t, text, r.body)
+    r.changes = t.language
+      ? diffText(t, text, r)
+      : diffBlocks(t, text, r.body, r)
     if (!r.changes.length) r.error = '正文无差异，可分屏查看源码'
-    if (previous?.split) prepareSplit(r)
+    if (previous?.split || previous?.preferSplit) {
+      r.splitTop = previous.splitTop
+      prepareSplit(r)
+    }
   } catch (e) {
     if (t.review !== r) return
     r.error = e.message.split('Error: ').pop()
@@ -709,13 +776,33 @@ function switchReview(split) {
   const r = current.review
   if (!r?.different || r.split === split) return
   if (split) prepareSplit(r)
-  else r.split = false
+  else r.split = r.preferSplit = false
   r.index = -1
   syncReview(current)
 }
-function endReview(t) {
+async function endReview(t, mode) {
+  if (!t.review) return true
+  if (pendingRestore(t) && !(await confirmRestore(t, 'exit'))) return false
+  const origin = t.reviewOrigin
+  delete t.batch
   delete t.review
+  delete t.reviewOrigin
   if (t === current) syncReview(t)
+  if (origin && !t.pages) {
+    setMode(t, mode || origin.mode, t === current)
+    if (!mode || mode === origin.mode) {
+      if (origin.selection) {
+        if (usesSource(t)) t.sourceView.restoreSelection(origin.selection)
+        else if (t === current)
+          languageCaret(t, documentValue(t), origin.selection)
+      }
+      t.position = origin.position
+      if (origin.position != null) alignPosition(t)
+      else t.scroll.scrollTop = origin.top
+    }
+  } else if (t === current) reflectMode(t)
+  schedule()
+  return true
 }
 function compare(revision) {
   const t = current
@@ -728,11 +815,20 @@ function compare(revision) {
     return
   }
   hideFind()
+  t.reviewOrigin = {
+    mode: t.mode,
+    top: t.scroll.scrollTop,
+    position: t.position,
+    selection: usesSource(t)
+      ? t.sourceView.selection()
+      : languageCaret(t, documentValue(t)),
+  }
   if (!t.reading) {
     setReading(t, true)
     schedule()
   }
   loadReview(t, revision)
+  reflectMode(t)
 }
 $('#compare').onclick = () => compare()
 viewSelect.onchange = () => {
@@ -745,6 +841,77 @@ $('#diffPrev').onclick = () => jumpChange(-1)
 $('#diffNext').onclick = () => jumpChange(1)
 $('#diffClose').onclick = () => endReview(current)
 
+// A single diffLines hunk may contain several independently annotated rows,
+// or only part of one multiline paragraph. Map both sides by source position.
+function mappedBlocks(text, blocks) {
+  const rows = sourceBlocks(text).flatMap((b) =>
+    b.children.length ? b.children : [b],
+  )
+  const lines = text.split('\n')
+  const ranges = new Map()
+  matchBlocks(
+    rows,
+    blocks.map((b) => b.node),
+    ({ map }, node) => {
+      const [start, end] = map
+      ranges.set(node, { start, end })
+    },
+  )
+  // A parent list item's range includes its children. Never replace those
+  // along with the parent text.
+  let limit = lines.length
+  for (const { node } of blocks.slice().reverse()) {
+    const span = ranges.get(node)
+    if (!span) continue
+    span.end = Math.min(span.end, limit)
+    while (span.end > span.start + 1 && !lines[span.end - 1].trim()) span.end--
+    limit = span.start
+  }
+  return { lines, ranges }
+}
+function blockPatch(t, r, change) {
+  const { previous, present } = r.blocks
+  const old = (r.oldMap ??= mappedBlocks(r.text, previous))
+  const now = (r.newMap ??= mappedBlocks(r.current, present))
+  const removed = change.removed || (change.before ? [change.before] : [])
+  const index = change.atEnd
+    ? present.length
+    : present.findIndex((x) => x.node === change.anchor)
+  if (index < 0) return
+  const here = now.ranges.get(change.anchor)
+  const from = change.atEnd ? now.lines.length : here?.start
+  if (from == null) return
+  let to = change.after ? here.end : from
+  let insert = []
+  if (removed.length) {
+    const a = old.ranges.get(removed[0].node),
+      b = old.ranges.get(removed.at(-1).node)
+    if (!a || !b) return
+    let start = a.start,
+      end = b.end
+    if (!change.after) {
+      if (change.atEnd) {
+        while (start > 0 && !old.lines[start - 1].trim()) start--
+      } else while (end < old.lines.length && !old.lines[end].trim()) end++
+    }
+    insert = old.lines.slice(start, end)
+  } else while (to < now.lines.length && !now.lines[to].trim()) to++
+  const patch = now.lines
+    .slice(0, from)
+    .concat(insert, now.lines.slice(to))
+    .join('\n')
+  if (patch === r.current) return
+  // Check the complete expected sequence, including neighbours and duplicate
+  // rows. Never write HTML or normalized editor serialization to the source.
+  const expected = present.slice()
+  expected.splice(index, change.after ? 1 : 0, ...removed)
+  const actual = readingBlocks(reviewFragment(t, patch, r.body))
+  if (
+    actual.length === expected.length &&
+    actual.every((b, i) => b.key === expected[i].key)
+  )
+    return patch
+}
 // Only offer a partial restore when the annotation identifies one source change.
 function localPatch(t, r, change) {
   if (t.language) {
@@ -757,10 +924,14 @@ function localPatch(t, r, change) {
     )
     return next.join('\n')
   }
+  const mapped = change.kind === 'edit' ? blockPatch(t, r, change) : undefined
+  if (mapped != null) return mapped
+  const fallback = () =>
+    change.kind === 'edit' ? undefined : blockPatch(t, r, change)
   const parts = Diff.diffLines(r.text, r.current, { timeout: 150 })
-  if (!parts) return
-  let offset = 0,
-    match
+  if (!parts) return fallback()
+  let offset = 0
+  const candidates = []
   for (let i = 0; i < parts.length; i++) {
     const d = parts[i]
     if (!d.removed && !d.added) {
@@ -769,77 +940,249 @@ function localPatch(t, r, change) {
     }
     const old = d.removed ? d.value : ''
     const now = d.added ? d.value : parts[i + 1]?.added ? parts[++i].value : ''
-    if (
-      (!change.after || now.includes(change.after.text)) &&
-      (!change.before || old.includes(change.before.text))
-    ) {
-      if (match != null) return
-      match =
-        r.current.slice(0, offset) + old + r.current.slice(offset + now.length)
-    }
+    candidates.push({ offset, old, now })
     offset += now.length
   }
-  if (match != null) {
-    const changes = diffBlocks(t, match)
-    if (
-      changes.length === 1 &&
-      changes[0].anchor === change.anchor &&
-      changes[0].before?.text === change.before?.text
-    )
-      return match
-  }
-}
-function reviewMenu(t) {
-  const r = t.review
-  if (!r || r.busy || t.pages) return {}
-  return {
-    restoreView:
-      r.view !== 'latest' && r.viewText != null && r.viewText !== r.current,
-    restoreComparison:
-      r.revision !== 'latest' && r.text != null && r.text !== r.current,
-    conflict: !!t.external,
-  }
-}
-async function restoreReview(r, patch, fromView = false) {
-  const id = fromView ? r.view : r.revision
-  const text = fromView ? r.viewText : r.text
-  const label = fromView ? r.viewLabel : r.label
-  if (text == null || id === 'latest') return
-  const t = current
-  const verify = () => {
-    if (t !== current || t.review !== r || r.file !== t.path || r.busy)
-      throw Error('版本已变化，请重新对比')
-    studio.validate(t, r.current)
-  }
-  verify()
-  const disk = t.external && id === 'disk'
-  if (
-    !confirm(
-      disk
-        ? '放弃当前编辑，使用外部修改版本？'
-        : (patch != null
-            ? '恢复这处差异？'
-            : '将全文恢复到「' + label + '」？') + '开启自动保存后会写回文件。',
-    )
+  // Rendered text may omit markup or join table cells. Use order only as a hint,
+  // and verify the exact rendered anchor before applying a source range.
+  const matches = candidates.filter(
+    ({ old, now }) =>
+      (!change.after || now.includes(change.after.text)) &&
+      (!change.before || old.includes(change.before.text)),
   )
-    return
-  await call('snapshot', t.path, r.current, '恢复前')
-  verify()
-  if (disk) {
+  const candidate =
+    matches.length === 1
+      ? matches[0]
+      : candidates.length === r.changes.length
+        ? candidates[r.changes.indexOf(change)]
+        : null
+  if (!candidate) return fallback()
+  const { old, now, offset: start } = candidate
+  const patch =
+    r.current.slice(0, start) + old + r.current.slice(start + now.length)
+  const changes = diffBlocks(t, patch, r.body)
+  const [check] = changes
+  if (
+    changes.length === 1 &&
+    check.kind === change.kind &&
+    check.anchor === change.anchor &&
+    check.before?.key === change.before?.key &&
+    check.before?.text === change.before?.text &&
+    JSON.stringify(check.before?.links) === JSON.stringify(change.before?.links)
+  )
+    return patch
+  return fallback()
+}
+function canRestore(t, r) {
+  return (
+    !!r &&
+    t.review === r &&
+    !t.pages &&
+    !r.busy &&
+    r.view === 'latest' &&
+    r.revision !== 'none' &&
+    r.revision !== 'latest' &&
+    r.text != null &&
+    r.different
+  )
+}
+// The editor remains untouched until confirmation. Keep one baseline plus
+// reversible splices, not a copy of the entire document for each arrow click.
+function pendingRestore(t) {
+  return !!t?.batch?.index
+}
+function reviewText(t) {
+  return pendingRestore(t) ? t.batch.text : documentValue(t)
+}
+function updateRecoveryUI(t) {
+  const b = t.batch
+  $('#restoreControls').hidden = !b
+  $('#undoPart').disabled = $('#undoAll').disabled =
+    !!t.review?.busy || !b?.index
+  $('#redoPart').disabled = !!t.review?.busy || !b || b.index === b.steps.length
+  $('#exportDoc').disabled = !hasDocument(t) || !!t.pages || !!t.review
+  showSaveState()
+  statusTips()
+}
+function moveRestore(direction) {
+  const t = current,
+    b = t.batch,
+    r = t.review
+  if (!b || !r || r.busy || t.confirming || t.saving) return
+  if (direction === 0) {
+    b.index = 0
+    b.text = b.original
+  } else {
+    const step = b.steps[direction > 0 ? b.index : b.index - 1]
+    if (!step) return
+    const { start, removed, added } = step
+    b.text =
+      b.text.slice(0, start) +
+      (direction > 0 ? added : removed) +
+      b.text.slice(start + (direction > 0 ? removed : added).length)
+    b.index += direction
+  }
+  if (!b.index) dirty(t)
+  loadReview(t, r.revision, r.view, r)
+}
+$('#undoPart').onclick = () => moveRestore(-1)
+$('#redoPart').onclick = () => moveRestore(1)
+$('#undoAll').onclick = () => moveRestore(0)
+
+function requestRestore(t, b, action, protectedCopy) {
+  const dialog = $('#restoreConfirm')
+  const save = action === 'save',
+    other = action === 'change'
+  const accept = dialog.querySelector('.confirm')
+  dialog.querySelector('strong').textContent = save
+    ? '确认恢复内容并保存文件？'
+    : other
+      ? '确认上一版本的恢复内容？'
+      : '确认恢复内容并退出对比？'
+  dialog.querySelector('p').textContent =
+    basename(t.path) +
+    ' · 已从「' +
+    b.label +
+    '」恢复 ' +
+    b.index +
+    ' 处。' +
+    (other ? '确认后将开始从另一版本恢复。' : '')
+  accept.textContent = save ? '确认并保存' : other ? '确认并继续' : '确认并退出'
+  const check = dialog.querySelector('input'),
+    warning = dialog.querySelector('.warning')
+  check.checked = false
+  check.parentElement.hidden = protectedCopy
+  check.onchange = () => {
+    warning.textContent =
+      (save ? '保存后将写入文件。' : '') +
+      (protectedCopy
+        ? '恢复前的内容已保留在本地版本中。'
+        : check.checked
+          ? '将保留恢复前的本地版本。'
+          : '确认后将清除临时快照。若没有其他备份，恢复前的内容将丢失，且无法撤销本次恢复。')
+    warning.classList.toggle('danger', !protectedCopy && !check.checked)
+  }
+  check.onchange()
+  return new Promise((resolve) => {
+    dialog.returnValue = ''
+    dialog.onclose = () =>
+      resolve(
+        dialog.returnValue === 'accept' ? { backup: check.checked } : null,
+      )
+    dialog.showModal()
+    dialog.querySelector('.cancel').focus()
+  })
+}
+async function confirmRestore(t, action) {
+  if (!pendingRestore(t)) return true
+  if (t.confirming || t.saving || $('#restoreConfirm').open) return false
+  if (t !== current) activate(t)
+  const b = t.batch
+  t.confirming = true
+  try {
+    const versions = await call('snapshots', t.path, b.original)
+    const answer = await requestRestore(
+      t,
+      b,
+      action,
+      versions.some((v) => v.same),
+    )
+    if (!answer || b !== t.batch) return false
+    studio.validate(t, b.original)
+    if (answer.backup) await call('snapshot', t.path, b.original, '')
+    studio.validate(t, b.original)
+    if (action !== 'save') await applyRestore(t, b, false, action === 'change')
+    return true
+  } catch (e) {
+    notice(e)
+    return false
+  } finally {
+    t.confirming = false
+  }
+}
+async function applyRestore(t, b, alreadySaved = false, changing = false) {
+  if (
+    !alreadySaved &&
+    !changing &&
+    t.external &&
+    b.revision === 'disk' &&
+    b.text === b.source
+  ) {
     const data = await call('checkDisk', t.path, t.page)
-    verify()
-    if (!data || data.pages || normalizeText(data.text) !== text)
-      throw Error('磁盘已变更，请重新对比')
-    endReview(t)
+    if (!data || data.pages || normalizeText(data.text) !== b.text)
+      throw Error('外部文件已变化，请重新对比')
+    delete t.batch
     await applyDisk(t, data)
-    t.external = false
+    t.preserveConflict = t.external = false
     studio.track(t, false)
     await call('finishReload', t.path, t.id, true)
     showSaveState()
-  } else {
-    studio.edit(t, r.current, patch ?? text)
-    if (patch != null && t === current) await loadReview(t, r.revision)
+    return
   }
+  if (t.external) t.preserveConflict = true
+  if (t.reviewOrigin) t.reviewOrigin.selection = null
+  if (t.language) {
+    ensureSource(t, b.text)
+    t.scroll = t.sourceView.scroll
+  } else project(t, b.text)
+  delete t.batch
+  if (!alreadySaved) dirty(t)
+  else studio.scheduleBackup(t)
+}
+async function restoreReview(r, patch) {
+  const t = current
+  if (!canRestore(t, r) || t.confirming || patch == null || patch === r.current)
+    return
+  function verify() {
+    if (
+      t !== current ||
+      !canRestore(t, r) ||
+      t.path !== r.file ||
+      reviewText(t) !== r.current
+    )
+      throw Error('版本已变化，请重新对比')
+    studio.validate(t, t.batch?.original ?? r.current)
+  }
+  verify()
+  if (
+    r.revision === 'disk' &&
+    normalizeText(await call('diskText', t.path)) !== r.text
+  )
+    throw Error('文件已变更，请重新对比')
+  verify()
+  if (
+    t.batch &&
+    (t.batch.revision !== r.revision || t.batch.source !== r.text)
+  ) {
+    if (!(await confirmRestore(t, 'change'))) return
+    if (!pendingRestore(t)) delete t.batch
+    if (t.review !== r) return
+    verify()
+  }
+  const b = (t.batch ??= {
+    original: r.current,
+    source: r.text,
+    revision: r.revision,
+    label: r.options.find((x) => x[0] === r.revision)[1],
+    steps: [],
+    index: 0,
+  })
+  clearTimeout(t.timer)
+  let start = 0,
+    end = 0
+  while (start < patch.length && patch[start] === r.current[start]) start++
+  while (
+    end < Math.min(patch.length, r.current.length) - start &&
+    patch.at(-1 - end) === r.current.at(-1 - end)
+  )
+    end++
+  b.steps.splice(b.index++, Infinity, {
+    start,
+    removed: r.current.slice(start, r.current.length - end),
+    added: patch.slice(start, patch.length - end),
+  })
+  b.text = patch
+  await loadReview(t, r.revision, 'latest', r)
 }
 $('#diskStatus').onclick = () => {
   if (current.review) loadReview(current, 'disk', 'latest')

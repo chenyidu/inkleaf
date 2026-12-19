@@ -116,7 +116,7 @@ async function compareBase(file, revision, page) {
       'log',
       '-20',
       '--no-show-signature',
-      '--format=%H%x09%as%x09%s',
+      '--format=%H%x09%aI%x09%s',
       head,
       '--',
       name,

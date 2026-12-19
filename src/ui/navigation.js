@@ -514,7 +514,6 @@ window.oncontextmenu = (e) => {
       e.target.closest('a[href]')?.getAttribute('href')
     const table = t.body?.contains(e.target) && e.target.closest('table')
     const text = exportable ? documentValue(t) : ''
-    const range = exportable ? author.selection(t, text) : null
     const image = img && author.imageAt(t, text, img)
     studio.guard(async () => {
       const key = await call(
@@ -523,7 +522,7 @@ window.oncontextmenu = (e) => {
         overlay ? null : !!cfg.invisibles,
         readOnly,
         {
-          ...reviewMenu(t),
+          conflict: !!(review && t.external && !t.pages),
           exportable,
           md,
           link: !!href,
@@ -533,8 +532,6 @@ window.oncontextmenu = (e) => {
         },
       )
       if (!key || current !== t || t.review !== review) return
-      if (key === 'restoreView' || key === 'restoreComparison')
-        return restoreReview(review, undefined, key === 'restoreView')
       if (key === 'keepMine' || key === 'saveMine')
         return save(t, key === 'saveMine')
       if (key === 'undo' || key === 'redo') {
@@ -553,7 +550,6 @@ window.oncontextmenu = (e) => {
       if (key === 'links' || key === 'images')
         return author.links(key === 'images', readOnly)
       if (key.endsWith('Image')) return author.imageAction(t, text, image, key)
-      return publishDocument.open(key, t, text, range)
     })()
   }
 }
@@ -576,6 +572,7 @@ window.addEventListener(
       !current ||
       e.target.closest?.('#aiPanel, #aiInline, #aiReview') ||
       $('dialog[open]') ||
+      (e.key === 'Escape' && $('.inkMenu:popover-open')) ||
       tabMenu.matches(':popover-open') ||
       e.isComposing
     )
@@ -596,6 +593,17 @@ window.addEventListener(
       e.preventDefault()
       e.stopPropagation()
       moveHit(e.shiftKey ? -1 : 1)
+      return
+    }
+    if (
+      current.review &&
+      (e.ctrlKey || e.metaKey) &&
+      ['z', 'y'].includes(key) &&
+      !e.target.closest('input,textarea')
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      moveRestore(key === 'y' || e.shiftKey ? 1 : -1)
       return
     }
     if (current.review && key === 'f7') {
@@ -623,8 +631,8 @@ window.addEventListener(
         ? $('#full').onclick
         : e.ctrlKey || e.metaKey
           ? {
-              d: compare,
-              e: cycleMode,
+              d: e.shiftKey ? createVersion : compare,
+              e: current.review ? () => endReview(current) : cycleMode,
               n: () => create(),
               t: home,
               o: $('#open').onclick,
@@ -661,6 +669,7 @@ async function init() {
   stars = data.stars || []
   apply()
   home()
+  studio.backupPolicy(await call('versionOptions'))
   if (cfg.restore && data.session?.length) {
     await openFiles(data.session, true)
     const last = tabs.find((t) => t.path === data.active)

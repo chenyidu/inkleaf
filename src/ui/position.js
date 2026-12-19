@@ -67,6 +67,55 @@ function matchBlocks(blocks, nodes, visit) {
   }
 }
 
+// Lute collapses runs of blank lines when parsing Markdown. In the live
+// editor a paragraph boundary accounts for one blank line, and each further
+// Enter produces an empty paragraph. Recreate only top-level source gaps.
+function paragraphGaps(text, blocks, visit) {
+  if (!/\n{3}/.test(text)) return
+  const lines = text.split('\n')
+  for (let i = 1; i < blocks.length; i++) {
+    const start = blocks[i - 1].map[1],
+      end = blocks[i].map[0]
+    if (end - start < 2 || end - start > 4096) continue
+    if (lines.slice(start, end).every((line) => line === ''))
+      visit(i, start + 1, end)
+  }
+}
+function editorBlocks(text) {
+  const blocks = sourceBlocks(text)
+  const result = []
+  let cursor = 0
+  paragraphGaps(text, blocks, (i, start, end) => {
+    while (cursor < i) result.push(blocks[cursor++])
+    for (let line = start; line < end; line++)
+      result.push({ tag: 'p', map: [line, line + 1], children: [] })
+  })
+  return result.concat(blocks.slice(cursor))
+}
+function restoreParagraphGaps(root, text) {
+  if (!/\n{3}/.test(text)) return false
+  const blocks = sourceBlocks(text)
+  const nodes = new Map()
+  matchBlocks(blocks, [...root.children], (block, node) =>
+    nodes.set(block, node),
+  )
+  let changed = false
+  paragraphGaps(text, blocks, (i, start, end) => {
+    const left = nodes.get(blocks[i - 1]),
+      right = nodes.get(blocks[i])
+    if (!left || !right || left.nextElementSibling !== right) return
+    const fragment = document.createDocumentFragment()
+    for (let line = start; line < end; line++) {
+      const p = document.createElement('p')
+      p.dataset.block = '0'
+      fragment.append(p)
+    }
+    right.before(fragment)
+    changed = true
+  })
+  return changed
+}
+
 function indexPreview(t, text, watch = true) {
   const points = []
   const add = (line, node, edge) => {
@@ -78,7 +127,7 @@ function indexPreview(t, text, watch = true) {
   const nodes = [...t.body.children]
   if (t.indexText !== text || !t.indexBlocks) {
     t.indexText = text
-    t.indexBlocks = sourceBlocks(text)
+    t.indexBlocks = editorBlocks(text)
   }
   matchBlocks(t.indexBlocks, nodes, ({ map, children }, node) => {
     add(map[0], node, 'top')

@@ -1403,7 +1403,6 @@
       return
     }
     review.clear()
-    if (t.path) call('snapshot', t.path, r.text, 'AI 写入前').catch(notice)
     const insert = raw ?? turns.at(-1).answer
     if (usesSource(t)) {
       t.sourceView.replaceMatches([

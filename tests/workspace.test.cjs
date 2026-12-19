@@ -71,18 +71,60 @@ const fs = require('node:fs'),
     await p.keyboard.press('Control+d')
     await p.waitForSelector('#base:enabled')
     assert.equal(await p.inputValue('#base'), 'none')
+    const ids = await p.evaluate(async () => {
+      const text = documentValue(current)
+      const snap = (value) => call('snapshot', current.path, value, '测试版本')
+      return [
+        await snap(text),
+        await snap(text + ' '),
+        await snap(text.replace(/\n/g, '\r\n')),
+      ]
+    })
+    await p.click('#diffClose')
+    await p.keyboard.press('Control+d')
+    await p.waitForSelector('#base:enabled')
+    for (const menu of ['#viewVersion', '#base']) {
+      const values = await p
+        .locator(menu + ' optgroup[label="手动创建"] option')
+        .evaluateAll((opts) => opts.map((o) => o.value))
+      assert.deepEqual(values, ids.slice().reverse())
+      assert.deepEqual(
+        await p
+          .locator(menu + ' option:disabled')
+          .evaluateAll((opts) => opts.map((o) => o.value)),
+        [ids[2], ids[0]],
+      )
+    }
+    await p.click('#diffClose')
     await p.evaluate(() =>
-      call('snapshot', current.path, documentValue(current), '保存前'),
+      studio.edit(
+        current,
+        documentValue(current),
+        documentValue(current) + ' ',
+      ),
+    )
+    await p.keyboard.press('Control+d')
+    await p.waitForSelector('#base:enabled')
+    assert.deepEqual(
+      await p
+        .locator('#base optgroup[label="手动创建"] option:enabled')
+        .evaluateAll((opts) => opts.map((o) => o.value)),
+      [ids[2], ids[0]],
     )
     await p.click('#diffClose')
+    await p.evaluate(() =>
+      studio.edit(
+        current,
+        documentValue(current),
+        documentValue(current).slice(0, -1),
+      ),
+    )
     await p.evaluate(() => setMode(current, 'edit'))
     await app.evaluate(({ Menu }) => {
       const popup = Menu.prototype.popup
       Menu.prototype.popup = function () {
         Menu.prototype.popup = popup
-        global.formats = this.items
-          .find((i) => i.label === '导出')
-          .submenu.items.map((i) => i.label)
+        global.formats = this.items.some((i) => i.label === '导出')
         this.items.find((i) => i.label === '检查失效链接').click()
       }
     })
@@ -93,12 +135,13 @@ const fs = require('node:fs'),
     )
     await p.getByText(/2 个本地目标 · 1 处失效/).waitFor()
     await close()
-    assert.deepEqual(await app.evaluate(() => global.formats), [
-      'Word',
-      'PDF',
-      'HTML',
-      'PNG',
-    ])
+    assert.equal(await app.evaluate(() => global.formats), false)
+    await p.click('#exportDoc')
+    assert.deepEqual(
+      await p.locator('#exportChoices button').allTextContents(),
+      ['Word', 'PDF', 'HTML', 'PNG'],
+    )
+    await p.keyboard.press('Escape')
     await p.locator('nav button').first().click()
     await p.click('section .batchHeadings')
     assert.equal(await p.locator('dialog[open]').count(), 0)
@@ -320,9 +363,9 @@ const fs = require('node:fs'),
     )
     await again.keyboard.press('Control+d')
     await again.waitForSelector('#base:enabled')
-    assert.ok(await again.locator('#base optgroup[label="本地历史"]').count())
+    assert.ok(await again.locator('#base optgroup[label="手动创建"]').count())
     const local = await again
-      .locator('#viewVersion optgroup[label="本地历史"] option')
+      .locator('#viewVersion optgroup[label="手动创建"] option')
       .first()
       .getAttribute('value')
     await again.selectOption('#viewVersion', local)
@@ -331,18 +374,42 @@ const fs = require('node:fs'),
       await again.evaluate(() => documentValue(current)),
       '改动' + before,
     )
+    assert.ok(
+      await again
+        .locator('#base option:checked')
+        .evaluate((o) => o.value === 'none'),
+    )
+    assert.deepEqual(
+      await again
+        .locator('#base option:disabled')
+        .evaluateAll((opts) => opts.map((o) => o.value)),
+      [local],
+    )
     await again.selectOption('#viewVersion', 'disk')
     await again.waitForSelector('#viewVersion:enabled')
     assert.equal(await again.inputValue('#base'), 'none')
     again.on('dialog', (d) => d.accept())
     await app.evaluate(({ Menu }) => {
       const popup = Menu.prototype.popup
-      Menu.prototype.popup = function () {
+      Menu.prototype.popup = function ({ callback }) {
         Menu.prototype.popup = popup
-        this.items.find((i) => i.label === '恢复查看版本…').click()
+        global.hasRestore = this.items.some((i) => i.label.includes('恢复'))
+        callback()
       }
     })
     await again.locator('#reviewSurface article').click({ button: 'right' })
+    assert.equal(await app.evaluate(() => global.hasRestore), false)
+    await again.selectOption('#viewVersion', 'latest')
+    await again.waitForSelector('#base:enabled')
+    assert.ok(await again.locator('#base option[value=disk]').isEnabled())
+    await again.selectOption('#base', 'disk')
+    await again.click('#reviewSplit:enabled')
+    await again.click('.restoreHunk')
+    await again.waitForFunction(
+      () => !current.review.busy && !current.review.different,
+    )
+    await again.click('#diffClose')
+    await again.click('#restoreConfirm .confirm')
     await again.waitForFunction(() => !current.review)
     assert.equal(await again.evaluate(() => documentValue(current)), before)
     assert.equal(fs.readFileSync(file, 'utf8'), source)
@@ -356,11 +423,97 @@ const fs = require('node:fs'),
     await again.waitForSelector('#annotations button')
     await again.keyboard.press('F7')
     await again.click('#note .restorePart')
+    await again.waitForSelector('#base:enabled')
+    await again.click('#diffClose')
+    await again.click('#restoreConfirm .confirm')
     await again.waitForFunction(
       (text) => documentValue(current) === text,
       before,
     )
     assert.equal(fs.readFileSync(file, 'utf8'), source)
+    const demo = path.join(root, 'versions.txt')
+    fs.writeFileSync(demo, 'A')
+    await again.evaluate((p) => openFiles([p]), demo)
+    const list = () =>
+      again.evaluate(() =>
+        call('snapshots', current.path, documentValue(current)),
+      )
+    async function createLocal(description) {
+      await again.keyboard.press('Control+Shift+d')
+      await again.fill('#versionName input', description)
+      await again.keyboard.press('Enter')
+      await again.waitForSelector('#versionName', { state: 'hidden' })
+      await again.waitForFunction(
+        () => $('#toast').textContent === '已创建本地版本',
+      )
+      await again.evaluate(() => ($('#toast').textContent = ''))
+      assert.equal((await list())[0].description, description)
+    }
+    await createLocal('第一版')
+    const first = (await list())[0]
+    await createLocal('更新说明')
+    const updated = await list()
+    assert.equal(updated.length, 1)
+    assert.ok(updated[0].time > first.time)
+    await again.evaluate(() => studio.edit(current, 'A', 'B'))
+    await createLocal('第二版')
+    assert.equal(fs.readFileSync(demo, 'utf8'), 'A')
+    await again.evaluate(async () => {
+      studio.edit(current, 'B', 'C')
+      await save()
+    })
+    assert.equal((await list()).length, 2)
+    await again.keyboard.press('Control+d')
+    await again.waitForSelector('#base:enabled')
+    await again.click('#base')
+    await again
+      .locator('#versionChoices button')
+      .filter({ hasText: '更新说明' })
+      .click()
+    await again.click('#reviewSplit:enabled')
+    await again.click('.restoreHunk')
+    await again.waitForSelector('#undoPart:enabled')
+    assert.equal(await again.evaluate(() => reviewText(current)), 'A')
+    await again.keyboard.press('Control+w')
+    await again.waitForSelector('#restoreConfirm[open]')
+    await again.keyboard.press('Escape')
+    await again.waitForFunction(
+      () => !current.closing && pendingRestore(current),
+    )
+    await again.selectOption('#base', (await list())[0].id)
+    await again.click('.restoreHunk')
+    await again.waitForSelector('#restoreConfirm[open]')
+    assert.match(await again.innerText('#confirmTitle'), /上一版本/)
+    await again.keyboard.press('Escape')
+    assert.equal(await again.evaluate(() => reviewText(current)), 'A')
+    await again.click('.restoreHunk')
+    await again.click('#restoreConfirm .confirm')
+    await again.waitForFunction(
+      () => current.batch?.text === 'B' && !current.review.busy,
+    )
+    assert.equal(fs.readFileSync(demo, 'utf8'), 'C')
+    await again.keyboard.press('Control+s')
+    await again.waitForSelector('#restoreConfirm[open]')
+    assert.match(await again.innerText('#restoreConfirm'), /已保留在本地版本/)
+    await again.click('#restoreConfirm .confirm')
+    await again.waitForFunction(
+      () => !current.saving && !current.batch && !current.review.busy,
+    )
+    assert.equal(fs.readFileSync(demo, 'utf8'), 'B')
+    assert.equal((await list()).length, 2)
+    await again.keyboard.press('Control+d')
+    await again.waitForFunction(
+      () => current.mode === 'source' && !current.review,
+    )
+    await again.evaluate(() => {
+      studio.backupPolicy({ enabled: true, minutes: 0.005 })
+      setAuto(true)
+      studio.edit(current, 'B', 'D')
+    })
+    await again.waitForFunction(() => !current.dirty)
+    assert.equal((await list())[0].manual, false)
+    assert.equal((await list()).length, 3)
+    assert.equal(fs.readFileSync(demo, 'utf8'), 'D')
     console.log(
       'PASS versions, recovery, headings, links, workspace search, ignore, batch undo, conflicts, image deduplication and exports',
     )

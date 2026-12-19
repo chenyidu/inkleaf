@@ -360,14 +360,27 @@ async function checkTypography() {
   const txt = file('live.txt')
   fs.writeFileSync(txt, 'first')
   await open('live.txt')
+  const localHistory = () => p.evaluate(() => call('snapshots', current.path))
+  await p.evaluate(async () => {
+    await call('snapshot', current.path, 'older', '旧版本')
+    await call('snapshot', current.path, 'backup')
+    await save()
+  })
+  assert.equal((await localHistory()).length, 2)
   fs.unlinkSync(txt)
   await p.waitForFunction(() => current.external)
   assert.equal(await text(), 'first')
   fs.writeFileSync(txt, 'other')
   await p.waitForFunction(() => documentValue(current) === 'other')
+  assert.deepEqual(await localHistory(), [])
+  await p.evaluate(() => call('snapshot', current.path, 'new', '新版本'))
   fs.writeFileSync(txt, 'third')
   await p.waitForFunction(() => documentValue(current) === 'third')
   assert.ok(await p.evaluate(() => save()))
+  assert.deepEqual(
+    (await localHistory()).map((r) => r.description),
+    ['新版本'],
+  )
   await open('events.log')
   const size = await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0]

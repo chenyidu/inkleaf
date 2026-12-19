@@ -27,6 +27,7 @@ function project(t, text, clearStack = true) {
   if (text === t.raw && t.editor.getValue() === t.baseline) return
   t.undoProjection = null
   t.editor.setValue(text, clearStack)
+  if (restoreParagraphGaps(t.body, text) && clearStack) t.editor.clearStack()
   t.raw = text
   t.baseline = t.editor.getValue()
   t.serialized = null
@@ -86,7 +87,7 @@ function ensureSource(t, text) {
 function reflectMode(t) {
   window.dispatchEvent(new Event('document-mode'))
   queueWhitespace()
-  const index = modes.indexOf(t.mode || 'edit')
+  const index = t.review ? -1 : modes.indexOf(t.mode || 'edit')
   modeButtons.forEach((id, i) => {
     const button = $('#' + id)
     button.hidden =
@@ -112,8 +113,8 @@ function reflectMode(t) {
 }
 function setMode(t, mode, focus = true) {
   if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
+  if (t.review) return endReview(t, mode)
   if (t.language) return textMode(t, mode, focus)
-  if (t.review && mode !== 'reading') endReview(t)
   const keepFind = t === current && !findBar.hidden
   if (keepFind) hideFind()
   const text = documentValue(t)

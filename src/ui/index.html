@@ -47,6 +47,7 @@
     <script defer src="updates.js"></script>
     <script defer src="tips.js"></script>
     <script defer src="studio.js"></script>
+    <script defer src="versions.js"></script>
     <script defer src="workspace.js"></script>
     <script defer src="author.js"></script>
     <script defer src="export.js"></script>
@@ -101,6 +102,9 @@
       >
         AI
       </button>
+      <button id="exportDoc" title="导出" aria-haspopup="menu">
+        <i data-lucide="file-output"></i>
+      </button>
       <button id="settings" title="设置"><i data-lucide="settings"></i></button>
       <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
       <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
@@ -128,6 +132,15 @@
         <div id="reviewModes" role="group" aria-label="差异展示">
           <button id="reviewNotes">批注</button>
           <button id="reviewSplit" title="按源码行左右对比">分屏</button>
+        </div>
+        <div id="restoreControls" hidden>
+          <button id="undoPart" title="撤销上次恢复 Ctrl+Z">
+            <i data-lucide="undo-2"></i>
+          </button>
+          <button id="redoPart" title="重做恢复 Ctrl+Y">
+            <i data-lucide="redo-2"></i>
+          </button>
+          <button id="undoAll" title="撤销本次全部恢复">全部撤销</button>
         </div>
         <span id="reviewStatus" role="status"></span>
         <button id="diffPrev" title="上一处 Shift+F7">
@@ -794,5 +807,35 @@
     <dialog id="zoom"><img /></dialog>
     <div id="toast" hidden></div>
     <dialog id="studio" closedby="any"></dialog>
+
+    <div id="exportChoices" class="inkMenu" popover role="menu"></div>
+    <div id="versionChoices" class="inkMenu" popover role="listbox"></div>
+    <div id="manageVersion" class="inkMenu" popover></div>
+    <dialog id="versionName" aria-label="版本说明">
+      <form method="dialog">
+        <input
+          autofocus
+          maxlength="120"
+          placeholder="版本说明（可选）"
+          aria-label="版本说明"
+        />
+        <div>
+          <button type="button">取消</button
+          ><button value="accept" class="confirm">创建版本</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="restoreConfirm" aria-labelledby="confirmTitle">
+      <form method="dialog">
+        <strong id="confirmTitle"></strong>
+        <p></p>
+        <section class="warning"></section>
+        <label><input type="checkbox" />将恢复前的内容保留为本地版本</label>
+        <div>
+          <button class="cancel" autofocus value="cancel">取消</button
+          ><button value="accept" class="confirm"></button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

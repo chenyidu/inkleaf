@@ -80,7 +80,7 @@ function aiRangeMarkdown(t, range, text) {
   const a = children.indexOf(topNode(range.startContainer)),
     b = children.indexOf(topNode(range.endContainer))
   if (a >= 0 && b >= a && text.length < 1000000) {
-    const blocks = sourceBlocks(text)
+    const blocks = editorBlocks(text)
     if (blocks.length === children.length) {
       const raw = text
         .split('\n')
@@ -124,7 +124,7 @@ function aiRangeMarkdown(t, range, text) {
   // a complete block range round-trips to the same Markdown.
   if (r.startContainer === t.body && r.endContainer === t.body) {
     const nodes = [...t.body.children]
-    const blocks = sourceBlocks(text)
+    const blocks = editorBlocks(text)
     const from = nodes.indexOf(t.body.childNodes[r.startOffset])
     const to = nodes.indexOf(t.body.childNodes[r.endOffset - 1])
     if (from >= 0 && to >= from && blocks.length === nodes.length) {

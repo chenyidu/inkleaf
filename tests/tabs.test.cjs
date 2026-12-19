@@ -89,6 +89,12 @@ let app
   await page.locator('.cm-content').click()
   await page.keyboard.insertText('local')
   await page.evaluate((paths) => openFiles(paths), files.slice(1))
+  const history = () => page.evaluate((p) => call('snapshots', p), files[0])
+  await page.evaluate(async (p) => {
+    await call('snapshot', p, 'early', '旧文件')
+    await call('snapshot', p, 'later')
+  }, files[0])
+  assert.equal((await history()).length, 2)
   // Stub the OS dialog and trash API. Never send a real file to the recycle bin.
   await app.evaluate(({ dialog, shell }) => {
     global.dialogs = []
@@ -119,6 +125,7 @@ let app
     prompt.detail.includes(files[0]) && prompt.detail.includes('未保存'),
   )
   assert.deepEqual(await app.evaluate(() => global.trashed), [])
+  assert.equal((await history()).length, 2)
   await app.evaluate(() => {
     global.answer = 1
     global.failTrash = true
@@ -129,6 +136,7 @@ let app
     document.querySelector('#toast').textContent.includes('删除失败'),
   )
   assert.deepEqual(await paths(), files)
+  assert.equal((await history()).length, 2)
   await app.evaluate(() => {
     global.failTrash = false
   })
@@ -145,6 +153,19 @@ let app
       files,
     ),
   )
+  fs.renameSync(files[0], files[0] + '.trashed')
+  fs.writeFileSync(files[0], 'value: 1')
+  await page.evaluate((p) => openFiles([p]), files[0])
+  assert.deepEqual(await history(), [])
+  await page.keyboard.press('Control+d')
+  await page.waitForSelector('#base:enabled')
+  assert.equal(
+    await page.locator('#comparison option[value$=".snap"]').count(),
+    0,
+  )
+  await page.keyboard.press('Control+d')
+  await page.keyboard.press('Control+w')
+  await waitCount(2)
   await close(0, 'current')
   await waitCount(1)
   assert.deepEqual(await paths(), [files[2]])

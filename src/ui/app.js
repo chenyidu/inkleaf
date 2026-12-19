@@ -278,11 +278,12 @@ function persist() {
         tabSize: t.tabSize,
         page: t.page,
         mode:
-          t.languageOverride && !t.reading
+          t.reviewOrigin?.mode ??
+          (t.languageOverride && !t.reading
             ? t.fileLanguage
               ? 'source'
               : 'edit'
-            : t.mode,
+            : t.mode),
         top: t.restoreTop || t.scroll?.scrollTop || 0,
       })),
   })
@@ -356,7 +357,7 @@ function showSaveState() {
   $('#diskStatus').hidden = !current?.external
   b.textContent = !cfg.auto
     ? '自动保存：关'
-    : current?.external
+    : current?.external || pendingRestore(current)
       ? '自动保存已暂停'
       : current?.saveError
         ? '保存失败'
@@ -383,6 +384,7 @@ function setAuto(enabled) {
 $('#autosave').onclick = () => setAuto(!cfg.auto)
 async function flushAuto(t) {
   if (
+    pendingRestore(t) ||
     !cfg.auto ||
     !hasDocument(t) ||
     t.pages ||
@@ -464,7 +466,13 @@ function count() {
     : ''
 }
 function modified(t, value = documentValue(t)) {
-  return value !== t.savedText || !!t.targetEol || !!t.targetEncoding
+  // A partial restore can equal the last save while other external changes remain.
+  return (
+    value !== t.savedText ||
+    !!t.targetEol ||
+    !!t.targetEncoding ||
+    !!(t.external && t.preserveConflict)
+  )
 }
 function dirty(t) {
   if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
@@ -637,6 +645,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.raw = normalizeText(t.text)
           t.savedText = t.draft ? '' : t.raw
           t.undoProjection = null
+          if (restoreParagraphGaps(t.body, t.raw)) v.clearStack()
           t.baseline = v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
@@ -733,12 +742,15 @@ function openFiles(paths, restore = false) {
 async function save(t = current, as = false, automatic = false) {
   if (!hasDocument(t) || t.pages || t.trashing || t.switchingLanguage)
     return false
+  if (t.confirming) return false
+  const batch = pendingRestore(t) ? t.batch : null
+  if (batch && (automatic || !(await confirmRestore(t, 'save')))) return false
   if (t.saving) {
     const ok = await t.saving
     if (!as && (!t.dirty || t.saveError || !ok)) return ok
   }
   clearTimeout(t.timer)
-  const value = documentValue(t),
+  const value = batch?.text ?? documentValue(t),
     old = t.path,
     targetEol = t.targetEol,
     targetEncoding = t.targetEncoding
@@ -759,14 +771,18 @@ async function save(t = current, as = false, automatic = false) {
         if (automatic) t.saveError = true
         return false
       }
+      if (batch) await applyRestore(t, batch, true)
       delete t.draft
       if (t.targetEol === targetEol) delete t.targetEol
       if (t.targetEncoding === targetEncoding) delete t.targetEncoding
+      t.preserveConflict = false
       t.external = false
       t.saveError = false
       t.saved = automatic
       if (old && old !== result.path) await call('release', old)
       if (old !== result.path) {
+        clearTimeout(t.backupTimer)
+        delete t.backupTimer
         t.fileLanguage = result.language
         t.languageOverride = false
         const live = documentValue(t)
@@ -814,6 +830,7 @@ async function save(t = current, as = false, automatic = false) {
   return t.saving
 }
 async function mayClose(t) {
+  if (pendingRestore(t) && !(await endReview(t))) return false
   if (t.switchingLanguage) return false
   if (t.saving) await t.saving
   if (hasDocument(t) && !t.pages) t.dirty = modified(t)
@@ -886,6 +903,7 @@ function openTabMenu(event, t) {
       !hasDocument(t)
     )
       return
+    if (pendingRestore(t) && !(await endReview(t))) return
     t.closing = t.trashing = true
     clearTimeout(t.timer)
     t.pane.inert = true
@@ -919,6 +937,7 @@ async function closeTab(t) {
   removeTab(t)
 }
 function removeTab(t) {
+  clearTimeout(t.backupTimer)
   studio.track(t, false)
   const i = tabs.indexOf(t)
   if (i < 0) return
@@ -1007,7 +1026,7 @@ async function reloadDisk(t, reopen) {
     t.loadingPage ||
     t.closing ||
     !hasDocument(t)
-  if (reopen && (t.reloading || busy() || modified(t))) {
+  if (reopen && (pendingRestore(t) || t.reloading || busy() || modified(t))) {
     notice('请在文档保存完成后重新打开')
     return
   }
@@ -1023,16 +1042,18 @@ async function reloadDisk(t, reopen) {
       return queueReload(t)
     }
     if (reopen && modified(t)) throw Error('请先保存编辑')
-    if (data && !t.pages && modified(t)) {
+    if (data && !t.pages && (pendingRestore(t) || modified(t))) {
       throw Error('有未保存的编辑，已暂停自动保存。请另存或手动保存。')
     }
     const resume = t.external && !data
+    t.preserveConflict = false
     t.external = false
     if (resume) {
       dirty(t)
       if (t.review) loadReview(t, t.review.revision)
     }
     if (data) {
+      delete t.batch
       await applyDisk(t, data)
       accepted = true
     }
@@ -1067,6 +1088,8 @@ async function applyDisk(t, data) {
   const top = t.restoreTop || t.scroll.scrollTop
   if (searching) hideFind()
   clearTimeout(t.timer)
+  clearTimeout(t.backupTimer)
+  delete t.backupTimer
   const previous = t.language
   t.fileLanguage = data.language
   if (data.pages) t.languageOverride = false

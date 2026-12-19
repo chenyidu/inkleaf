@@ -233,8 +233,6 @@ function workspace() {
             )
           )
             return
-          for (const { t, text } of buffers)
-            if (t.path) await call('snapshot', t.path, text, '全局替换前')
           for (const { t, text } of buffers) validate(t, text)
           if (serial !== n || !p.isConnected) return
           await call('applyBatch', res.id, chosen)

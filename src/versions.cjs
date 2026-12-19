@@ -33,13 +33,17 @@ function versions(dir, storage) {
     )
   }
   for (const id of fs.readdirSync(dir)) {
-    const m = /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)\.(snap|recover)$/.exec(id)
+    const m = /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)([mu]?)\.(snap|recover)$/.exec(
+      id,
+    )
     if (m)
       rows.set(id, {
         id,
         key: m[1],
         time: +m[2],
-        draft: m[4] === 'recover',
+        manual: m[4] === 'm',
+        legacy: !m[4],
+        draft: m[5] === 'recover',
         size: fs.statSync(path.join(dir, id)).size,
       })
   }
@@ -53,12 +57,79 @@ function versions(dir, storage) {
     }
   }
   const key = (p) => hash(path.normalize(p).toLowerCase())
+  // A path may be reused. Keep the stable history key across our own
+  // atomic replacements, but never infer continuity from equal file bytes.
+  function identity(p) {
+    const stat = fs.statSync(p, { bigint: true, throwIfNoEntry: false })
+    if (stat) return hash([stat.dev, stat.ino, stat.birthtimeNs].join(':'))
+  }
+  function bind(p, identity, history) {
+    write(
+      path.join(dir, key(p) + '.ref'),
+      JSON.stringify({ identity, history }),
+    )
+  }
+  function historyKey(p, physical = identity(p)) {
+    if (!physical) return
+    const name = key(p),
+      ref = path.join(dir, name + '.ref')
+    if (fs.existsSync(ref)) {
+      try {
+        const bound = JSON.parse(fs.readFileSync(ref, 'utf8'))
+        if (bound.identity === physical) return bound.history
+      } catch (e) {
+        console.warn(e.message)
+      }
+    } else if (hasHistory(name)) {
+      // Pre-upgrade snapshots only recorded the path. Bind them once.
+      try {
+        bind(p, physical, name)
+      } catch (e) {
+        console.warn(e.message)
+        return hash(name + physical)
+      }
+      return name
+    }
+    return hash(name + physical)
+  }
+  function hasHistory(k) {
+    if (!k) return false
+    for (const r of rows.values()) if (!r.draft && r.key === k) return true
+    return false
+  }
+  function replace(p, tmp, target) {
+    const history = historyKey(p)
+    fs.renameSync(tmp, target)
+    if (hasHistory(history)) {
+      try {
+        bind(p, identity(p), history)
+      } catch (error) {
+        console.warn('无法关联本地版本', error.message)
+      }
+    }
+  }
+  function detach(p) {
+    // Also mark path-only history as detached after confirmed deletion.
+    const name = key(p)
+    if (hasHistory(name) || fs.existsSync(path.join(dir, name + '.ref')))
+      bind(p, null, null)
+  }
   const sorted = () => [...rows.values()].sort((a, b) => b.time - a.time)
   function cleanup() {
     let bytes = 0
-    const counts = new Map()
+    const counts = new Map(),
+      buckets = new Set()
     for (const r of sorted()) {
-      if (r.draft) continue
+      if (r.draft || r.manual) continue
+      const age = (Date.now() - r.time) / 3600000
+      const span = r.legacy || age < 1 ? 0 : age < 24 ? 0.5 : age < 168 ? 4 : 24
+      const bucket =
+        span && [r.key, span, Math.floor(r.time / (span * 3600000))].join(':')
+      if (bucket && buckets.has(bucket)) {
+        drop(r.id)
+        continue
+      }
+      if (bucket) buckets.add(bucket)
       const n = counts.get(r.key) || 0
       if (
         n >= prefs.count ||
@@ -84,42 +155,67 @@ function versions(dir, storage) {
       )
     })
   }
-  function put(p, text, reason, draft = false, language) {
-    if (
-      !p ||
-      excluded(p) ||
-      (!draft && !prefs.enabled) ||
-      typeof text !== 'string'
-    )
+  function put(p, text, description = null, draft = false, language) {
+    const manual = !draft && description !== null
+    if (!p || excluded(p) || typeof text !== 'string') {
+      if (manual) throw Error('文件位于排除范围，无法创建版本')
       return
+    }
+    if (!draft && !manual && !prefs.enabled) return
     if (!storage.isEncryptionAvailable())
       throw Error('系统加密不可用，未写入本地版本')
-    const k = key(p),
-      old = sorted().find(
-        (r) => !prior.has(r.id) && r.key === k && r.draft === draft,
-      )
+    const k = draft ? key(p) : historyKey(p)
+    if (!k) {
+      if (manual) throw Error('文件已删除，请先保存')
+      return
+    }
+    const old = sorted().find(
+      (r) => !prior.has(r.id) && r.key === k && r.draft === draft,
+    )
+    let replace = draft && old
     if (old && !draft) {
-      if (
-        reason === '自动备份' &&
-        Date.now() - old.time < prefs.minutes * 60000
-      )
-        return
+      let priorData
       try {
-        if (read(old.id).text === text) return old.id
-      } catch {}
+        priorData = read(old.id)
+      } catch {
+        priorData = {}
+      }
+      if (priorData.text === text) {
+        if (!manual) return old.id
+        description = description.trim() || priorData.description || ''
+        replace = old
+      }
     }
     const time = Math.max(Date.now(), (old?.time || 0) + 1)
     const id =
-      [k, time, randomUUID()].join('-') + (draft ? '.recover' : '.snap')
+      [k, time, randomUUID()].join('-') +
+      (draft ? '.recover' : manual ? 'm.snap' : 'u.snap')
     const data = storage.encryptString(
-      JSON.stringify({ p, text, reason, language }),
+      JSON.stringify({
+        p,
+        text,
+        description: manual ? description.trim() : undefined,
+        language,
+      }),
     )
     write(path.join(dir, id), data)
-    rows.set(id, { id, key: k, time, draft, size: data.length })
-    if (draft) {
-      if (old) drop(old.id)
-    } else cleanup()
+    rows.set(id, { id, key: k, time, draft, manual, size: data.length })
+    if (replace) drop(replace.id)
+    if (!draft) cleanup()
     return id
+  }
+  function describe(id, description) {
+    const row = rows.get(id)
+    if (!row || row.draft) throw Error('版本不存在')
+    const { p, text } = read(id)
+    const data = storage.encryptString(
+      JSON.stringify({ p, text, description: description.trim() }),
+    )
+    const next = row.manual ? id : id.replace(/u?\.snap$/, 'm.snap')
+    write(path.join(dir, next), data)
+    if (next !== id) drop(id)
+    rows.set(next, { ...row, id: next, manual: true, size: data.length })
+    return next
   }
   function forget(p) {
     if (p)
@@ -128,7 +224,12 @@ function versions(dir, storage) {
   }
   cleanup()
   return {
+    identity,
+    historyKey,
+    replace,
+    detach,
     put,
+    describe,
     read,
     drop,
     forget,
@@ -147,19 +248,25 @@ function versions(dir, storage) {
       }
       return { ...prefs, bytes: sorted().reduce((n, r) => n + r.size, 0) }
     },
-    list(p) {
-      return sorted()
-        .filter((r) => !r.draft && r.key === key(p))
-        .map((r) => ({
-          ...r,
-          reason: (() => {
-            try {
-              return read(r.id).reason
-            } catch {
-              return '无法读取'
-            }
-          })(),
-        }))
+    list(p, live) {
+      const fileKey = historyKey(p)
+      const current = live?.replace(/\r\n?/g, '\n')
+      const result = []
+      for (const row of sorted()) {
+        if (row.draft || row.key !== fileKey) continue
+        try {
+          const { text, description } = read(row.id)
+          result.push({
+            ...row,
+            description,
+            same:
+              current !== undefined && text.replace(/\r\n?/g, '\n') === current,
+          })
+        } catch {
+          result.push({ ...row, unavailable: true })
+        }
+      }
+      return result
     },
     recover(all = false) {
       return sorted()
@@ -167,8 +274,15 @@ function versions(dir, storage) {
         .map((r) => ({ ...r, ...read(r.id) }))
     },
     clear(p, before) {
+      const fileKey = p && historyKey(p)
       for (const r of rows.values())
-        if (!r.draft && (!p || r.key === key(p)) && r.time <= before) drop(r.id)
+        if (
+          !r.draft &&
+          !r.manual &&
+          (!p || r.key === fileKey) &&
+          r.time <= before
+        )
+          drop(r.id)
     },
   }
 }
