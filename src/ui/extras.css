@@ -1,0 +1,303 @@
+#diffRail {
+  position: absolute;
+  inset: 6px 1px 6px auto;
+  width: 9px;
+  z-index: 6;
+  pointer-events: none;
+}
+#diffRail button {
+  position: absolute;
+  pointer-events: auto;
+  width: 100%;
+  height: 6px;
+  padding: 0;
+  transform: translateY(-50%);
+  background: #db9a37;
+}
+#diffRail .add {
+  background: #27956f;
+}
+#diffRail .remove {
+  background: #d46666;
+}
+#diffRail button:hover {
+  transform: scale(1.6);
+}
+.pairRow pre mark {
+  background: #21b07844;
+  color: inherit;
+}
+.pairRow div:last-child pre mark {
+  background: #ea4c5544;
+}
+#ignoreOptions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+#comparison #ignoreOptions label {
+  flex: none;
+  min-width: 0;
+  gap: 3px;
+  cursor: pointer;
+  color: var(--fg);
+}
+#ignoreOptions input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+#ignoreOptions label:has(:checked) {
+  color: var(--accent);
+}
+.backupPicker {
+  padding: 2px 10px 10px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+#prefs .backupPicker select {
+  min-width: 0;
+  max-width: 150px;
+}
+.backupPicker input[type='search'] {
+  min-width: 130px;
+  flex: 1;
+}
+.backupRows {
+  max-height: 220px;
+  overflow: auto;
+  font-size: 12px;
+  scrollbar-width: thin;
+}
+#prefs .backupRows label {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.backupRows label:hover,
+.backupRows label:has(:checked) {
+  background: var(--active);
+}
+.backupRows label > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.backupRows small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backupRows time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+#confirmRemoval {
+  max-width: 400px;
+}
+#confirmRemoval button {
+  border: 1px solid var(--line);
+  margin-right: 8px;
+}
+#confirmRemoval [value='remove'],
+#versionFields .backupPicker .danger:enabled {
+  color: #ce4848;
+}
+#modes {
+  position: relative;
+  isolation: isolate;
+}
+#modes:before {
+  content: '';
+  position: absolute;
+  left: var(--slider-x);
+  width: var(--slider-w, 0);
+  height: 24px;
+  border-radius: 4px;
+  background: var(--active);
+  z-index: -1;
+  transition:
+    left 0.16s,
+    width 0.16s;
+}
+header #modes button.on {
+  background: transparent;
+}
+body.noLine .sourceBox :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+#toast {
+  pointer-events: auto;
+  cursor: copy;
+  user-select: text;
+}
+.blockBar .blockSize {
+  margin-left: auto;
+}
+#location,
+#count {
+  font-size: 12px;
+  white-space: nowrap;
+}
+#statusTip {
+  min-width: 0;
+}
+:root #work .chapterHidden {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #modes:before {
+    transition: none;
+  }
+}
+
+.navActions {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.navActions button {
+  width: auto;
+  flex: 1;
+  padding: 0 3px;
+  justify-content: center;
+  font-size: 12px;
+  white-space: nowrap;
+}
+section .navActions {
+  align-items: center;
+}
+section .navActions #outlineSearch {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+section .navActions button {
+  flex: none;
+  padding: 0 7px;
+}
+.chapterAction {
+  position: absolute;
+  left: calc(anchor(left) - 27px);
+  top: anchor(top);
+  width: 24px;
+  height: 26px;
+  pointer-events: auto;
+  color: var(--muted);
+  opacity: 0.65;
+  position-visibility: anchors-visible;
+}
+.chapterAction:hover,
+.chapterAction[aria-expanded='false'] {
+  color: var(--accent);
+  opacity: 1;
+  background: var(--active);
+}
+.chapterAction[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+main:has(#comparison:not([hidden])) .chapterAction {
+  display: none;
+}
+#work .vditor-reset :is(h1, h2, h3, h4, h5, h6)[data-block]::before {
+  visibility: hidden;
+}
+.blockBar,
+.blockGrip {
+  position-visibility: anchors-visible;
+}
+.chapterFold::after {
+  content: ' …';
+  color: var(--accent);
+}
+section .bucketLabel {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 10px 6px 3px;
+}
+.history .remove {
+  flex: none;
+  font-size: 12px;
+}
+.fileSearchHeader .dirView {
+  position: absolute;
+  bottom: 5px;
+  right: 0;
+  width: 44px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.fileSearchHeader:has(.dirView:not([hidden])) .directoryScope {
+  width: calc(100% - 44px);
+}
+.tab.pinned::before {
+  content: '◆';
+  font-size: 10px;
+  color: var(--accent);
+}
+#prefs h2 {
+  gap: 12px;
+}
+#settingsSearch {
+  margin-right: auto;
+  width: min(220px, 32vw);
+  font-size: 13px;
+}
+#prefs #resetPrefs {
+  width: auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#bindings strong {
+  display: block;
+  margin: 12px 0;
+  color: var(--accent);
+}
+#bindings input {
+  width: 165px;
+  text-align: center;
+  cursor: pointer;
+}
+#bindings input:focus {
+  outline: 1px solid var(--accent);
+}
+#confirmDefaults {
+  max-width: 380px;
+}
+#confirmDefaults button {
+  border: 1px solid var(--line);
+  margin-right: 8px;
+}
+#comparison #ignoreOptions label + label {
+  border: 0;
+  padding: 0;
+}
+#prefs .backupRows label > span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  #comparison {
+    padding: 4px 7px;
+    gap: 4px;
+  }
+  #comparison #ignoreOptions {
+    padding: 0 4px;
+    gap: 5px;
+  }
+}
+@media (max-width: 970px) {
+  footer #location {
+    max-width: 92px;
+    overflow: hidden;
+  }
+  footer #count {
+    display: none;
+  }
+}

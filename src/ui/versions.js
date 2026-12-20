@@ -42,35 +42,49 @@ const createVersion = studio.guard(async () => {
   await call('snapshot', path, text, description)
   notice('已创建本地版本')
 })
-function manageVersion(e, item, t, r) {
-  e.preventDefault()
-  e.stopPropagation()
-  if (!item.id.endsWith('.snap')) return
-  if (t.batch?.revision === item.id)
-    return notice('请先确认或撤销此版本的恢复操作')
-  const menu = $('#manageVersion')
-  menu.replaceChildren()
-  const refresh = async (id) => {
-    if (t.review !== r) return
-    const update = (v) => (v === item.id ? id || 'none' : v)
-    await loadReview(t, update(r.revision), update(r.view), r)
-  }
-  studio.button(menu, item.manual ? '修改说明' : '保留为手动版本', async () => {
-    menu.hidePopover()
-    const description = await versionDescription(
-      item.manual ? '保存说明' : '保留版本',
-      item.description,
+function versionActions(parent, item, t, r) {
+  const locked = t.batch?.revision === item.id
+  function action(label, help, fn) {
+    const b = studio.button(
+      parent,
+      label,
+      async () => {
+        if (current !== t || t.review !== r || t.batch?.revision === item.id)
+          return
+        $('#versionChoices').hidePopover()
+        const id = await fn()
+        if (id === undefined || t.review !== r) return
+        const update = (v) => (v === item.id ? id || 'none' : v)
+        await loadReview(t, update(r.revision), update(r.view), r)
+      },
+      'versionAction',
     )
-    if (description !== null)
-      await refresh(await call('describeVersion', item.id, description))
-  }).disabled = item.unavailable
-  studio.button(menu, '删除版本', async () => {
-    menu.hidePopover()
-    if (!confirm('永久删除该本地版本？此操作无法撤销。')) return
+    b.disabled = locked
+    b.title = locked ? '请先确认或撤销此版本的恢复操作' : help
+    return b
+  }
+  if (!item.manual) {
+    const keep = action('保留', '保留为手动版本，不参与自动清理', async () => {
+      const description = await versionDescription('保留版本', item.description)
+      if (description !== null)
+        return call('describeVersion', item.id, description)
+    })
+    if (item.unavailable) keep.disabled = true
+  }
+  action('删除', '删除本地版本', async () => {
+    if (
+      !confirm(
+        '永久删除「' +
+          [item.when, item.source, item.description]
+            .filter(Boolean)
+            .join(' · ') +
+          '」？此操作无法撤销。',
+      )
+    )
+      return
     await call('dropVersion', item.id)
-    await refresh()
-  })
-  popupAt(menu, e.clientX, e.clientY)
+    return null
+  }).classList.add('deleteVersion')
 }
 function versionChoices(select) {
   const menu = $('#versionChoices'),
@@ -82,11 +96,14 @@ function versionChoices(select) {
   let index = select.selectedIndex
   const rows = options.map((option, i) => {
     const item = r.options.find((o) => o[0] === option.value)?.[4]
-    const row = el('button', menu)
-    row.setAttribute('role', 'option')
-    row.setAttribute('aria-selected', String(option.selected))
+    const line = el('div', menu, 'versionRow')
+    const row = el('button', line, 'versionOption')
+    row.setAttribute('aria-pressed', String(option.selected))
     row.setAttribute('aria-disabled', String(option.disabled))
     row.tabIndex = -1
+    row.onfocus = () => {
+      index = i
+    }
     row.title = option.text
     if (item) {
       el('time', row, '', item.when)
@@ -100,7 +117,7 @@ function versionChoices(select) {
       el('span', row, 'desc', item.description)
       if (item.same) row.title = '与当前版本内容相同 · ' + option.text
       if (item.unavailable) row.title = '版本无法读取'
-      row.oncontextmenu = (e) => manageVersion(e, item, t, r)
+      if (item.id.endsWith('.snap')) versionActions(line, item, t, r)
     } else row.textContent = option.text
     row.onclick = () => {
       if (option.disabled || r !== t.review) return

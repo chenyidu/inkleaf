@@ -10,7 +10,12 @@ const kinds = {
   remove: ['−', '删除内容'],
 }
 let displayed, closeTimer, layoutFrame, observed
-const resizeReview = new ResizeObserver(scheduleLayout)
+const resizeReview = new ResizeObserver(() => {
+  scheduleLayout()
+  const r = current?.review
+  if (!r || r.busy || !observed) return
+  reviewRail(current, r)
+})
 function describe(node) {
   const copy = node.cloneNode(true)
   copy
@@ -66,9 +71,188 @@ function reviewFragment(t, text, historicalBody) {
   else template.innerHTML = t.editor.vditor.lute.Md2VditorDOM(text)
   return template.content
 }
+const ignoreFlags = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll('#ignoreOptions input:checked')].map((x) => [
+      x.value,
+      true,
+    ]),
+  )
+$('#ignoreOptions').onchange = () => {
+  if (!current.review) return
+  current.review.flags = ignoreFlags()
+  loadReview(current, current.review.revision)
+}
+function diffKey(s, f) {
+  if (f.space) s = s.replace(/\s/g, '')
+  return f.case ? s.toLowerCase() : s
+}
+// Retain both original slices on equal runs. Only actual changes are patchable.
+function filteredParts(before, after, f) {
+  const tokenize = (s) =>
+    (s.match(/[^\n]*\n|[^\n]+$/g) || []).map((raw, i) => ({
+      raw,
+      i,
+      key:
+        diffKey(raw.replace(/\n$/, ''), f) +
+        (f.blank || raw.endsWith('\n') ? '' : '\n'),
+    }))
+  const a = tokenize(before),
+    b = tokenize(after)
+  const keep = (x) => !f.blank || x.raw.trim()
+  const prev = a.filter(keep),
+    now = b.filter(keep)
+  const delta = Diff.diffArrays(prev, now, {
+    comparator: (x, y) => x.key === y.key,
+    timeout: 1200,
+  })
+  if (!delta) throw Error('变更过多，请选择更近的版本')
+  const out = []
+  let ai = 0,
+    bi = 0,
+    pi = 0,
+    ni = 0
+  const slice = (arr, i, end) =>
+    arr
+      .slice(i, end)
+      .map((x) => x.raw)
+      .join('')
+  function same(x, y) {
+    if (x !== ai || y !== bi)
+      out.push({
+        value: slice(b, bi, y),
+        oldValue: slice(a, ai, x),
+        count: y - bi,
+        oldCount: x - ai,
+      })
+    ai = x
+    bi = y
+  }
+  for (let i = 0; i < delta.length; i++) {
+    const part = delta[i]
+    if (!part.added && !part.removed) {
+      pi += part.count
+      ni += part.count
+      if (f.blank) {
+        // Keep matching lines opposite each other even with different-sized blank runs.
+        for (let j = part.count; j > 0; j--) {
+          const x = prev[pi - j].i,
+            y = now[ni - j].i
+          if (x - ai !== y - bi) same(x, y)
+          if (
+            j > 1 &&
+            (prev[pi - j + 1].i !== x + 1 || now[ni - j + 1].i !== y + 1)
+          )
+            same(x + 1, y + 1)
+        }
+      }
+      same(prev[pi - 1].i + 1, now[ni - 1].i + 1)
+      continue
+    }
+    const del = part.removed ? part.count : 0,
+      add = part.added ? part.count : delta[i + 1]?.added ? delta[++i].count : 0
+    same(del ? prev[pi].i : ai, add ? now[ni].i : bi)
+    if (del) {
+      pi += del
+      const end = prev[pi - 1].i + 1
+      out.push({ removed: true, value: slice(a, ai, end), count: end - ai })
+      ai = end
+    }
+    if (add) {
+      ni += add
+      const end = now[ni - 1].i + 1
+      out.push({ added: true, value: slice(b, bi, end), count: end - bi })
+      bi = end
+    }
+  }
+  same(a.length, b.length)
+  return out
+}
+function patchReviewRange(text, start, end, replacement) {
+  const prefix = text.slice(0, start),
+    suffix = text.slice(end)
+  // An ignored terminal line break can leave an insertion at an unterminated EOF.
+  if (replacement && prefix && !prefix.endsWith('\n'))
+    replacement = '\n' + replacement
+  if (replacement && suffix && !replacement.endsWith('\n')) replacement += '\n'
+  return prefix + replacement + suffix
+}
+function paintSplit(pre, a, b, isLeft) {
+  if (a == null || b == null || a.length + b.length > 5000) return
+  const pieces = Diff.diffChars(b, a, { maxEditLength: 300 })
+  if (!pieces) return
+  pre.replaceChildren()
+  for (const p of pieces) {
+    if (isLeft ? p.removed : p.added) continue
+    if (p.added || p.removed) el('mark', pre, '', p.value)
+    else pre.append(p.value)
+  }
+}
+function reviewRail(t, r) {
+  const rail = $('#diffRail')
+  const list = r.split ? r.hunks : r.changes
+  if (!list.length) return
+  const height = Math.max(1, observed.scrollHeight)
+  const positions = list.map((c) => {
+    if (c.number) return (c.number - 1) / (r.source || t.sourceView).lines()
+    const node = r.split ? c : c.anchor
+    return (
+      (node.getBoundingClientRect().top -
+        observed.getBoundingClientRect().top +
+        observed.scrollTop) /
+      height
+    )
+  })
+  positions.forEach((p, i) => {
+    const b = rail.children[i] || el('button', rail, list[i].kind || 'edit')
+    b.title = '跳转到第 ' + (i + 1) + ' 处变更'
+    b.style.top = Math.max(0, Math.min(100, 100 * p)) + '%'
+    b.onclick = () => jumpChange(1, i)
+  })
+}
+function flashPatch(t, r) {
+  if (!r.flash) return
+  const { start, added } = r.flash
+  delete r.flash
+  const line = r.viewText.slice(0, start).split('\n').length
+  const last = line + added.replace(/\n$/, '').split('\n').length - 1
+  let nodes = []
+  if (r.split) {
+    const rows = [...surface.querySelectorAll('.pairRow[data-start]')]
+    nodes = rows.filter(
+      (n) => +n.dataset.start <= last && +n.dataset.end >= line,
+    )
+    if (!nodes.length) nodes = [rows.at(-1)]
+  } else if (t.language) {
+    const view = r.source || t.sourceView
+    view.goto(Math.min(line, view.lines()))
+    return requestAnimationFrame(() => {
+      if (current === t && t.review === r) view.flash(line, last)
+    })
+  } else {
+    const blocks = readingBlocks(r.body || t.body)
+    const { ranges } = mappedBlocks(r.viewText, blocks)
+    nodes = [...ranges]
+      .filter(([, m]) => m.start < last && m.end >= line)
+      .map(([node]) => node)
+    if (!nodes.length)
+      nodes = [
+        blocks.find((b) => ranges.get(b.node)?.start >= line)?.node ||
+          blocks.at(-1)?.node,
+      ]
+  }
+  nodes[0]?.scrollIntoView({ block: 'nearest' })
+  for (const n of nodes)
+    n?.animate(
+      [{ backgroundColor: '#e8b42c88' }, { backgroundColor: 'transparent' }],
+      1600,
+    )
+}
 function diffBlocks(t, text, historicalBody, r) {
   const previous = readingBlocks(reviewFragment(t, text, historicalBody)),
     present = readingBlocks(historicalBody || t.body)
+  if (r?.filtered)
+    for (const x of [...previous, ...present]) x.key = diffKey(x.key, r.flags)
   if (r) r.blocks = { previous, present }
   // Prefer a same-position match to a repeated neighbour. Otherwise restoring
   // one duplicate can turn its sibling into an unrelated insertion/deletion.
@@ -146,11 +330,24 @@ function diffText(t, base, r) {
     oldEnd--
     end--
   }
-  const delta = Diff.diffArrays(
-    previous.slice(offset, oldEnd),
-    present.slice(offset, end),
-    { timeout: 1200 },
-  )
+  if (r.filtered) offset = 0
+  let sourceOffset = 0
+  const delta = r.filtered
+    ? r.parts.map((p) => {
+        const start = sourceOffset
+        if (!p.removed) sourceOffset += p.value.length
+        return {
+          ...p,
+          start,
+          raw: p.value,
+          value: p.value ? p.value.replace(/\n$/, '').split('\n') : [],
+        }
+      })
+    : Diff.diffArrays(
+        previous.slice(offset, oldEnd),
+        present.slice(offset, end),
+        { timeout: 1200 },
+      )
   if (!delta) throw Error('文档变更过多，请选择更近的提交。')
   const changes = []
   const block = (part) =>
@@ -182,6 +379,13 @@ function diffText(t, base, r) {
       pieces,
       number,
       count: fresh.length,
+      rawPatch: r.filtered
+        ? {
+            start: part.start,
+            end: part.start + (delta[i].added ? delta[i].raw.length : 0),
+            replacement: part.removed ? part.raw : '',
+          }
+        : null,
       atEnd: offset >= present.length,
       anchor: {
         getBoundingClientRect: () => (r.source || t.sourceView).lineBox(number),
@@ -463,13 +667,23 @@ function showSplit(r) {
         ? r.parts[++i]
         : null
     // Bound DOM size for long logs by grouping lines into chunks.
-    const chunk = r.chunk
+    const chunk =
+      changed && Math.max(old?.count || 0, next?.count || 0) < 100 ? 1 : r.chunk
     const lines = (block) =>
-      block ? block.value.replace(/\n$/, '').split('\n') : []
+      block?.value ? block.value.replace(/\n$/, '').split('\n') : []
     const a = lines(next),
-      b = lines(old)
+      b =
+        old?.oldValue !== undefined
+          ? old.oldValue
+            ? lines({ value: old.oldValue })
+            : []
+          : lines(old)
     for (let j = 0; j < Math.max(a.length, b.length); j += chunk) {
       const row = el('div', rows, changed ? 'pairRow delta' : 'pairRow')
+      if (j < a.length) {
+        row.dataset.start = left + j
+        row.dataset.end = left + Math.min(a.length, j + chunk) - 1
+      }
       if (changed && !j) {
         r.hunks.push(row)
         if (canRestore(current, r)) {
@@ -481,9 +695,7 @@ function showSplit(r) {
             () =>
               restoreReview(
                 r,
-                r.current.slice(0, start) +
-                  (old?.value || '') +
-                  r.current.slice(end),
+                patchReviewRange(r.current, start, end, old?.value || ''),
               ),
             'restoreHunk',
           )
@@ -500,6 +712,7 @@ function showSplit(r) {
         const line = el('span', cell, '', String(num + j))
         line.title = '起始行号'
         const pre = el('pre', cell, '', values.slice(j, j + chunk).join('\n'))
+        if (changed && chunk === 1) paintSplit(pre, a[j], b[j], values === a)
         if (
           changed &&
           j + chunk >= values.length &&
@@ -510,7 +723,7 @@ function showSplit(r) {
     }
     offset += next?.value.length || 0
     left += next?.count || 0
-    right += old?.count || 0
+    right += old?.oldCount ?? old?.count ?? 0
   }
   rows.scrollTop = r.splitTop || 0
   if (r.index >= 0) r.hunks[r.index]?.classList.add('focusedChange')
@@ -562,10 +775,12 @@ function syncReview(t) {
   resizeReview.disconnect()
   observed?.removeEventListener('scroll', scheduleLayout)
   for (const key of ['reviewAdded', 'reviewChanged']) CSS.highlights.delete(key)
+  $('#diffRail').replaceChildren()
   margin.replaceChildren()
   unmountReview()
   observed = null
   const r = t.review
+  updateLocationSoon()
   $('#comparison').hidden = !r
   margin.hidden = true
   $('#compare').classList.toggle('on', !!r)
@@ -577,6 +792,8 @@ function syncReview(t) {
   $('#widthGrip').hidden = !!t.home || !!r?.split
   if (t.language) t.sourceView.setReview(overlay ? [] : r?.changes || [])
   if (!r) return
+  for (const input of document.querySelectorAll('#ignoreOptions input'))
+    input.checked = !!r.flags[input.value]
   studio.fill(viewSelect, r.options)
   studio.fill(baseSelect, [
     ['none', '无', false, '对比'],
@@ -620,6 +837,11 @@ function syncReview(t) {
     if (!r.split) observed.scrollTop = r.viewTop || 0
   } else observed = t.scroll
   statusReview()
+  if (!r.busy) {
+    reviewRail(t, r)
+    flashPatch(t, r)
+  }
+  if (r.split) resizeReview.observe(observed)
   if (r.split || !r.changes.length) return
   margin.hidden = false
   const added = new Highlight(),
@@ -645,11 +867,12 @@ function syncReview(t) {
     for (const child of (r.body || t.body).children) resizeReview.observe(child)
   layoutNotes()
 }
-function jumpChange(step) {
+function jumpChange(step, target) {
   const r = current.review,
     n = reviewCount(r)
   if (!n || r.busy) return
-  const i = r.index < 0 ? (step > 0 ? 0 : n - 1) : (r.index + step + n) % n
+  const i =
+    target ?? (r.index < 0 ? (step > 0 ? 0 : n - 1) : (r.index + step + n) % n)
   if (r.split) {
     r.hunks[r.index]?.classList.remove('focusedChange')
     r.index = i
@@ -678,6 +901,8 @@ async function loadReview(
   previous = t.review,
 ) {
   const r = (t.review = {
+    flags: previous?.flags || {},
+    flash: previous?.pendingFlash,
     options: previous?.options || [latestOption],
     busy: true,
     file: t.path,
@@ -746,6 +971,13 @@ async function loadReview(
     if (t.review !== r) return
     r.text = text
     if (value === text) return
+    r.filtered = Object.keys(r.flags).length > 0
+    if (r.filtered) {
+      r.parts = filteredParts(text, value, r.flags)
+      if (!r.parts.some((x) => x.added || x.removed)) {
+        return
+      }
+    }
     r.different = true
     r.changes = t.language
       ? diffText(t, text, r)
@@ -915,6 +1147,10 @@ function blockPatch(t, r, change) {
 // Only offer a partial restore when the annotation identifies one source change.
 function localPatch(t, r, change) {
   if (t.language) {
+    if (change.rawPatch) {
+      const { start, end, replacement } = change.rawPatch
+      return patchReviewRange(r.current, start, end, replacement)
+    }
     const next = r.current ? r.current.split('\n') : []
     const index = change.atEnd ? next.length : change.number - 1
     next.splice(
@@ -928,7 +1164,7 @@ function localPatch(t, r, change) {
   if (mapped != null) return mapped
   const fallback = () =>
     change.kind === 'edit' ? undefined : blockPatch(t, r, change)
-  const parts = Diff.diffLines(r.text, r.current, { timeout: 150 })
+  const parts = r.parts ?? Diff.diffLines(r.text, r.current, { timeout: 150 })
   if (!parts) return fallback()
   let offset = 0
   const candidates = []
@@ -997,6 +1233,7 @@ function reviewText(t) {
 function updateRecoveryUI(t) {
   const b = t.batch
   $('#restoreControls').hidden = !b
+  $('#restoredCount').textContent = b?.index ? '已恢复 ' + b.index + ' 处' : ''
   $('#undoPart').disabled = $('#undoAll').disabled =
     !!t.review?.busy || !b?.index
   $('#redoPart').disabled = !!t.review?.busy || !b || b.index === b.steps.length
@@ -1181,6 +1418,7 @@ async function restoreReview(r, patch) {
     removed: r.current.slice(start, r.current.length - end),
     added: patch.slice(start, patch.length - end),
   })
+  r.pendingFlash = b.steps[b.index - 1]
   b.text = patch
   await loadReview(t, r.revision, 'latest', r)
 }

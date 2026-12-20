@@ -5,7 +5,7 @@ const hash = (data) => createHash('sha256').update(data).digest('hex')
 function versions(dir, storage) {
   fs.mkdirSync(dir, { recursive: true })
   const config = path.join(dir, 'settings.json')
-  let prefs = {
+  const defaults = {
     enabled: true,
     minutes: 5,
     days: 30,
@@ -14,6 +14,7 @@ function versions(dir, storage) {
     exclude: '',
     ignore: '',
   }
+  let prefs = { ...defaults }
   if (fs.existsSync(config))
     Object.assign(prefs, JSON.parse(fs.readFileSync(config, 'utf8')))
   const rows = new Map()
@@ -237,6 +238,11 @@ function versions(dir, storage) {
     get prefs() {
       return prefs
     },
+    reset() {
+      write(config, JSON.stringify(defaults))
+      prefs = { ...defaults }
+      return prefs
+    },
     configure(next) {
       if (next) {
         for (const k of ['minutes', 'days', 'count', 'mb'])
@@ -247,6 +253,36 @@ function versions(dir, storage) {
         cleanup()
       }
       return { ...prefs, bytes: sorted().reduce((n, r) => n + r.size, 0) }
+    },
+    // Only decrypt a bounded page on demand. Never send backup bodies to the picker.
+    backupPage(before) {
+      const records = sorted().filter((r) => !r.draft)
+      const start = before ? records.findIndex((r) => r.id === before) + 1 : 0
+      const page = records.slice(start, start + 50)
+      const items = page.map(({ id, time, size, manual }) => {
+        try {
+          const { p, description } = read(id)
+          return { id, time, size, manual, p, description }
+        } catch {
+          return { id, time, size, manual, p: '无法读取路径' }
+        }
+      })
+      return {
+        items,
+        next: start + page.length < records.length ? page.at(-1).id : null,
+      }
+    },
+    removeBackups(ids) {
+      if (!Array.isArray(ids)) throw Error('请选择要删除的备份')
+      const selected = [...new Set(ids)]
+      if (
+        selected.some(
+          (id) => !rows.has(id) || rows.get(id).draft || !id.endsWith('.snap'),
+        )
+      )
+        throw Error('备份已变化，请重新打开清理列表')
+      for (const id of selected) drop(id)
+      return selected.length
     },
     list(p, live) {
       const fileKey = historyKey(p)
@@ -272,17 +308,6 @@ function versions(dir, storage) {
       return sorted()
         .filter((r) => r.draft && (all || prior.has(r.id)))
         .map((r) => ({ ...r, ...read(r.id) }))
-    },
-    clear(p, before) {
-      const fileKey = p && historyKey(p)
-      for (const r of rows.values())
-        if (
-          !r.draft &&
-          !r.manual &&
-          (!p || r.key === fileKey) &&
-          r.time <= before
-        )
-          drop(r.id)
     },
   }
 }

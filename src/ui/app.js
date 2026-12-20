@@ -24,10 +24,12 @@ let cfg = {
   mono: 'Consolas',
   theme: '跟随系统',
   syntax: '自动',
+  activeLine: true,
   wrap: false,
   lines: false,
   invisibles: false,
   tips: true,
+  pasteFolder: 'assets/{name}',
   fullPath: true,
   restore: true,
   checkUpdates: true,
@@ -40,6 +42,7 @@ let cfg = {
   tools: false,
   textTools: true,
 }
+const defaultPreferences = structuredClone(cfg)
 let recent = [],
   stars = [],
   tabs = [],
@@ -72,6 +75,7 @@ function apply() {
     'on',
     (current?.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
   )
+  document.body.classList.toggle('noLine', !cfg.activeLine)
   queueWhitespace()
   const themeKey = [dark(), syntax()].join('/')
   if (themeKey === appliedTheme) return
@@ -105,11 +109,11 @@ function settings(target) {
   function highlightCategory() {
     const i =
       scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2
-        ? categories.length - 1
+        ? categories.findLastIndex((g) => !g.hidden)
         : Math.max(
             0,
             categories.findLastIndex(
-              (g) => g.offsetTop <= scroll.scrollTop + 16,
+              (g) => !g.hidden && g.offsetTop <= scroll.scrollTop + 16,
             ),
           )
     ;[...nav.children].forEach((b, j) =>
@@ -145,6 +149,7 @@ function settings(target) {
     ['code', '代码字号', [11, 26, 1]],
     ['syntax', '代码主题', codeStyles],
     ['wrap', '代码自动换行'],
+    ['activeLine', '源码和文本编辑器高亮当前行'],
     ['lines', '显示代码行号'],
     ['auto', '自动保存文件和本地草稿'],
     ['restore', '启动时恢复标签页'],
@@ -157,7 +162,9 @@ function settings(target) {
       ? $('#updateOptions')
       : key === 'theme'
         ? $('#themeChoice')
-        : ['code', 'syntax', 'wrap', 'lines', 'mono'].includes(key)
+        : ['code', 'syntax', 'wrap', 'lines', 'activeLine', 'mono'].includes(
+              key,
+            )
           ? $('#codeOptions')
           : ['tips', 'side', 'fullPath', 'auto', 'restore'].includes(key)
             ? $('#options')
@@ -228,7 +235,9 @@ function settings(target) {
     if (!group.querySelector(':scope > h3'))
       group.prepend(el('h3', group, '', group.dataset.category))
   }
-  prefs.showModal()
+  imageLocationSettings()
+  setupPreferences(categories, nav, scroll)
+  if (!prefs.open) prefs.showModal()
   prefs.dispatchEvent(new Event('settingsopen'))
   const destination =
     typeof target === 'string' ? document.getElementById(target) : null
@@ -237,15 +246,109 @@ function settings(target) {
   studio
     .settingsPanel()
     .then(() => {
+      if ($('#settingsSearch').value) $('#settingsSearch').oninput()
       if (prefs.open && destination) scroll.scrollTop = destination.offsetTop
       highlightCategory()
     })
     .catch(notice)
 }
+function imageLocationSettings() {
+  const panel = el('div', $('#options'), 'pasteLocation')
+  const label = el('label', panel, '', '粘贴图片保存位置')
+  const mode = el('select', label)
+  mode.id = 'pasteMode'
+  mode.add(new Option('相对文档目录', 'relative'))
+  mode.add(new Option('固定文件夹', 'fixed'))
+  const line = el('div', panel)
+  const input = el('input', line)
+  input.id = 'pasteFolder'
+  input.ariaLabel = '图片保存路径'
+  const pick = el('button', line)
+  const hint = el('small', panel)
+  hint.setAttribute('aria-live', 'polite')
+  function show() {
+    const fixed = /^[a-z]:[\\/]/i.test(cfg.pasteFolder)
+    mode.value = fixed ? 'fixed' : 'relative'
+    input.readOnly = fixed
+    input.value = input.title = cfg.pasteFolder
+    pick.textContent = fixed ? '选择目录…' : '默认路径'
+    pick.disabled = cfg.pasteFolder === defaultPreferences.pasteFolder
+    hint.textContent = fixed
+      ? '跨盘时插入绝对路径。更改位置不会移动已有图片。'
+      : '{name} 代表不含后缀的文档名，输入 . 可保存到文档所在目录。'
+    hint.classList.remove('invalid')
+  }
+  function save(value) {
+    cfg.pasteFolder = value
+    schedule()
+    show()
+  }
+  async function choose() {
+    try {
+      const path = await settingsAction('choosePasteFolder')
+      if (path) save(path)
+      else show()
+    } catch (e) {
+      show()
+      hint.textContent = e.message
+      hint.classList.add('invalid')
+    }
+  }
+  mode.onchange = () =>
+    mode.value === 'fixed' ? choose() : save(defaultPreferences.pasteFolder)
+  pick.onclick = () =>
+    input.readOnly ? choose() : save(defaultPreferences.pasteFolder)
+  input.oninput = () => {
+    const raw = input.value
+    const value = raw
+      .trim()
+      .replaceAll('\\', '/')
+      .replace(/^\.\//, '')
+      .replace(/\/$/, '')
+    if (
+      value !== '.' &&
+      value
+        .split('/')
+        .some(
+          (s) =>
+            !s ||
+            /[<>:"|?*\x00-\x1f]|[. ]$/.test(s) ||
+            /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(s),
+        )
+    ) {
+      hint.classList.add('invalid')
+      hint.textContent =
+        '请输入有效的相对目录。固定路径请切换到「固定文件夹」。'
+      return
+    }
+    cfg.pasteFolder = value
+    pick.disabled = value === defaultPreferences.pasteFolder
+    hint.classList.remove('invalid')
+    hint.textContent =
+      '示例路径 · ' +
+      (value === '.'
+        ? ''
+        : value.replaceAll('{name}', () =>
+            basename(current?.path || '示例.md').replace(/\.[^.]+$/, ''),
+          ) + '/') +
+      '图片.png'
+    schedule()
+  }
+  input.onblur = show
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      input.blur()
+    }
+  }
+  show()
+}
 let noticeTimer, syncTimer
 function notice(msg) {
   const n = $('#toast')
   n.textContent = String(msg.message || msg)
+  n.title = '点击复制消息'
+  n.onclick = () => call('copy', n.textContent)
   n.hidden = false
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => (n.hidden = true), 3800)
@@ -277,6 +380,8 @@ function persist() {
         indent: t.indent,
         tabSize: t.tabSize,
         page: t.page,
+        caret: t.caret,
+        pinned: t.pinned,
         mode:
           t.reviewOrigin?.mode ??
           (t.languageOverride && !t.reading
@@ -308,11 +413,13 @@ function drawTitle() {
   title.title = directory + file
 }
 function drawTabs() {
+  tabs.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
   const list = $('#tabs')
   list.replaceChildren()
   for (const t of tabs) {
     const tab = el('div', list, 'tab' + (t === current ? ' selected' : ''))
     tab.title = t.path || name(t)
+    tab.classList.toggle('pinned', !!t.pinned)
     tab.draggable = true
     el('span', tab, '', name(t))
     const x = el('button', tab, '', t.dirty ? '●' : '×')
@@ -321,7 +428,13 @@ function drawTabs() {
       e.stopPropagation()
       closeTab(t)
     }
-    tab.onclick = () => activate(t)
+    tab.onclick = (e) => {
+      if (e.detail === 2 && !t.pinned) closeTab(t)
+      else if (t !== current) activate(t)
+    }
+    tab.ondblclick = (e) => {
+      if (!t.pinned && !t.closing && !e.target.closest('button')) closeTab(t)
+    }
     tab.oncontextmenu = (event) => openTabMenu(event, t)
     tab.onauxclick = (e) => {
       if (e.button === 1) closeTab(t)
@@ -330,7 +443,7 @@ function drawTabs() {
     tab.ondragend = () => (dragged = null)
     tab.ondragover = (e) => e.preventDefault()
     tab.ondrop = (e) => {
-      if (!dragged) return
+      if (!dragged || !!dragged.pinned !== !!t.pinned) return
       e.preventDefault()
       const i = tabs.indexOf(t)
       tabs.splice(tabs.indexOf(dragged), 1)
@@ -347,7 +460,6 @@ function drawTabs() {
   $('#star').disabled = !current.path
   $('#star').classList.toggle('on', stars.includes(current.path))
   showSaveState()
-  $('#save').disabled = !!(current.home || current.pages)
   $('#widthGrip').hidden = !!current.home
 }
 function showSaveState() {
@@ -431,11 +543,13 @@ window.addEventListener('blur', () => {
 })
 function activate(t) {
   if (current !== t) {
+    rememberCaret(current)
     flushAuto(current)
     inkIdle(current)
   }
   inkResume(t)
   current = t
+  updateLocationSoon()
   reflectMode(t)
   hideFind()
   for (const item of tabs) if (item.pane) item.pane.hidden = item !== t
@@ -522,7 +636,7 @@ function updateImages(t) {
   if (!t.id) return
   for (const img of t.body.querySelectorAll('img')) {
     const src = img.getAttribute('src')
-    if (src && !/^(?:[a-z]+:|\/|#)/i.test(src)) {
+    if (src && (/^[a-z]:\//i.test(src) || !/^(?:[a-z]+:|\/|#)/i.test(src))) {
       let file = src.split(/[?#]/)[0].replaceAll('\\', '/')
       try {
         file = decodeURIComponent(file)
@@ -543,7 +657,6 @@ async function create(data = {}, top = 0) {
     ...indentSettings(data),
     fileLanguage: data.language,
     dirty: false,
-    fold: new Set(),
   }
   if (!t.path && t.syntaxMode) {
     Object.assign(t, draftFormat(t, t.syntaxMode))
@@ -558,11 +671,13 @@ async function create(data = {}, top = 0) {
     mountText(t, initialMode)
     t.restoreTop = top
     activate(t)
+    restoreCaret(t)
     if (!t.text) t.sourceView.focus()
     return
   }
   activate(t)
   await mountMarkdown(t, initialMode, top)
+  restoreCaret(t)
 }
 async function mountMarkdown(t, initialMode, top = 0) {
   t.pane.style.setProperty('--tab-width', t.tabSize)
@@ -616,6 +731,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
       input: () => {
         if (!t.editor || t.switchingLanguage) return
         if (t.mode === 'edit') {
+          expandChapters(t)
           t.position = null
           t.positionObserver?.disconnect()
           t.landmarks = null
@@ -700,7 +816,10 @@ async function mountMarkdown(t, initialMode, top = 0) {
   })
 }
 function touch(p) {
+  ;(cfg.openedAt ??= {})[p] = Date.now()
   recent = [p, ...recent.filter((x) => x !== p)].slice(0, 150)
+  if (Object.keys(cfg.openedAt).length > 150)
+    cfg.openedAt = Object.fromEntries(recent.map((x) => [x, cfg.openedAt[x]]))
 }
 let queue = Promise.resolve()
 function openFiles(paths, restore = false) {
@@ -722,6 +841,8 @@ function openFiles(paths, restore = false) {
               {
                 ...data,
                 mode: item.mode,
+                pinned: item.pinned,
+                caret: item.caret || cfg.carets?.[p],
                 indent: item.indent,
                 tabSize: item.tabSize,
                 reading: !!item.reading,
@@ -868,6 +989,15 @@ function openTabMenu(event, t) {
       notice(full ? '文件路径已复制' : '文件名已复制')
     }
   }
+  const pin = $('#pinTab')
+  pin.hidden = !!t.home
+  pin.textContent = t.pinned ? '取消固定' : '固定标签页'
+  pin.onclick = () => {
+    tabMenu.hidePopover()
+    t.pinned = !t.pinned
+    drawTabs()
+    schedule()
+  }
   const groups = {
     current: [t],
     others: tabs.filter((item) => item !== t),
@@ -875,7 +1005,9 @@ function openTabMenu(event, t) {
     all: [...tabs],
   }
   for (const button of tabMenu.querySelectorAll('[data-close]')) {
-    const group = groups[button.dataset.close]
+    const group = groups[button.dataset.close].filter(
+      (x) => button.dataset.close === 'current' || !x.pinned,
+    )
     button.disabled = !group.length
     button.onclick = async () => {
       tabMenu.hidePopover()
@@ -934,6 +1066,17 @@ async function closeTab(t) {
     t.closing = false
     return
   }
+  rememberCaret(t)
+  if (t.path) {
+    recentlyClosed.unshift({
+      path: t.path,
+      caret: t.caret,
+      mode: t.mode,
+      top: t.scroll?.scrollTop,
+      page: t.page,
+    })
+    recentlyClosed.splice(30)
+  }
   removeTab(t)
 }
 function removeTab(t) {
@@ -987,6 +1130,7 @@ function releaseEditors(t) {
 desktop.onQuit(() => requestQuit(false))
 async function requestQuit(restart) {
   if (quitting) return
+  rememberCaret(current)
   quitting = true
   try {
     for (const t of tabs) {

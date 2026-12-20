@@ -7,7 +7,6 @@ const file = path.join(temp, '原文.md')
 const source = '正文\n\n末尾'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')
 fs.writeFileSync(file, bytes(source))
-fs.mkdirSync('.qa', { recursive: true })
 let app, p
 const errors = []
 async function start() {
@@ -55,7 +54,8 @@ async function stop() {
     assert((await p.locator('#syntaxNotes dt').count()) >= 3)
     assert.equal(await p.evaluate(() => documentValue(current)), before)
   }
-  await p.screenshot({ path: '.qa/charts.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.screenshot({ path: 'dist/temp/charts.png' })
   const n = await p.locator('#templateList button').count()
   assert(n >= 32)
   await p.press('#templateQuery', 'ArrowDown')
@@ -83,13 +83,14 @@ async function stop() {
   assert.equal(await p.innerText('#templateTitle'), '矩阵')
   await p.fill('#templateQuery', '矩阵')
   await p.waitForSelector('#templatePreview .katex')
-  await p.screenshot({ path: '.qa/math.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.screenshot({ path: 'dist/temp/math.png' })
   await p.selectOption('#mathStyle', 'inline')
   await p
     .locator('#templateList button')
     .filter({ hasText: /^矩阵$/ })
     .click()
-  await p.waitForTimeout(500)
+  await p.waitForFunction(() => documentValue(current).includes('正文$A='))
   const value = () => p.evaluate(() => documentValue(current))
   console.log(await value())
   assert(

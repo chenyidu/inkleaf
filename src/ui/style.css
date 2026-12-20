@@ -82,6 +82,19 @@ header {
   padding-left: 10px;
   font-size: 12px;
 }
+.headerGroup {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  flex: none;
+}
+.headerGroup::before {
+  content: '';
+  height: 15px;
+  width: 1px;
+  margin: 0 clamp(2px, 0.4vw, 6px);
+  background: var(--line);
+}
 header b {
   background: #2864df;
   color: white;

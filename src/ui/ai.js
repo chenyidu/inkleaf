@@ -109,7 +109,7 @@
     (e) => {
       if (
         e.target.closest?.(
-          '#aiRefCard,#aiReferences,#aiCommandDialog,#aiInline,#aiQuick,#aiPreviewPrompt,#allTips,#statusTip',
+          '#aiRefCard,#aiReferences,#aiCommandDialog,#aiInline,#aiQuick,#aiPreviewPrompt,#operationGuide,#statusTip',
         )
       )
         return
@@ -173,11 +173,10 @@
         remember()
         return
       }
+      const pressed = chord(e)
+      const again = pressed === actionKey('repeat')
       if (
-        !e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.key.toLowerCase() !== 'q' ||
+        (!again && pressed !== actionKey('ask')) ||
         e.isComposing ||
         $('dialog[open]') ||
         !hasDocument(current)
@@ -186,7 +185,7 @@
       if (!current.pane.contains(e.target) && e.target !== document.body) return
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!e.repeat) showInline(e.shiftKey)
+      if (!e.repeat) showInline(again)
     },
     true,
   )
@@ -243,6 +242,11 @@
     inline.style.left = clamp(x, pane.left + gap, pane.right - w - gap) + 'px'
     inline.style.top = clamp(y, pane.top + gap, pane.bottom - h - gap) + 'px'
   }
+  statusTips.aiReady = () => !busy && !loading && !sendingWeb && !review.active
+  statusTips.canRepeat = () =>
+    !!repeat &&
+    repeat.provider === provider.value &&
+    tools.commands().some((c) => c.label === repeat.label)
   async function showInline(again = false) {
     if (busy || loading || sendingWeb) return
     if (review.active) {
@@ -820,6 +824,7 @@
     if (deletion.returnValue === 'delete') switchChat('', true)
   }
   function refresh() {
+    statusTips()
     if (panel.hidden) return
     const snap = target()
     const { selected, full, source } = compose(prompt, snap)

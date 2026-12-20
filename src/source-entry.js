@@ -8,6 +8,7 @@ import {
 } from '@codemirror/commands'
 export { validate, beautify } from './structured.js'
 import { formatSource, insertMarkdown } from './source-format.js'
+import { selectNextOccurrence } from '@codemirror/search'
 import { basicSetup, EditorView } from 'codemirror'
 import {
   Compartment,
@@ -191,6 +192,14 @@ export function mount(
           shift: (view) => !view.state.readOnly && indentLess(view),
         },
       ]),
+      EditorView.clickAddsSelectionRange.of(
+        (e) => e.altKey || e.ctrlKey || e.metaKey,
+      ),
+      EditorState.phrases.of({
+        'Fold line': '折叠',
+        'Unfold line': '展开',
+        unfold: '展开',
+      }),
       basicSetup,
       spaces.of(invisibles ? highlightWhitespace() : []),
       syntax.of(languageSupport(language)),
@@ -234,6 +243,27 @@ export function mount(
     focus: () => view.focus(),
     atCoords: (coords) => view.posAtCoords(coords),
     selection: () => view.state.selection.main,
+    nextOccurrence() {
+      view.focus()
+      return selectNextOccurrence(view)
+    },
+    cursorStats() {
+      const { doc, selection } = view.state
+      const line = doc.lineAt(selection.main.head)
+      let chars = 0,
+        lines = 0
+      for (const r of selection.ranges)
+        if (!r.empty) {
+          chars += r.to - r.from
+          lines += doc.lineAt(r.to - 1).number - doc.lineAt(r.from).number + 1
+        }
+      return {
+        line: line.number,
+        col: selection.main.head - line.from + 1,
+        chars,
+        lines,
+      }
+    },
     hasHistory: () => undoDepth(view.state) + redoDepth(view.state) > 0,
     caretBox(head, backward) {
       if (head > view.state.doc.length) return null
@@ -281,6 +311,19 @@ export function mount(
       if (command && !view.state.readOnly) {
         command(view)
         view.focus()
+      }
+    },
+    flash(first, last) {
+      for (const n of view.contentDOM.querySelectorAll('.cm-line')) {
+        const number = view.state.doc.lineAt(view.posAtDOM(n)).number
+        if (number >= Math.min(first, view.state.doc.lines) && number <= last)
+          n.animate(
+            [
+              { backgroundColor: '#e8b42c88' },
+              { backgroundColor: 'transparent' },
+            ],
+            1600,
+          )
       }
     },
     lineBox(number) {

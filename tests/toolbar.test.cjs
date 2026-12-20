@@ -8,7 +8,6 @@ const file = path.join(temp, '原文.md')
 const source = '正文\n\n末尾'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')
 fs.writeFileSync(file, bytes(source))
-fs.mkdirSync('.qa', { recursive: true })
 let app, p
 const errors = []
 async function start() {
@@ -67,7 +66,8 @@ async function stop() {
   await command('bold')
   assert.equal(await value(), '**正文**\n\n末尾')
   await p.waitForSelector('.vditor:visible strong')
-  await p.screenshot({ path: '.qa/tools-split.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.screenshot({ path: 'dist/temp/tools-split.png' })
   await command('italic')
   assert.equal(await value(), '***正文***\n\n末尾')
   await command('undo')
@@ -84,7 +84,8 @@ async function stop() {
   await toolbar.waitFor({ state: 'visible' })
   await select()
   await command('headings')
-  await p.screenshot({ path: '.qa/tools-source.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.screenshot({ path: 'dist/temp/tools-source.png' })
   await command('h3')
   assert.equal(await value(), '### 正文\n\n末尾')
   await command('undo')

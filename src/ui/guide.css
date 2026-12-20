@@ -1,0 +1,173 @@
+#settingsSide {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+#settingsNav {
+  flex: 1;
+  border: none;
+}
+#guideEntry {
+  margin: 8px 10px 12px;
+  padding: 10px 6px;
+  gap: 7px;
+  color: var(--accent);
+  border-top: 1px solid var(--line);
+}
+#guideEntry kbd {
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+#operationGuide {
+  width: min(920px, 95vw);
+  height: min(760px, 90vh);
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.guideTop {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 0 20px;
+  height: 58px;
+  border-bottom: 1px solid var(--line);
+}
+.guideTop h2 {
+  font-size: 17px;
+  margin: 0;
+  white-space: nowrap;
+}
+#guideClose {
+  margin-left: auto;
+  font-size: 20px;
+  color: var(--muted);
+}
+#guideSearch,
+#keySearch {
+  width: min(310px, 45vw);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 7px 12px;
+}
+.guideBody {
+  display: grid;
+  grid-template-columns: 155px minmax(0, 1fr);
+  height: calc(100% - 58px);
+}
+#guideNav {
+  padding: 15px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+#guideNav button {
+  padding: 10px 14px;
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin-bottom: 4px;
+}
+#guideNav button[aria-current='true'] {
+  background: var(--active);
+  color: var(--accent);
+  font-weight: 600;
+}
+#guideContent {
+  position: relative;
+  overflow: auto;
+  padding: 0 26px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  user-select: text;
+}
+.guideGroup {
+  padding: 20px 0 10px;
+}
+.guideGroup h3 {
+  font-size: 17px;
+  color: var(--accent);
+  margin: 0;
+}
+.guideGroup h4 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.guideGroup article {
+  padding: 17px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.guideGroup p {
+  line-height: 1.85;
+  font-size: 14px;
+  margin: 3px 0;
+}
+.guideExamples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0 0;
+  background: var(--panel);
+  padding: 12px;
+}
+.guideLink {
+  color: var(--accent);
+  margin-top: 7px;
+  padding: 5px 8px;
+  background: var(--active);
+}
+.keyJump {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  padding: 1px 6px;
+  background: var(--panel);
+  color: var(--accent);
+  font: 13px var(--mono);
+  margin: 0 4px;
+  vertical-align: baseline;
+}
+.keyJump:hover {
+  background: var(--active);
+}
+.keyRow {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+}
+.keyRow span {
+  margin-right: auto;
+}
+.keyHelp {
+  padding: 0;
+  min-width: 0;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  color: var(--accent);
+  border: 1px solid var(--line);
+}
+.keyRow kbd {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+#inkHint {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  max-width: min(440px, 90vw);
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #0002;
+  font-size: 12px;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+#restoredCount {
+  color: var(--accent);
+  white-space: nowrap;
+}

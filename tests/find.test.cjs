@@ -8,7 +8,6 @@ const source =
   'cat Cat category bobcat cat\n\nitem-10 item-23\n\nhello **world**'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')
 fs.writeFileSync(file, bytes(source))
-fs.mkdirSync('.qa', { recursive: true })
 let app, p
 const errors = []
 async function start() {
@@ -84,7 +83,8 @@ async function stop() {
     await expected('正则有误')
     await search('item-(\\d+)')
     await expected('1 / 2')
-    await p.screenshot({ path: '.qa/find-' + mode + '.png' })
+    if (process.env.INK_SCREENSHOTS)
+      await p.screenshot({ path: 'dist/temp/find-' + mode + '.png' })
     if (mode === 'reading') {
       assert(!(await p.isVisible('#replace')))
     } else {

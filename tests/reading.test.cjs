@@ -173,7 +173,7 @@ let app
   const original = fs.readFileSync(file, 'utf8')
   await chart.waitFor({ state: 'visible', timeout: 10000 })
   await page.locator('.vditor:visible a').first().hover()
-  await page.waitForSelector('#statusTip:has-text("Ctrl+单击")')
+  await page.waitForSelector('#inkHint:has-text("Ctrl+单击")')
   for (const mode of ['#mode', '#splitMode']) {
     await chart.click()
     await source.waitFor({ state: 'visible' })
@@ -183,7 +183,7 @@ let app
     if (mode === '#mode') {
       const top = await page.evaluate(() => current.body.scrollTop)
       await chart.hover()
-      await page.waitForSelector('#statusTip:has-text("放大查看图表")')
+      await page.waitForSelector('#inkHint:has-text("放大查看图表")')
       await chart.click()
       const enlarged = page.locator('#diagramCanvas svg')
       await enlarged.waitFor({ state: 'visible' })

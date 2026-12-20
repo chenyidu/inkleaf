@@ -109,12 +109,13 @@ function reflectMode(t) {
     'on',
     (t.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
   )
-  $('#search').title = t.reading ? '查找 Ctrl+F' : '查找替换 Ctrl+F'
+  $('#search').title = (t.reading ? '查找 ' : '查找替换 ') + actionKey('find')
 }
 function setMode(t, mode, focus = true) {
   if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
   if (t.review) return endReview(t, mode)
   if (t.language) return textMode(t, mode, focus)
+  expandChapters(t)
   const keepFind = t === current && !findBar.hidden
   if (keepFind) hideFind()
   const text = documentValue(t)

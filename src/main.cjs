@@ -281,7 +281,7 @@ function start() {
     if (
       !dir ||
       !name ||
-      /[:\\]/.test(name) ||
+      /[:\\]/.test(name.replace(/^[a-z]:\//i, '')) ||
       name.startsWith('/') ||
       !/\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(name)
     )
@@ -330,8 +330,11 @@ function start() {
     path.join(app.getPath('userData'), 'versions'),
     require('electron').safeStorage,
   )
+  const pasteDirs = new Set()
   const methods = {
+    ...require('./assets.cjs')({ win, originals, pasteDirs }),
     ...require('./workspace.cjs')({ win, originals, vault, roots }),
+    defaultVersionOptions: () => vault.reset(),
     versionOptions: (next) => vault.configure(next),
     diagnostics: async (action) => {
       const dir = app.getPath('logs')
@@ -375,7 +378,8 @@ function start() {
     dropVersion: (id) => {
       if (id.endsWith('.snap')) vault.drop(id)
     },
-    clearVersions: (p, before) => vault.clear(p, before),
+    backupPage: (before) => vault.backupPage(before),
+    removeBackups: (ids) => vault.removeBackups(ids),
     diskText: (p) => {
       if (!originals.has(p)) throw Error('文件未打开')
       return load(p, 0, undefined, originals.get(p).override).text
@@ -413,9 +417,31 @@ function start() {
       try {
         data = JSON.parse(fs.readFileSync(state, 'utf8'))
       } catch {}
+      const saved = data?.cfg?.pasteFolder
+      if (typeof saved === 'string' && path.isAbsolute(saved))
+        pasteDirs.add(saved)
       return { data, paths: pending.splice(0) }
     },
+    invalidPaths: async (paths) =>
+      (
+        await Promise.all(
+          paths.slice(0, 150).map(async (p) => {
+            try {
+              return (await fs.promises.stat(p)).isFile() ? null : p
+            } catch (e) {
+              return ['ENOENT', 'ENOTDIR'].includes(e.code) ? p : null
+            }
+          }),
+        )
+      ).filter(Boolean),
     persist: (data) => {
+      const folder = data?.cfg?.pasteFolder
+      if (
+        typeof folder === 'string' &&
+        path.isAbsolute(folder) &&
+        !pasteDirs.has(folder)
+      )
+        throw Error('请通过选择目录设置图片保存位置')
       fs.writeFileSync(state + '.tmp', JSON.stringify(data))
       fs.renameSync(state + '.tmp', state)
     },

@@ -587,14 +587,16 @@ const author = (() => {
       const parts = []
       for (const file of files) {
         const target = desktop.path(file)
-        const href = target
-          ? await call('relativePath', t.path, target)
-          : await call(
-              'saveAsset',
-              t.path,
-              file.type.split('/')[1],
-              new Uint8Array(await file.arrayBuffer()),
-            )
+        const href =
+          target && !(e.type === 'paste' && file.type.startsWith('image/'))
+            ? await call('relativePath', t.path, target)
+            : await call(
+                'saveAsset',
+                t.path,
+                file.type.split('/')[1],
+                new Uint8Array(await file.arrayBuffer()),
+                cfg.pasteFolder,
+              )
         const label = file.name.replace(/[[\]]/g, '')
         if (files.length === 1 && /\.md(?:own|arkdown)?$/i.test(target)) {
           const chapters = anchors(

@@ -105,7 +105,7 @@ const studio = (() => {
     const list = await call('recoveries')
     $('#versionSettings').dataset.pending = String(list.length)
     if (!show) {
-      if (list.length) notice('有未恢复的编辑，请打开「设置 → 本地版本与诊断」')
+      if (list.length) notice('有未恢复的编辑，请打开「设置 → 本地备份」')
       return
     }
     const p = $('#recoveryList')
@@ -146,8 +146,8 @@ const studio = (() => {
         await done()
         $('#prefs').close()
       })
-      button(r, '丢弃', () => {
-        if (confirm('永久丢弃这份恢复草稿？')) return done()
+      button(r, '丢弃', async () => {
+        if (await confirmRemoval('永久丢弃这份恢复草稿？')) return done()
       })
     }
     if (!p.children.length) p.textContent = '没有待恢复的草稿'
@@ -267,13 +267,213 @@ const studio = (() => {
     }
   }
   let versionRequest = 0
+  function confirmRemoval(message) {
+    const dialog = $('#confirmRemoval')
+    dialog.returnValue = ''
+    dialog.querySelector('p').textContent = message
+    return new Promise((resolve) => {
+      dialog.onclose = () => resolve(dialog.returnValue === 'remove')
+      dialog.showModal()
+    })
+  }
+  function backupPicker(parent, bar, usage) {
+    const picker = el('div', parent, 'backupPicker')
+    bar.after(picker)
+    picker.hidden = true
+    const open = button(bar, '清理备份', async () => {
+      picker.hidden = !picker.hidden
+      open.setAttribute('aria-expanded', String(!picker.hidden))
+      if (picker.hidden) return
+      records.clear()
+      selected.clear()
+      render()
+      open.disabled = true
+      try {
+        let cursor
+        do {
+          const { items, next } = await call('backupPage', cursor)
+          if (!picker.isConnected || !$('#prefs').open) return
+          for (const item of items) records.set(item.id, item)
+          cursor = next
+          summary.textContent = '正在读取 ' + records.size + ' 份备份…'
+        } while (cursor)
+        render()
+      } catch (e) {
+        summary.textContent = e.message
+      } finally {
+        open.disabled = false
+      }
+    })
+    open.setAttribute('aria-expanded', 'false')
+    const filters = row(picker),
+      search = input(filters, '搜索文件名或路径', '', 'search')
+    const file = check(filters, '当前文件')
+    file.disabled = !current?.path
+    const type = select(filters, [
+      ['all', '全部类型'],
+      ['auto', '自动备份'],
+      ['manual', '手动备份'],
+    ])
+    type.ariaLabel = '备份类型'
+    const age = select(filters, [
+      ['0', '全部时间'],
+      ['7', '7 天以前'],
+      ['30', '30 天以前'],
+      ['90', '90 天以前'],
+      ['range', '指定日期'],
+    ])
+    age.ariaLabel = '备份时间'
+    const dates = row(picker),
+      from = input(dates, '起始日期', '', 'date')
+    el('span', dates, '', '至')
+    const to = input(dates, '截止日期', '', 'date')
+    const controls = row(picker),
+      summary = el('span', controls, 'grow')
+    const records = new Map(),
+      selected = new Set()
+    const locked = (id) => tabs.some((t) => t.batch?.revision === id)
+    let matches = [],
+      limit = 50
+    const all = button(controls, '全选匹配项', () => {
+      if (all.textContent === '取消全选') selected.clear()
+      else
+        for (const item of matches) if (!locked(item.id)) selected.add(item.id)
+      render()
+    })
+    const remove = button(
+      controls,
+      '删除所选',
+      async () => {
+        const ids = [...selected]
+        if (!ids.length) return
+        const manual = ids.filter((id) => records.get(id).manual).length
+        const detail =
+          ids.length === 1
+            ? '「' + basename(records.get(ids[0]).p) + '」的'
+            : ''
+        if (
+          !(await confirmRemoval(
+            '将永久删除' +
+              detail +
+              ids.length +
+              ' 份备份（手动 ' +
+              manual +
+              ' 份，自动 ' +
+              (ids.length - manual) +
+              ' 份）。此操作无法撤销。',
+          ))
+        )
+          return
+        if (!picker.isConnected || ids.some(locked)) return
+        try {
+          remove.disabled = true
+          const count = await call('removeBackups', ids)
+          for (const id of ids) records.delete(id)
+          selected.clear()
+          render()
+          summary.textContent =
+            '已删除 ' + count + ' 份 · ' + summary.textContent
+          usage.textContent =
+            '占用 ' +
+            ((await call('versionOptions')).bytes / 1048576).toFixed(2) +
+            ' MiB'
+          for (const tab of tabs) {
+            const r = tab.review
+            if (r?.options.some(([key]) => ids.includes(key)))
+              await loadReview(tab, r.revision)
+          }
+        } catch (e) {
+          summary.textContent = e.message
+        }
+      },
+      'danger',
+    )
+    const list = el('div', picker, 'backupRows')
+    const more = button(picker, '加载更多', () => {
+      limit += 50
+      render()
+    })
+    function update() {
+      const n = matches.filter((x) => !locked(x.id)).length
+      all.disabled = !n
+      all.textContent = n && selected.size === n ? '取消全选' : '全选匹配项'
+      summary.textContent =
+        matches.length + ' 份 · 已选 ' + selected.size + ' 份'
+      remove.disabled = !selected.size
+    }
+    function render() {
+      dates.hidden = age.value !== 'range'
+      const start =
+        !dates.hidden && from.value
+          ? new Date(from.value + 'T00:00:00').getTime()
+          : 0
+      const end = dates.hidden
+        ? Date.now() - Number(age.value) * 86400000
+        : to.value
+          ? new Date(to.value + 'T23:59:59.999').getTime()
+          : Infinity
+      const term = search.value.trim().toLowerCase()
+      matches = [...records.values()].filter(
+        (x) =>
+          x.time >= start &&
+          x.time <= end &&
+          (type.value === 'all' || x.manual === (type.value === 'manual')) &&
+          (!file.checked ||
+            x.p.toLowerCase() === current.path?.toLowerCase()) &&
+          x.p.toLowerCase().includes(term),
+      )
+      list.replaceChildren()
+      for (const item of matches.slice(0, limit)) {
+        const { id, p, description, time, manual, size } = item
+        const label = el('label', list)
+        const box = input(label, basename(p), '', 'checkbox')
+        box.disabled = locked(id)
+        box.checked = selected.has(id)
+        box.onchange = () => {
+          if (box.checked) selected.add(id)
+          else selected.delete(id)
+          update()
+        }
+        const name = el(
+          'span',
+          label,
+          '',
+          basename(p) + (description ? ' · ' + description : ''),
+        )
+        el('small', name, '', p)
+        el(
+          'time',
+          label,
+          '',
+          (manual ? '手动' : '自动') +
+            ' · ' +
+            new Date(time).toLocaleString() +
+            ' · ' +
+            Math.ceil(size / 1024) +
+            ' KB',
+        )
+        label.title = box.disabled ? '请先完成此版本的恢复操作' : p
+      }
+      if (!matches.length)
+        list.textContent =
+          start > end ? '起始日期不能晚于截止日期' : '没有匹配的备份'
+      more.hidden = limit >= matches.length
+      update()
+    }
+    for (const control of [type, age, from, to, search, file])
+      control.oninput = () => {
+        selected.clear()
+        limit = 50
+        list.scrollTop = 0
+        render()
+      }
+  }
   async function settingsPanel() {
     const serial = ++versionRequest
     const prefs = await call('versionOptions')
     if (serial !== versionRequest) return
     const p = $('#versionFields')
     p.replaceChildren()
-    el('strong', p, '', '本地版本')
     const enabled = check(
       p,
       '自动备份（手动版本不受自动清理限制）',
@@ -295,42 +495,39 @@ const studio = (() => {
       ['exclude', '不创建版本及恢复草稿的文件或目录（每行一个绝对路径）'],
       ['ignore', '排除规则（每行一个，支持 .gitignore 语法）'],
     ]) {
-      if (k === 'ignore') el('strong', p, '', '跨文件搜索')
-      el('span', p, '', label)
-      fields[k] = el('textarea', p)
+      let holder = p
+      if (k === 'ignore') {
+        $('#searchOptions .searchRules')?.remove()
+        holder = el('div', $('#searchOptions'), 'searchRules')
+        el('strong', holder, '', '跨文件搜索')
+      }
+      el('span', holder, '', label)
+      fields[k] = el('textarea', holder)
+      fields[k].setAttribute('aria-label', label)
       fields[k].value = prefs[k]
     }
     const r = row(p)
     p.insertBefore(r, enabled.parentElement)
-    el('span', r, 'grow', '占用 ' + (prefs.bytes / 1048576).toFixed(2) + ' MiB')
-    const scope = select(r, [
-      ['file', '当前文件'],
-      ['week', '7 天以前'],
-      ['month', '30 天以前'],
-      ['all', '所有自动备份'],
-    ])
-    button(r, '清理自动备份', async () => {
-      const k = scope.value
-      if (k === 'file' && !current?.path) throw Error('请选择已保存文件')
-      if (confirm('确认删除所选自动备份？此操作不可撤销。')) {
-        await call(
-          'clearVersions',
-          k === 'file' ? current.path : null,
-          Date.now() - ({ week: 7, month: 30 }[k] || 0) * 86400000,
-        )
-        await settingsPanel()
-      }
-    })
-    el('strong', p, '', '恢复与诊断')
-    const extra = row(p)
+    const usage = el(
+      'span',
+      r,
+      'grow',
+      '占用 ' + (prefs.bytes / 1048576).toFixed(2) + ' MiB',
+    )
+    backupPicker(p, r, usage)
+    el('strong', p, '', '异常退出恢复')
+    const diagnostics = $('#diagnosticFields')
+    diagnostics.replaceChildren()
+    const extra = row(diagnostics)
     const recovery = el('div', p)
     recovery.id = 'recoveryList'
     recover(true).catch(notice)
-    button(extra, '打开日志目录', () => call('diagnostics', 'logs'))
+    button(extra, '打开日志目录', () => settingsAction('diagnostics', 'logs'))
     button(extra, '导出诊断信息', async () => {
-      if (await call('diagnostics', 'export')) notice('已导出诊断信息')
+      if (await settingsAction('diagnostics', 'export'))
+        notice('已导出诊断信息')
     })
-    const report = el('pre', p)
+    const report = el('pre', diagnostics)
     report.hidden = true
     button(extra, '查看诊断', async () => {
       const data = await call('metrics')

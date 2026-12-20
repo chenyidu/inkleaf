@@ -1,153 +1,135 @@
-// Use a single catalog for contextual hints and the help dialog.
+// Status tips only advertise actions with discovery or memorization cost.
 const statusTips = (() => {
-  const footer = $('footer'),
-    tip = $('#statusTip')
-  const review = $('#aiReview'),
-    accept = $('#aiAccept')
-  let frame, previous, hovered
+  const tip = $('#statusTip'),
+    footer = $('footer')
   const catalog = {
-    create: ['创建本地版本', '[Ctrl+Shift+D] 创建版本'],
-    compare: ['文件历史', '[Ctrl+D] 版本对比'],
-    exit: ['版本对比', '[Ctrl+D] 退出版本对比'],
-    changes: ['定位差异', '[F7] 下一处 · [Shift+F7] 上一处'],
-    pending: ['恢复内容', '[Ctrl+Z] 撤销 · [Ctrl+D] 确认并退出'],
-    saveRestore: ['保存恢复结果', '[Ctrl+S] 确认并保存'],
-    conflict: ['外部修改', '文件已在外部更改 · 自动保存已暂停'],
-    editor: ['编辑正文', '[Alt+Q] 唤起 AI'],
-    selected: ['选中文字', '[Alt+Q] AI 处理选中内容'],
-    repeat: ['重复选区指令', '[Alt+Shift+Q] 复用上次指令'],
-    reading: ['阅读模式', '[Ctrl+E] 切换编辑模式'],
-    link: ['编辑链接', '[Ctrl+单击] 打开链接'],
-    open: ['预览链接', '[单击] 打开链接'],
-    diagram: ['阅读图表', '[单击] 放大查看图表'],
-    table: ['编辑表格', '[Tab] 切换单元格'],
-    width: ['调整正文宽度', '[双击] 铺满或还原正文'],
-    search: ['查找', '[Enter] 下一处 · [Shift+Enter] 上一处'],
-    fileSearch: ['搜索文件名或路径', '[↑ ↓] 选择文件 · [Enter] 打开'],
-    batchReplace: ['全局替换', '勾选匹配项，确认后替换'],
-    replace: ['替换', '[Enter] 替换 · [Ctrl+Enter] 全部替换'],
-    ai: ['AI 输入', '[@] 快捷指令 · [#] 引用 · [Shift+Enter] 换行'],
-    files: ['选择引用', '[↑ ↓] 选择 · [→] 展开 · [←] 返回 · [Enter] 确定'],
-    writing: ['生成中', '[Esc] 放弃'],
-    review: ['改写预览', '[Tab] 接受 · [Esc] 放弃'],
+    ask: ['ask', '唤起 AI'],
+    modes: ['modes', '切换编辑模式'],
+    create: ['create', '创建版本'],
+    compare: ['compare', '版本对比'],
+    next: ['next', '加选下一个相同内容'],
+    selected: ['ask', '基于选中内容提问'],
+    repeat: ['repeat', '复用上次 AI 指令'],
+    cursors: [null, '添加光标', 'Alt+单击'],
+    templates: ['templates', '插入图表或公式模板'],
+    images: [null, '在设置中更改粘贴图片保存位置'],
+    format: ['format', '格式化文档'],
+    links: [null, '检查失效链接、管理图片', '右键'],
+    spaces: [null, '显示不可见字符', '右键'],
+    exit: ['compare', '退出版本对比'],
+    backups: [null, '批量清理备份', '设置 → 本地备份'],
   }
-  function draw(parent, text) {
-    for (const [i, part] of text.split(/\[([^\]]+)\]/).entries()) {
-      if (i % 2) el('kbd', parent, '', part.trim())
-      else if (part) parent.append(part)
-    }
-  }
-  const dialog = $('#allTips')
-  for (const [scene, text] of Object.values(catalog)) {
-    const p = el('p', dialog.querySelector('div'))
-    el('b', p, '', scene)
-    draw(p, text)
-  }
-  tip.onmousedown = (e) => e.preventDefault()
-  tip.onclick = () => dialog.showModal()
-  function scene(t) {
-    if (t?.external) return 'conflict'
-    if (pendingRestore(t)) return 'pending'
-    if (t?.review) return 'exit'
-    const active = document.activeElement
-    if (active.matches('#aiPrompt,#aiInlinePrompt')) return 'ai'
-    if (active.id === 'query') return 'search'
-    if (active.id === 'fileSearch') return 'fileSearch'
-    if (active.id === 'replacement')
-      return !active.value
-        ? 'search'
-        : multiFileFind()
-          ? 'batchReplace'
-          : 'replace'
-    if (!hasDocument(t)) return
-    if (!review.hidden) return accept.disabled ? 'writing' : 'review'
-    if ($('#widthGrip').matches(':hover,:active')) return 'width'
-    const overBody = hovered && t.body?.contains(hovered)
-    if (overBody && hovered.closest('a[href]'))
-      return t.reading || t.mode === 'split' ? 'open' : 'link'
-    if (t.reading && overBody && hovered.closest('.language-mermaid > svg'))
-      return 'diagram'
-    const s = getSelection()
-    const inside = t.body?.contains(s.anchorNode)
-    if (
-      (inside && !s.isCollapsed) ||
-      (usesSource(t) &&
-        !inside &&
-        t.sourceView &&
-        !t.sourceView.selection().empty)
-    )
-      return 'selected'
-    if (t.pages) return
-    if (t.reading) return 'reading'
-    if (
-      t.mode === 'edit' &&
-      inside &&
-      (s.anchorNode.parentElement?.closest('td,th') ||
-        s.anchorNode.matches?.('td,th'))
-    )
-      return 'table'
-    return 'editor'
-  }
-  let cycle = '',
+  let frame,
+    cycle,
     index = 0,
-    timer
+    timer,
+    active
+  function candidates(t) {
+    if (
+      !cfg.tips ||
+      !hasDocument(t) ||
+      !$('#aiReview').hidden ||
+      !$('#aiInline').hidden ||
+      !findBar.hidden ||
+      document.activeElement.closest('#aiPanel,aside,dialog,#globalPanel')
+    )
+      return []
+    if (t.review)
+      return [
+        'exit',
+        t.review.options.some(([id]) => id.endsWith('.snap')) && 'backups',
+      ]
+    const edit = !t.reading && !t.pages,
+      ai = statusTips.aiReady?.()
+    const saved = !!t.path
+    const preview =
+      t.mode === 'split' && t.body?.contains(getSelection().anchorNode)
+    if (guide.hasSelection(t))
+      return [
+        edit && !preview && 'next',
+        ai && 'selected',
+        ai && statusTips.canRepeat?.() && 'repeat',
+      ]
+    if (t.pages) return [saved && 'compare']
+    if (!edit)
+      return [
+        !t.language && 'modes',
+        saved && 'compare',
+        saved && !t.language && 'links',
+      ]
+    if (t.language)
+      return [!pretty.hidden && 'format', ai && 'ask', 'cursors', 'spaces']
+    if (cfg.tools) return [ai && 'ask', 'templates', saved ? 'images' : 'modes']
+    if (usesSource(t))
+      return [
+        ai && 'ask',
+        'cursors',
+        t.mode === 'split' ? 'templates' : 'spaces',
+      ]
+    return [ai && 'ask', 'modes', saved ? 'create' : 'templates']
+  }
   function paint() {
     frame = 0
-    const key = cfg.tips ? scene(current) : null
-    const options = [key]
-    if (
-      (key === 'editor' || key === 'selected') &&
-      current.path &&
-      !current.reading
-    )
-      options.push('create', 'compare')
-    if (key === 'reading' && current.path) options.push('compare')
-    if (key === 'exit' && reviewCount(current.review)) options.push('changes')
-    if (key === 'pending') options.push('saveRestore')
-    const context = options.join(',') + '-' + current?.id
-    if (context !== cycle) {
-      cycle = context
+    const options = candidates(current).filter(Boolean).slice(0, 3)
+    const scene = options.join('/') + '-' + current?.id
+    if (scene !== cycle) {
+      cycle = scene
       index = 0
       clearInterval(timer)
       if (options.length > 1)
         timer = setInterval(() => {
-          if (tip.matches(':hover') || dialog.open) return
+          if (tip.matches(':hover') || $('dialog[open]')) return
           index = (index + 1) % options.length
           scheduleTip()
         }, 6000)
     }
-    const text =
-      (key === 'pending' ? '已恢复 ' + current.batch.index + ' 处 · ' : '') +
-      (catalog[options[index]]?.[1] || '')
-    if (previous !== text) {
-      previous = text
+    const id = options[index]
+    tip.hidden = !id
+    if (!id) {
+      active = null
       tip.replaceChildren()
-      draw(tip, text)
-      tip.animate([{ opacity: 0 }, { opacity: 1 }], 180)
+      return
     }
-    tip.hidden = !text
-    if (!text) return
-    const box = footer.getBoundingClientRect()
-    const center = innerWidth / 2,
+    const [command, label, gesture] = catalog[id],
+      key = command ? actionKey(command) : gesture
+    if (active !== id || tip.dataset.key !== (key || '')) {
+      active = id
+      tip.dataset.key = key || ''
+      tip.replaceChildren()
+      if (key) el('kbd', tip, '', key)
+      tip.append(label)
+      tip.animate([{ opacity: 0 }, { opacity: 1 }], 160)
+    }
+    const box = footer.getBoundingClientRect(),
       half = tip.offsetWidth / 2
-    // Keep the hint centered in the window even when sidebars are open.
-    const right = Array.from(footer.children).find(
-      (n) => n !== tip && n.offsetWidth,
-    )
-    const fits =
-      center - half >= box.left + 12 &&
-      (!right || right.getBoundingClientRect().left > center + half + 12)
-    tip.style.visibility = fits ? 'visible' : 'hidden'
-    tip.style.left = center - box.left + 'px'
+    const right = [...footer.children].find((n) => n !== tip && n.offsetWidth)
+    const min = box.left + 12 + half,
+      max = (right?.getBoundingClientRect().left ?? box.right) - half - 12
+    tip.style.visibility = max >= min ? 'visible' : 'hidden'
+    tip.style.left =
+      Math.min(max, Math.max(min, innerWidth / 2)) - box.left + 'px'
   }
   function scheduleTip() {
     if (!frame) frame = requestAnimationFrame(paint)
   }
+  tip.onmousedown = (e) => e.preventDefault()
+  tip.onclick = () => {
+    if (active) {
+      const id = catalog[active][0]
+      guide.open(id ? actions.get(id).topic : active)
+    }
+  }
   const size = new ResizeObserver(scheduleTip)
-  for (const node of [footer, ...footer.children]) size.observe(node)
-  const changes = new MutationObserver(scheduleTip)
-  for (const node of [review, accept, document.body])
-    changes.observe(node, { attributeFilter: ['hidden', 'disabled', 'class'] })
+  for (const n of [footer, ...footer.children]) size.observe(n)
+  const state = new MutationObserver(scheduleTip)
+  for (const n of [
+    $('#aiReview'),
+    $('#aiInline'),
+    $('#find'),
+    $('#pretty'),
+    document.body,
+  ])
+    state.observe(n, { attributeFilter: ['hidden', 'disabled', 'class'] })
   for (const event of [
     'selectionchange',
     'focusin',
@@ -155,24 +137,55 @@ const statusTips = (() => {
     'pointerup',
     'keyup',
     'input',
+    'close',
   ])
     document.addEventListener(event, scheduleTip, true)
-  document.addEventListener(
-    'pointerover',
-    (e) => {
-      hovered = e.target
-      scheduleTip()
-    },
-    true,
-  )
-  document.addEventListener(
-    'pointerout',
-    () => {
-      hovered = null
-      scheduleTip()
-    },
-    true,
-  )
   window.addEventListener('resize', scheduleTip)
+  window.addEventListener('document-mode', scheduleTip)
   return scheduleTip
+})()
+
+// Never attach UI text to editable content. Controls with native titles keep them.
+;(() => {
+  const hint = $('#inkHint')
+  let timer, anchor
+  function hide() {
+    clearTimeout(timer)
+    anchor = null
+    hint.hidden = true
+  }
+  function message(node) {
+    if (node.matches('a[href]'))
+      return current.reading || current.mode === 'split'
+        ? node.getAttribute('href')
+        : 'Ctrl+单击 打开链接'
+    if (node.matches('.language-mermaid svg') && current.reading)
+      return '单击放大查看图表'
+    if (node.matches('.history') && panel === 3) return '拖动排序或移动分组'
+  }
+  document.addEventListener('pointerover', (e) => {
+    const target = e.target.closest?.(
+      '#work .vditor-reset a[href],#work .language-mermaid svg,section .history',
+    )
+    if (target === anchor) return
+    hide()
+    if (!target || !message(target) || $('dialog[open]')) return
+    anchor = target
+    const { clientX: x, clientY: y } = e
+    timer = setTimeout(() => {
+      if (!target.isConnected || !target.matches(':hover') || !message(target))
+        return
+      hint.textContent = message(target)
+      hint.hidden = false
+      hint.style.left =
+        Math.max(6, Math.min(x + 10, innerWidth - hint.offsetWidth - 6)) + 'px'
+      hint.style.top =
+        (y + 24 + hint.offsetHeight < innerHeight
+          ? y + 20
+          : y - hint.offsetHeight - 8) + 'px'
+    }, 500)
+  })
+  for (const event of ['scroll', 'pointerdown', 'keydown', 'mouseleave'])
+    document.addEventListener(event, hide, event === 'scroll')
+  window.addEventListener('blur', hide)
 })()

@@ -8,7 +8,6 @@ const source =
   '# 第一章  \n\n\n正文 **加粗**  \n下一行\n\n|格式| 内容  |\n|---|---------|\n| 甲 |乙|\n\n## 代码\n\n```js\nconst foo = 123\n```\n\n## 结束'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')
 fs.writeFileSync(file, bytes(source))
-fs.mkdirSync('.qa', { recursive: true })
 let app, p
 const errors = []
 async function start() {
@@ -154,9 +153,11 @@ async function stop() {
   })
   assert(fonts.every(Boolean))
   await p.evaluate(() => document.fonts.ready)
-  await p.locator('#prefs').screenshot({ path: '.qa/options.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.locator('#prefs').screenshot({ path: 'dist/temp/options.png' })
   await p.click('#done')
-  await p.screenshot({ path: '.qa/foursplit.png' })
+  if (process.env.INK_SCREENSHOTS)
+    await p.screenshot({ path: 'dist/temp/foursplit.png' })
   console.log(
     await p.evaluate(() => [
       getComputedStyle(current.body).font,

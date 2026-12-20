@@ -403,7 +403,7 @@ async function checkTypography() {
   await app.evaluate(({ BrowserWindow }, size) => {
     BrowserWindow.getAllWindows()[0].setSize(...size)
   }, size)
-  assert.ok(await p.isDisabled('#save'))
+  assert.equal(await p.locator('#save').count(), 0)
   assert.equal(await content().getAttribute('contenteditable'), 'false')
   await p.click('#nextPage')
   await p.waitForFunction(() => current.page === 1)

@@ -5,8 +5,71 @@ for (const button of document.querySelectorAll(
   '#blockHeight button[type=button]',
 ))
   button.onclick = () => $('#blockHeight').close(button.value)
+function expandChapters(t) {
+  if (!t.body?.querySelector('.chapterFold,.chapterHidden')) return
+  for (const heading of t.body.querySelectorAll('.chapterFold'))
+    heading.classList.remove('chapterFold')
+  t.syncBlocks?.()
+}
+function chapterButtons(body, layer) {
+  const buttons = new Map()
+  function layout() {
+    let depth = 7
+    for (const node of body.children) {
+      const level = /^H[1-6]$/.test(node.tagName) ? Number(node.tagName[1]) : 0
+      if (level && level <= depth) depth = 7
+      node.classList.toggle('chapterHidden', depth < 7)
+      if (!level) continue
+      const folded = node.classList.contains('chapterFold')
+      const button = buttons.get(node)
+      if (button) {
+        button.hidden = depth < 7
+        button.title = folded ? '展开章节' : '折叠章节'
+        button.setAttribute('aria-expanded', String(!folded))
+      }
+      if (depth === 7 && folded) depth = level
+    }
+  }
+  return () => {
+    for (const [heading, button] of buttons) {
+      if (heading.parentNode === body) continue
+      button.remove()
+      buttons.delete(heading)
+    }
+    for (const h of body.children) {
+      if (!/^H[1-6]$/.test(h.tagName)) continue
+      const next = h.nextElementSibling
+      if (
+        !next ||
+        (/^H[1-6]$/.test(next.tagName) && next.tagName[1] <= h.tagName[1])
+      ) {
+        buttons.get(h)?.remove()
+        buttons.delete(h)
+        h.classList.remove('chapterFold')
+        continue
+      }
+      let button = buttons.get(h)
+      if (!button) {
+        button = el('button', layer, 'chapterAction')
+        buttons.set(h, button)
+        button.style.positionAnchor = '--ink-heading-' + ++blockAnchor
+        button.append(lucide.createElement(lucide.icons.ChevronDown))
+        button.onmousedown = (e) => e.preventDefault()
+        button.onclick = () => {
+          if (current.review || body !== current.body) return
+          h.classList.toggle('chapterFold')
+          layout()
+          highlight()
+        }
+      }
+      h.style.anchorName = button.style.positionAnchor
+    }
+    layout()
+  }
+}
 function blockPanes(body) {
   const layer = el('div', body.parentElement, 'blockTools')
+  const syncHeadings = chapterButtons(body, layer)
   const dialog = $('#blockHeight')
   const input = dialog.querySelector('input')
   const panes = new Map()
@@ -29,6 +92,20 @@ function blockPanes(body) {
     const value = el('span', size)
     const grip = el('div', layer, 'blockGrip')
     bar.style.positionAnchor = grip.style.positionAnchor = anchor
+    if (block.dataset.type === 'code-block') {
+      const copy = el('button', bar, 'blockCopy')
+      copy.title = '复制代码'
+      copy.setAttribute('aria-label', copy.title)
+      icon('copy', copy)
+      copy.onmousedown = (e) => e.preventDefault()
+      copy.onclick = async () => {
+        const code = block.querySelector(':scope > pre:first-child > code')
+        if (code) {
+          await call('copy', code.textContent.replace(/\u200b/g, ''))
+          notice('代码已复制')
+        }
+      }
+    }
     icon('move-vertical', size)
     lucide.createIcons({ root: bar })
     grip.title = '拖动调整高度，双击恢复自动高度'
@@ -104,6 +181,7 @@ function blockPanes(body) {
   // A split preview rebuild replaces the DOM. Transfer only matching blocks,
   // in document order, so an insertion cannot fold unrelated content.
   return () => {
+    syncHeadings()
     const removed = new Map()
     for (const [block, pane] of panes) {
       if (body.contains(block)) continue

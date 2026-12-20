@@ -26,21 +26,26 @@ npm start
 
 ## 验证与分发
 
+在 PowerShell 中清除遗留的 `INK_BIN`。运行 `npm test` 执行完整源码回归，也可用 `npm test -- text general` 选择受影响的组。用 `npm test -- --list` 列出可用组，重复组只执行一次。每组独立计时，失败立即停止。
+
 ```powershell
+Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
 npm test
 npm run dist
-$env:INK_BIN = (Resolve-Path 'dist/temp/win-unpacked/InkLeaf.exe').Path
-npm test
-Remove-Item Env:INK_BIN
+npm run test:packed
 ```
 
-启动、测试、打包都会先运行 `scripts/dist/prepare.cjs`，复制字体、渲染依赖并生成源码编辑器脚本。此脚本将 Mermaid 设为 strict 模式，升级 Vditor 时需重新确认配置与渲染测试。
+打包专项直接使用本轮解包后的程序。追加本次变更相关组，例如 `npm run test:packed -- modes`。变更 Electron 或打包规则时改用 `npm run test:packed -- all`。详见[测试约定](../tests/AGENTS.md)。
+
+启动、源码测试和打包会运行 `scripts/dist/prepare.cjs`，复制字体、渲染依赖并生成源码编辑器脚本。源码测试自动运行知识库结构校验，单独检查可执行 `npm run check:knowledge`。打包回归跳过源码准备。升级 Vditor 时需重新确认 Mermaid strict 模式与渲染测试。
 
 打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包时，离线资源写入 `dist/temp/vendor/`，在应用内仍使用 `src/vendor/`。打包完成后，`checksum.cjs` 将安装包从 `dist/temp/` 移至 `dist/` 根目录，并生成 `dist/SHA256SUMS.txt`。
 
 分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/temp/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
 
 ## Windows 自动更新发布
+
+同一提交与标签同步至 GitHub 和 Gitee。仅在 GitHub 创建发行版并上传附件。Gitee 只同步代码和标签，保留已有历史发行记录。
 
 普通构建无需发布密钥。正式发布时，在本次构建完成后使用 PowerShell 7 运行 `npm run release:sign`，从 CHANGELOG 对应版本提取说明。签名脚本通过 Windows CNG 使用当前用户已有的 InkLeaf.Update.v1 密钥。私钥不写入仓库。客户端在 [manifest.cjs](../src/manifest.cjs) 内置验证公钥，签名不匹配时停止发布。此签名仅用于自动更新清单，不能代替 Windows 代码签名。
 

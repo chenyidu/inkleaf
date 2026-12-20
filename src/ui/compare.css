@@ -292,10 +292,10 @@
 
 #annotations:not([hidden]) ~ #widthGrip {
   width: 14px;
-  right: max(0px, calc((100% - var(--width) - 88px) / 2));
+  right: max(13px, calc((100% - var(--width) - 88px) / 2));
 }
 .wide #annotations:not([hidden]) ~ #widthGrip {
-  right: 0;
+  right: 13px;
 }
 #annotations:not([hidden]) ~ #widthGrip::after {
   left: 5px;
@@ -356,7 +356,7 @@
   font-size: 13px;
   white-space: nowrap;
 }
-.inkMenu button:is(:focus, [aria-selected='true']) {
+.inkMenu button:is(:focus, [aria-pressed='true']) {
   background: var(--hover);
   outline: none;
 }
@@ -365,7 +365,34 @@
   cursor: default;
 }
 #versionChoices {
-  width: min(440px, 86vw);
+  width: min(496px, 90vw);
+}
+.versionRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.versionRow .versionOption {
+  min-width: 0;
+  flex: 1;
+}
+.versionRow .versionAction {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--active);
+  border-radius: 5px;
+}
+.versionRow .deleteVersion {
+  color: light-dark(#b23434, #ff9898);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.versionRow .versionAction:enabled:hover {
+  background: color-mix(in srgb, currentColor 17%, transparent);
+}
+.versionRow .versionAction:focus-visible {
+  outline: 1px solid currentColor;
 }
 #versionChoices .desc {
   overflow: hidden;

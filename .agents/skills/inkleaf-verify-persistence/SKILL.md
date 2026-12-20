@@ -7,7 +7,7 @@ description: 在 InkLeaf 修改文件读写、外部刷新、自动保存、编�
 
 从仓库根目录执行。先读[保存与外部刷新](../../notes/document-persistence.md)，按改动选择以下场景。复用 [text.test.cjs](../../../tests/text.test.cjs) 的临时目录、独立 Electron 配置和对话框替身。测试文档必须位于临时目录。
 
-涉及本地版本、恢复、资源和跨文件替换时，先读[工作区约束](../../notes/workspace.md)。运行 `node scripts/dist/prepare.cjs` 和 `node tests/workspace.test.cjs`，打包后将 `INK_BIN` 指向解包应用再测。验证工作线程可从 ASAR 启动，预览后修改磁盘时整批停止，撤销还原 BOM 和换行，异常退出后恢复为草稿且原文未写回。涉及剪贴板的测试不要同时运行。
+按[测试约定](../../../tests/AGENTS.md)运行 `npm test -- text`。改动涉及打开与语言识别时追加 general，涉及工具栏时追加 toolbar，涉及关闭时追加 tabs。跨文件写入或异常恢复时追加 workspace，核对[工作区边界](../../notes/workspace.md)。同一命令合并组名，已有完整回归时不重复执行。
 
 ## 选择观察点
 
@@ -24,16 +24,6 @@ description: 在 InkLeaf 修改文件读写、外部刷新、自动保存、编�
 
 ## 执行与判定
 
-在独立 PowerShell 终端中运行针对性测试。按改动补充断言，涉及工具栏时再运行 `node tests/toolbar.test.cjs`。
-
-```powershell
-$ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
-Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
-node scripts/dist/prepare.cjs
-node tests/text.test.cjs
-```
-
 - 用 Playwright 的 `waitForFunction` 等待目标正文、冲突标志或保存完成，再读取磁盘。避免依赖固定延时或只检查提示文案。
 - 构造预期字节时使用明确的样本和换行序列，避免调用被测编码函数生成期望值。失败时核对文件路径、当前模式、编辑器值、修改标志及第一个不同字节。
-- 按 [AGENTS.md](../../../AGENTS.md) 的测试与构建要求决定后续回归范围。分开记录源码版和打包版的退出状态。遇到间歇性失败时保留失败场景，单独复测并重跑受影响的整轮测试。
+- 按[测试约定](../../../tests/AGENTS.md)决定后续回归范围。分开记录源码版和打包版的退出状态。遇到间歇性失败时保留失败场景，单独复测并重跑受影响的整轮测试。

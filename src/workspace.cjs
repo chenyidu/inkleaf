@@ -102,7 +102,6 @@ module.exports = ({ win, originals, vault, roots }) => {
     }
   }
   return {
-    ...require('./assets.cjs')({ win, originals }),
     directoryRoot: (scope, file) => {
       if (!['git', 'folder'].includes(scope)) throw Error('请选择目录')
       const root = rootFor({ scope, file })

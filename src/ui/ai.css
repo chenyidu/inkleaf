@@ -609,26 +609,16 @@ body {
 #aiPreviewPrompt.empty pre {
   color: var(--muted);
 }
-#allTips {
-  width: min(560px, 92vw);
-}
-#allTips h2 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 #aiPreviewPrompt button {
   position: absolute;
   right: 6px;
   top: 6px;
 }
-#aiPreviewPrompt button,
-#allTips h2 button {
+#aiPreviewPrompt button {
   font-size: 18px;
   color: var(--muted);
 }
-#aiPreviewPrompt pre,
-#allTips form > div {
+#aiPreviewPrompt pre {
   max-height: 63vh;
   overflow: auto;
   user-select: text;
@@ -640,21 +630,6 @@ body {
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-#allTips p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-#allTips b {
-  min-width: 118px;
-  font-weight: 500;
-  color: var(--muted);
-}
-#allTips kbd {
-  background: var(--panel);
-  padding: 2px 5px;
-  border-radius: 4px;
 }
 #aiCommandDialog,
 #aiReferences {

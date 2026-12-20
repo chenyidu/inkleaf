@@ -289,27 +289,4 @@ function workspace() {
       notice('已撤销全局替换')
     })
 }
-window.addEventListener(
-  'keydown',
-  (e) => {
-    const key = e.key.toLowerCase()
-    if (
-      !e.ctrlKey ||
-      e.altKey ||
-      e.isComposing ||
-      document.querySelector('dialog[open]') ||
-      !(
-        (key === 'p' && !e.shiftKey) ||
-        (e.shiftKey && ['f', 'h'].includes(key))
-      )
-    )
-      return
-    e.stopImmediatePropagation()
-    e.preventDefault()
-    if (key === 'p') {
-      hideFind()
-      focusFileSearch()
-    } else openGlobal(key === 'h')
-  },
-  true,
-)
+// Shared shortcuts are dispatched by navigation.js

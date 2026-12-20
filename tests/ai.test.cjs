@@ -159,8 +159,8 @@ const server = http.createServer(async (req, res) => {
     }),
   )
   await click('statusTip')
-  await p.waitForSelector('#allTips:visible')
-  assert.ok((await p.innerText('#allTips')).includes('选择引用'))
+  await p.waitForSelector('#operationGuide:visible')
+  assert.ok((await p.innerText('#operationGuide')).includes('选择引用'))
   await p.keyboard.press('Escape')
   await click('settings')
   await click('opt-tips')
@@ -169,10 +169,10 @@ const server = http.createServer(async (req, res) => {
   await click('done')
   await tip('唤起 AI')
   await p.keyboard.press('Control+f')
-  await tip('下一处')
+  await p.waitForSelector('#statusTip', { state: 'hidden' })
   await p.keyboard.press('Escape')
   await select()
-  await tip('处理选中内容')
+  await tip('加选下一个相同内容')
   await app.evaluate(({ session, clipboard }) => {
     clipboard.writeText = (text) => {
       global.aiCopied = text
@@ -555,7 +555,7 @@ const server = http.createServer(async (req, res) => {
     )
   }
   await ask()
-  await tip('快捷指令')
+  await p.waitForSelector('#statusTip', { state: 'hidden' })
   await p.keyboard.insertText('@')
   assert.ok((await p.locator('#aiQuick button').count()) > 11)
   assert.equal(await p.innerText('#aiQuick button:first-child span'), '润色')
@@ -580,7 +580,7 @@ const server = http.createServer(async (req, res) => {
   assert.equal(await value(), text)
   finishRevision()
   await p.waitForSelector('#aiAccept:enabled')
-  await tip('接受')
+  await p.waitForSelector('#statusTip', { state: 'hidden' })
   assert.ok(await p.isVisible('#aiChanges ins'))
   await click('aiDiff')
   assert.equal(await p.innerText('#aiAfter strong'), '新的回答')
@@ -1201,7 +1201,7 @@ const server = http.createServer(async (req, res) => {
     document.body.style.setProperty('--aiPreferred', '316px'),
   )
   for (const id of ['aiComposer', 'aiInline']) {
-    if (process.env.INK_AI_SCREENSHOTS)
+    if (process.env.INK_SCREENSHOTS || process.env.INK_AI_SCREENSHOTS)
       await q.locator('#' + id).screenshot({ path: 'dist/temp/' + id + '.png' })
     assert.ok(
       await q

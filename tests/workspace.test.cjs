@@ -41,6 +41,41 @@ const fs = require('node:fs'),
     await p.evaluate(() => {
       cfg.auto = false
     })
+    const originalSize = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0],
+        size = win.getSize()
+      win.setSize(720, 540)
+      return size
+    })
+    await p.waitForFunction(() => innerWidth <= 720)
+    assert.deepEqual(
+      await p
+        .locator('header [role=group]')
+        .evaluateAll((groups) =>
+          groups.map((group) =>
+            [...group.querySelectorAll('button')].map((b) => b.id),
+          ),
+        ),
+      [
+        ['editMode', 'splitMode', 'sourceMode', 'mode'],
+        ['star', 'compare', 'exportDoc'],
+        ['format', 'search', 'aiToggle'],
+        ['settings'],
+        ['full', 'pin', 'min', 'max', 'close'],
+      ],
+    )
+    assert.ok(
+      await p.evaluate(
+        () =>
+          $('#close').getBoundingClientRect().right <= innerWidth &&
+          $('#title').offsetWidth > 0,
+      ),
+    )
+    await app.evaluate(
+      ({ BrowserWindow }, size) =>
+        BrowserWindow.getAllWindows()[0].setSize(...size),
+      originalSize,
+    )
     const btn = (text) =>
       p
         .locator('#studio button,#globalPanel button')
@@ -339,6 +374,20 @@ const fs = require('node:fs'),
         Number(document.querySelector('#versionSettings').dataset.pending),
     )
     await again.click('#settings')
+    assert.equal(await again.innerText('#versionPrefs'), '本地备份')
+    const diagnostics = again
+      .locator('#settingsNav button')
+      .filter({ hasText: '运行诊断' })
+    await diagnostics.click()
+    await again.waitForSelector(
+      '#settingsNav [aria-current=true]:has-text("运行诊断")',
+    )
+    await again.click('#diagnosticFields button:has-text("查看诊断")')
+    await again.waitForSelector('#diagnosticFields pre:has-text("工作集")')
+    assert.equal(
+      await again.locator('#versionFields button:has-text("诊断")').count(),
+      0,
+    )
     await again.click('#versionPrefs')
     await again.waitForSelector('#versionPrefs[aria-current=true]')
     assert.equal(await again.locator('dialog[open]').count(), 1)
@@ -514,6 +563,40 @@ const fs = require('node:fs'),
     assert.equal((await list())[0].manual, false)
     assert.equal((await list()).length, 3)
     assert.equal(fs.readFileSync(demo, 'utf8'), 'D')
+    await again.keyboard.press('Control+d')
+    await again.click('#base:enabled')
+    const menu = again.locator('#versionChoices')
+    assert.equal(await menu.locator('.deleteVersion').count(), 3)
+    assert.equal(await menu.getByText('保留', { exact: true }).count(), 1)
+    const autoRow = menu.locator('.versionRow:has(.auto)')
+    assert.equal(
+      await autoRow.locator('.versionOption').getAttribute('aria-disabled'),
+      'true',
+    )
+    await autoRow.click({ button: 'right' })
+    assert.equal(await again.locator('#manageVersion').count(), 0)
+    await autoRow.getByText('保留', { exact: true }).click()
+    await again.fill('#versionName input', '固定备份')
+    await again.keyboard.press('Enter')
+    await again.waitForFunction(
+      () =>
+        !current.review.busy &&
+        current.review.options.some((row) => row[1].includes('固定备份')),
+    )
+    assert.equal((await list())[0].manual, true)
+    assert.equal(await again.inputValue('#base'), 'none')
+    await again.click('#viewVersion')
+    assert.equal(await menu.getByText('保留', { exact: true }).count(), 0)
+    await menu
+      .locator('.versionRow:has-text("固定备份") .deleteVersion')
+      .click()
+    await again.waitForFunction(
+      () =>
+        !current.review.busy &&
+        !current.review.options.some((row) => row[1].includes('固定备份')),
+    )
+    assert.equal((await list()).length, 2)
+    assert.equal(await again.inputValue('#viewVersion'), 'latest')
     console.log(
       'PASS versions, recovery, headings, links, workspace search, ignore, batch undo, conflicts, image deduplication and exports',
     )

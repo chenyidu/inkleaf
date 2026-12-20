@@ -45,7 +45,7 @@ async function configureUpdates() {
 }
 desktop.onUpdate(showUpdate)
 $('#checkUpdate').onclick = () => call('update', 'check')
-$('#updateLog').onclick = () => call('update', 'notes')
+$('#updateLog').onclick = () => settingsAction('update', 'notes')
 $('#applyUpdate').onclick = () => {
   if (updatePhase === 'ready') {
     $('#prefs').close()

@@ -18,6 +18,7 @@ function highlight() {
   const line = usesSource(current) ? current.sourceView.position() : 0
   let selected
   for (const [heading, btn] of current.rows || []) {
+    if (heading.classList?.contains('chapterHidden')) continue
     if (
       (line
         ? heading.line <= line
@@ -27,14 +28,82 @@ function highlight() {
     )
       selected = btn
   }
-  if (!selected || selected.classList.contains('on')) return
-  section.querySelector('.on')?.classList.remove('on')
+  if (cfg.noFollow || !selected || selected.classList.contains('on')) return
+  section.querySelector(':scope > button.on')?.classList.remove('on')
   selected.classList.add('on')
   if (
     selected.offsetTop < section.scrollTop + 35 ||
     selected.offsetTop > section.scrollTop + section.clientHeight
   )
     selected.scrollIntoView({ block: 'nearest' })
+}
+function historyBucket(time) {
+  if (!time) return '更早'
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  if (time >= d) return '今天'
+  d.setDate(d.getDate() - 1)
+  if (time >= d) return '昨天'
+  d.setDate(d.getDate() - 5)
+  return time >= d ? '最近七天' : '更早'
+}
+function groupFavorite(path, refresh) {
+  const panel = studio.panel('关注分组')
+  const field = studio.input(
+    panel,
+    '分组名称，留空取消分组',
+    cfg.groups?.[path] || '',
+  )
+  const options = el('datalist', panel)
+  options.id = 'knownGroups'
+  for (const value of new Set(
+    stars.map((p) => cfg.groups?.[p]).filter(Boolean),
+  ))
+    options.append(new Option(value, value))
+  field.setAttribute('list', options.id)
+  const apply = studio.button(panel, '确定', () => {
+    ;(cfg.groups ??= {})[path] = field.value.trim()
+    studio.box.close()
+    refresh()
+    schedule()
+  })
+  field.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      apply.click()
+    }
+  }
+  field.select()
+  field.focus()
+}
+let movingStar
+function arrangeFavorite(btn, p, refresh) {
+  const edit = el('span', btn, 'remove', '分组')
+  edit.title = '调整关注分组'
+  edit.onclick = (e) => {
+    e.stopPropagation()
+    groupFavorite(p, refresh)
+  }
+  btn.draggable = true
+  btn.ondragstart = (e) => {
+    movingStar = p
+    e.dataTransfer.setData('text/plain', p)
+  }
+  btn.ondragend = () => (movingStar = null)
+  btn.ondragover = (e) => {
+    if (movingStar) e.preventDefault()
+  }
+  btn.ondrop = (e) => {
+    if (!movingStar || movingStar === p || !stars.includes(movingStar)) return
+    e.preventDefault()
+    const i = stars.indexOf(p)
+    stars.splice(stars.indexOf(movingStar), 1)
+    stars.splice(i, 0, movingStar)
+    ;(cfg.groups ??= {})[movingStar] = cfg.groups[p] || ''
+    movingStar = null
+    refresh()
+    schedule()
+  }
 }
 function outline() {
   const t = current,
@@ -66,36 +135,47 @@ function outline() {
     el('p', section, '', '暂无标题')
     return
   }
-  let hidden = 7
-  const base = Math.min(...hs.map((h) => +h.tagName[1]))
-  hs.forEach((h, i) => {
-    const level = +h.tagName[1]
-    if (level > hidden) return
-    hidden = 7
-    const btn = el('button', section)
-    btn.style.paddingLeft = (level - base) * 14 + 5 + 'px'
-    const arrow = el('span', btn)
-    arrow.style.width = '12px'
-    if (+hs[i + 1]?.tagName[1] > level) {
-      if (t.fold.has(i)) hidden = level
-      arrow.textContent = t.fold.has(i) ? '▸' : '▾'
-      arrow.onclick = (e) => {
-        e.stopPropagation()
-        if (!t.fold.delete(i)) t.fold.add(i)
-        outline()
-      }
-    }
-    el('span', btn, 'label', h.textContent)
-    btn.title = h.textContent
-    btn.onclick = () => {
-      h.scrollIntoView({ block: 'start' })
-      section.querySelector('.on')?.classList.remove('on')
-      btn.classList.add('on')
-    }
-    t.rows.push([h, btn])
+  const tools = el('div', section, 'navActions')
+  const search = el('input', tools)
+  search.type = 'search'
+  search.placeholder = '搜索标题'
+  search.id = 'outlineSearch'
+  search.value = t.outlineFilter || ''
+  search.oninput = () => {
+    t.outlineFilter = search.value
+    paintHeadings()
+  }
+  const follow = studio.button(tools, '跟随', () => {
+    cfg.noFollow = !cfg.noFollow
+    schedule()
+    outline()
   })
+  follow.classList.toggle('on', !cfg.noFollow)
+  function paintHeadings() {
+    t.rows = []
+    while (tools.nextSibling) tools.nextSibling.remove()
+    const term = search.value.toLowerCase().trim()
+    const base = Math.min(...hs.map((h) => +h.tagName[1]))
+    hs.forEach((h, i) => {
+      const level = +h.tagName[1]
+      if (term && !h.textContent.toLowerCase().includes(term)) return
+      const btn = el('button', section)
+      btn.style.paddingLeft = (level - base) * 14 + 5 + 'px'
+      el('span', btn, 'label', h.textContent)
+      btn.title = h.textContent
+      btn.onclick = () => {
+        if (h.classList?.contains('chapterHidden')) expandChapters(t)
+        h.scrollIntoView({ block: 'start' })
+        section.querySelector(':scope > button.on')?.classList.remove('on')
+        btn.classList.add('on')
+      }
+      t.rows.push([h, btn])
+    })
+    if (!t.rows.length) el('p', section, '', '没有匹配的标题')
+    highlight()
+  }
+  paintHeadings()
   section.scrollTop = prev
-  highlight()
 }
 async function tree(dir, parent) {
   for (const f of await call('list', dir)) {
@@ -143,6 +223,17 @@ function fileBrowser(revision) {
   heading.setAttribute('aria-haspopup', 'true')
   const title = el('span', heading, 'label')
   heading.append(lucide.createElement(lucide.icons.ChevronDown))
+  const view = studio.button(
+    header,
+    '',
+    () => {
+      cfg.flatFiles = !cfg.flatFiles
+      schedule()
+      describe()
+      refresh()
+    },
+    'dirView',
+  )
   const menu = el('div', header, 'directoryChoices')
   const list = el('div', section, 'fileResults')
   let dir = t.dir,
@@ -172,6 +263,9 @@ function fileBrowser(revision) {
   }
   const valid = () => revision === navVersion && header.isConnected
   function describe() {
+    view.hidden = !dir
+    view.textContent = cfg.flatFiles ? '列表' : '树形'
+    view.title = cfg.flatFiles ? '切换为目录树' : '切换为平铺列表'
     title.textContent =
       scope === 'open'
         ? '已打开文档'
@@ -190,7 +284,7 @@ function fileBrowser(revision) {
     const group = el('div', list)
     list.replaceChildren(group)
     cursor = -1
-    if (!term && dir) {
+    if (!term && dir && !cfg.flatFiles) {
       await tree(dir, group)
     } else {
       const docs = new Map()
@@ -204,7 +298,7 @@ function fileBrowser(revision) {
         label: term && tab.path ? tab.path : label,
       }))
       let files
-      if (!term)
+      if (!term && !dir)
         files = records.map((d) => ({ path: d.path, relative: d.label }))
       else {
         el('p', group, '', '正在搜索…')
@@ -340,21 +434,39 @@ function renderNav() {
   }
   const input = el('input', section)
   input.placeholder = '搜索文件名或路径'
+  if (panel === 2)
+    studio.button(section, '清理失效记录', async () => {
+      const invalid = new Set(await call('invalidPaths', recent))
+      recent = recent.filter((p) => !invalid.has(p))
+      if (panel === 2) refresh()
+      schedule()
+      notice('已清理 ' + invalid.size + ' 条失效记录')
+    })
   const list = el('div', section)
   function refresh() {
     list.replaceChildren()
     const paths = panel === 2 ? recent : stars
+    const buckets = new Map()
     for (const p of paths.filter((p) =>
       p.toLowerCase().includes(input.value.toLowerCase()),
     )) {
+      const group =
+        panel === 2
+          ? historyBucket(cfg.openedAt?.[p])
+          : cfg.groups?.[p] || '未分组'
+      if (!buckets.has(group)) {
+        el('strong', list, 'bucketLabel', group)
+        buckets.set(group, el('div', list))
+      }
       const b = el(
         'button',
-        list,
+        buckets.get(group),
         'history' + (current.path === p ? ' on' : ''),
       )
       b.title = p
       const label = el('span', b, 'label', basename(p))
       el('small', label, '', p)
+      if (panel === 3) arrangeFavorite(b, p, refresh)
       const x = el('span', b, 'remove', '×')
       x.title = '移除'
       x.onclick = (e) => {
@@ -456,22 +568,36 @@ $('#format').onclick = () => {
   schedule()
 }
 $('#star').onclick = toggleStar
-$('#open').onclick = $('#browse').onclick = async () =>
-  openFiles(await call('choose'))
+$('#browse').onclick = async () => openFiles(await call('choose'))
 $('#add').onclick = home
 $('#create').onclick = () => create()
-$('#save').onclick = () => save()
+
 desktop.onFull((active) => {
   document.body.classList.toggle('fullscreen', active)
   if (active) {
     hideFind()
-    notice('按 Esc 或 F11 退出全屏')
   }
 })
 $('#leaveFull').onclick = () => call('action', 'leaveFull')
 $('#settings').onclick = settings
+let pendingSettingsAction = 0
+async function settingsAction(...args) {
+  pendingSettingsAction++
+  try {
+    return await call(...args)
+  } finally {
+    pendingSettingsAction--
+  }
+}
 window.addEventListener('blur', () => {
-  if ($('#prefs').open) $('#prefs').close()
+  if (
+    $('#prefs').open &&
+    !pendingSettingsAction &&
+    !$('#operationGuide').open &&
+    !$('#confirmRemoval').open &&
+    !$('#confirmDefaults').open
+  )
+    $('#prefs').close()
 })
 $('#done').onclick = () => $('#prefs').close()
 for (const a of ['max', 'min', 'full', 'pin', 'close'])
@@ -578,15 +704,14 @@ window.addEventListener(
     )
       return
     const key = e.key.toLowerCase()
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'm') {
+    const pressed = chord(e)
+    const binding = editorKeys.find(
+      (action) => action.run && actionKey(action.id) === pressed,
+    )
+    if (binding) {
       e.preventDefault()
-      e.stopPropagation()
-      openTemplates()
-      return
-    }
-    if (e.altKey && e.shiftKey && key === 'f' && !$('#pretty').hidden) {
-      e.preventDefault()
-      $('#pretty').click()
+      e.stopImmediatePropagation()
+      binding.run()
       return
     }
     if (key === 'f3' && !findBar.hidden) {
@@ -627,32 +752,15 @@ window.addEventListener(
       return
     }
     const fn =
-      key === 'f11'
-        ? $('#full').onclick
-        : e.ctrlKey || e.metaKey
-          ? {
-              d: e.shiftKey ? createVersion : compare,
-              e: current.review ? () => endReview(current) : cycleMode,
-              n: () => create(),
-              t: home,
-              o: $('#open').onclick,
-              s: () => save(current, e.shiftKey),
-              w: () => closeTab(current),
-              f: $('#search').onclick,
-              h: () => openFind(true),
-              ',': settings,
-              tab: () =>
-                activate(
-                  tabs[
-                    (tabs.indexOf(current) +
-                      (e.shiftKey ? -1 : 1) +
-                      tabs.length) %
-                      tabs.length
-                  ],
-                ),
-              '\\': $('#side').onclick,
-            }[key]
-          : null
+      (e.ctrlKey || e.metaKey) && key === 'tab'
+        ? () =>
+            activate(
+              tabs[
+                (tabs.indexOf(current) + (e.shiftKey ? -1 : 1) + tabs.length) %
+                  tabs.length
+              ],
+            )
+        : null
     if (fn) {
       e.preventDefault()
       e.stopPropagation()
@@ -669,6 +777,7 @@ async function init() {
   stars = data.stars || []
   apply()
   home()
+  updateBindings()
   studio.backupPolicy(await call('versionOptions'))
   if (cfg.restore && data.session?.length) {
     await openFiles(data.session, true)

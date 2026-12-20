@@ -45,12 +45,17 @@
     <script defer src="matching.js"></script>
     <script defer src="find.js"></script>
     <script defer src="updates.js"></script>
-    <script defer src="tips.js"></script>
+
     <script defer src="studio.js"></script>
     <script defer src="versions.js"></script>
     <script defer src="workspace.js"></script>
     <script defer src="author.js"></script>
     <script defer src="export.js"></script>
+    <link rel="stylesheet" href="extras.css" />
+    <script defer src="productivity.js"></script>
+    <link rel="stylesheet" href="guide.css" />
+    <script defer src="guide.js"></script>
+    <script defer src="tips.js"></script>
     <script defer src="navigation.js"></script>
     <link rel="stylesheet" href="ai.css" />
     <link rel="stylesheet" href="studio.css" />
@@ -68,13 +73,6 @@
       ><button id="side" title="侧栏 Ctrl+\">
         <i data-lucide="panel-left"></i></button
       ><span id="title">InkLeaf</span>
-      <button id="open" title="打开 Ctrl+O">
-        <i data-lucide="folder-open"></i>
-      </button>
-      <button id="save" title="保存 Ctrl+S"><i data-lucide="save"></i></button>
-      <button id="compare" title="版本对比（Ctrl+D）">
-        <i data-lucide="git-compare"></i></button
-      ><button id="star" title="关注文件"><i data-lucide="star"></i></button>
       <div id="modes" role="group" aria-label="文档模式">
         <button id="editMode" data-mode="edit" title="即时 · Ctrl+E 切换">
           <i data-lucide="pencil-line"></i><span>即时</span>
@@ -89,30 +87,46 @@
           <i data-lucide="book-open"></i><span>阅读</span>
         </button>
       </div>
-      <button id="format" title="格式工具栏">
-        <i data-lucide="type"></i>
-      </button>
-      <button id="search" title="查找替换 Ctrl+F">
-        <i data-lucide="search"></i>
-      </button>
-      <button
-        id="aiToggle"
-        title="AI 助手 · Alt+Q 在正文中唤起"
-        aria-expanded="false"
-      >
-        AI
-      </button>
-      <button id="exportDoc" title="导出" aria-haspopup="menu">
-        <i data-lucide="file-output"></i>
-      </button>
-      <button id="settings" title="设置"><i data-lucide="settings"></i></button>
-      <button id="full" title="全屏 F11"><i data-lucide="maximize"></i></button>
-      <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
-      <button id="min" title="最小化"><i data-lucide="minus"></i></button>
-      <button id="max" title="最大化 / 还原">
-        <i data-lucide="square"></i>
-      </button>
-      <button id="close" title="关闭"><i data-lucide="x"></i></button>
+      <div class="headerGroup" role="group" aria-label="文件操作">
+        <button id="star" title="关注文件"><i data-lucide="star"></i></button>
+        <button id="compare" title="版本对比（Ctrl+D）">
+          <i data-lucide="git-compare"></i>
+        </button>
+        <button id="exportDoc" title="导出" aria-haspopup="menu">
+          <i data-lucide="file-output"></i>
+        </button>
+      </div>
+      <div class="headerGroup" role="group" aria-label="编辑工具">
+        <button id="format" title="格式工具栏">
+          <i data-lucide="type"></i>
+        </button>
+        <button id="search" title="查找替换 Ctrl+F">
+          <i data-lucide="search"></i>
+        </button>
+        <button
+          id="aiToggle"
+          title="AI 助手 · Alt+Q 在正文中唤起"
+          aria-expanded="false"
+        >
+          AI
+        </button>
+      </div>
+      <div class="headerGroup" role="group" aria-label="应用设置">
+        <button id="settings" title="设置">
+          <i data-lucide="settings"></i>
+        </button>
+      </div>
+      <div class="headerGroup" role="group" aria-label="窗口控制">
+        <button id="full" title="全屏 F11">
+          <i data-lucide="maximize"></i>
+        </button>
+        <button id="pin" title="置顶"><i data-lucide="pin"></i></button>
+        <button id="min" title="最小化"><i data-lucide="minus"></i></button>
+        <button id="max" title="最大化 / 还原">
+          <i data-lucide="square"></i>
+        </button>
+        <button id="close" title="关闭"><i data-lucide="x"></i></button>
+      </div>
     </header>
     <aside>
       <nav></nav>
@@ -134,13 +148,20 @@
           <button id="reviewSplit" title="按源码行左右对比">分屏</button>
         </div>
         <div id="restoreControls" hidden>
-          <button id="undoPart" title="撤销上次恢复 Ctrl+Z">
+          <span id="restoredCount"></span
+          ><button id="undoPart" title="撤销上次恢复 Ctrl+Z">
             <i data-lucide="undo-2"></i>
           </button>
           <button id="redoPart" title="重做恢复 Ctrl+Y">
             <i data-lucide="redo-2"></i>
           </button>
           <button id="undoAll" title="撤销本次全部恢复">全部撤销</button>
+        </div>
+        <div id="ignoreOptions" role="group" aria-label="忽略差异">
+          <span>忽略</span>
+          <label><input type="checkbox" value="space" />空白符</label>
+          <label><input type="checkbox" value="case" />大小写</label>
+          <label><input type="checkbox" value="blank" />空行</label>
         </div>
         <span id="reviewStatus" role="status"></span>
         <button id="diffPrev" title="上一处 Shift+F7">
@@ -182,6 +203,7 @@
       </div>
       <div id="work">
         <canvas id="spaceOverlay" hidden aria-hidden="true"></canvas>
+        <div id="diffRail"></div>
         <div id="reviewSurface" hidden></div>
         <div id="annotations" hidden></div>
         <div id="note" role="region" aria-label="变更批注" hidden></div>
@@ -194,7 +216,7 @@
         </div>
       </div>
       <footer>
-        <button id="statusTip" title="查看全部操作提示" hidden></button>
+        <button id="statusTip" title="查看相关操作指引 · F1" hidden></button>
         <div id="paging" hidden>
           <button id="prevPage" title="上一页" aria-label="上一页">‹</button>
           <span>只读</span>
@@ -243,7 +265,8 @@
           hidden
         ></select
         ><button id="autosave" title="切换自动保存"></button
-        ><span id="count"></span>
+        ><button id="location" hidden title="跳转到行 · Ctrl+G"></button
+        ><button id="count" title="文档统计"></button>
       </footer>
       <div id="find" role="search" hidden>
         <div>
@@ -542,12 +565,24 @@
         <pre></pre>
       </form>
     </dialog>
-    <dialog id="allTips" closedby="any">
-      <form method="dialog">
-        <h2>操作提示<button aria-label="关闭">×</button></h2>
-        <div></div>
-      </form>
+    <dialog id="operationGuide" closedby="any" aria-labelledby="guideTitle">
+      <div class="guideTop">
+        <h2 id="guideTitle">操作指引</h2>
+        <input
+          type="search"
+          id="guideSearch"
+          autofocus
+          aria-label="搜索操作指引"
+          placeholder="搜索功能、操作或快捷键"
+        />
+        <button id="guideClose" aria-label="关闭操作指引">×</button>
+      </div>
+      <div class="guideBody">
+        <div id="guideNav" aria-label="操作分类"></div>
+        <div id="guideContent" tabindex="0"></div>
+      </div>
     </dialog>
+    <div id="inkHint" role="tooltip" hidden></div>
     <button id="leaveFull" title="退出全屏 Esc">
       <i data-lucide="minimize"></i>
     </button>
@@ -601,7 +636,8 @@
       </div>
     </dialog>
     <div id="tabMenu" popover="auto" role="menu">
-      <button data-close="current" role="menuitem">
+      <button id="pinTab" role="menuitem">固定标签页</button
+      ><button data-close="current" role="menuitem">
         <i data-lucide="x"></i>关闭当前页签
       </button>
       <button data-close="others" role="menuitem">
@@ -667,11 +703,44 @@
         <button data-space="spaces">Tab 转空格</button>
       </div>
     </dialog>
+    <dialog id="confirmRemoval">
+      <form method="dialog">
+        <h3>确认删除</h3>
+        <p></p>
+        <button value="cancel" autofocus>取消</button
+        ><button value="remove">确认删除</button>
+      </form>
+    </dialog>
+    <dialog id="confirmDefaults">
+      <form method="dialog">
+        <h3>恢复全部偏好设置？</h3>
+        <p>
+          将重置外观、编辑、搜索、备份策略和快捷键。保留文档、历史、关注分组和
+          AI 账号配置。
+        </p>
+        <button value="cancel" autofocus>取消</button
+        ><button value="reset">恢复默认值</button>
+      </form>
+    </dialog>
     <dialog id="prefs" closedby="any">
-      <h2>设置<button id="done">×</button></h2>
+      <h2>
+        设置<input
+          id="settingsSearch"
+          type="search"
+          placeholder="搜索设置"
+          aria-label="搜索设置"
+        /><button id="resetPrefs">恢复默认值</button
+        ><button id="done">×</button>
+      </h2>
       <div id="settingsBody">
-        <div id="settingsNav" aria-label="设置分类"></div>
+        <div id="settingsSide">
+          <div id="settingsNav" aria-label="设置分类"></div>
+          <button id="guideEntry">
+            <i data-lucide="book-open"></i>操作指引 <kbd>F1</kbd>
+          </button>
+        </div>
         <div id="settingsScroll">
+          <p id="noSettings" hidden>没有匹配的设置</p>
           <div id="appearance" data-category="外观主题">
             <div id="themeChoice"></div>
             <div id="swatches"></div>
@@ -689,8 +758,21 @@
           </div>
           <div id="codeOptions" data-category="代码显示"></div>
           <div id="options" data-category="文件与窗口"></div>
-          <div id="versionSettings" data-category="本地版本与诊断">
+          <div id="searchOptions" data-category="搜索"></div>
+          <div id="shortcutSettings" data-category="快捷键">
+            <input
+              id="keySearch"
+              type="search"
+              placeholder="搜索操作或按键"
+              aria-label="搜索快捷键"
+            />
+            <div id="bindings"></div>
+          </div>
+          <div id="versionSettings" data-category="本地备份">
             <div id="versionFields"></div>
+          </div>
+          <div id="diagnosticSettings" data-category="运行诊断">
+            <div id="diagnosticFields"></div>
           </div>
           <div id="aiSettings" data-category="AI 设置">
             <form id="aiForm">
@@ -809,8 +891,13 @@
     <dialog id="studio" closedby="any"></dialog>
 
     <div id="exportChoices" class="inkMenu" popover role="menu"></div>
-    <div id="versionChoices" class="inkMenu" popover role="listbox"></div>
-    <div id="manageVersion" class="inkMenu" popover></div>
+    <div
+      id="versionChoices"
+      class="inkMenu"
+      popover
+      role="group"
+      aria-label="版本列表"
+    ></div>
     <dialog id="versionName" aria-label="版本说明">
       <form method="dialog">
         <input

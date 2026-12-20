@@ -105,7 +105,7 @@
 #settingsScroll input[type='number'] {
   width: 76px;
 }
-#versionFields .row {
+:is(#versionFields, #diagnosticFields) .row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -116,7 +116,7 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
-#versionFields textarea {
+:is(#versionFields, .searchRules) textarea {
   resize: vertical;
   width: 100%;
   color: inherit;
@@ -129,12 +129,12 @@
 #versionFields label {
   justify-content: flex-start;
 }
-#versionFields button {
+:is(#versionFields, #diagnosticFields) button {
   color: var(--accent);
   background: var(--active);
   padding: 4px 9px;
 }
-#versionFields pre {
+#diagnosticFields pre {
   user-select: text;
 }
 #prefs label {
@@ -264,7 +264,7 @@
   color: var(--fg);
 }
 
-#versionFields strong {
+:is(#versionFields, .searchRules) strong {
   display: block;
   margin: 16px 0 8px;
 }
@@ -277,4 +277,33 @@
 }
 #prefs h3:first-child {
   margin-bottom: 12px;
+}
+
+.pasteLocation > div {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+}
+#pasteFolder {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: inherit;
+  border-radius: 5px;
+  padding: 6px 8px;
+}
+.pasteLocation button {
+  padding: 4px 8px;
+  background: var(--active);
+  border-radius: 5px;
+}
+.pasteLocation small {
+  display: block;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
+.pasteLocation small.invalid {
+  color: #d65247;
+  opacity: 1;
 }

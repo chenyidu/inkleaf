@@ -1,16 +1,27 @@
 ---
 name: inkleaf-release
-description: 为 InkLeaf Windows 正式版生成并核验签名更新清单，检查 GitHub 和 Gitee 发行结果。
+description: 在用户授权发布 InkLeaf 正式版本或验证自动更新时使用。同步 GitHub 与 Gitee 的提交和标签，仅在 GitHub 发布并核验签名清单。
 ---
 
-# 验证签名发布
+# 发布 Windows 正式版
 
-按 [AGENTS.md](../../../AGENTS.md) 完成版本、远端、授权和回归检查。先读[密钥说明](../../notes/updates.md)。
+1. 确认版本和授权范围。检查[远端同步](../../notes/sync.md)、[构建约定](../../../scripts/dist/AGENTS.md)和[签名密钥](../../notes/updates.md)。确认本地和两个远端的目标标签未占用，GitHub 无冲突发行版。若为中断重试，先比对已有提交、标签和附件，仅补缺项。
+2. 需要升级时执行 `npm version <版本号> --no-git-tag-version`。同步 README、安装手册、锁文件和 CHANGELOG。签名脚本读取 `## 版本号 · 日期` 下的发行说明。按[测试约定](../../../tests/AGENTS.md)完成一次完整源码回归、构建和打包验证，按改动扩充组。记录实际组数和耗时，禁止复用旧包。
+3. 核对安装包与主程序产品版本、许可文件和 SHA256SUMS.txt。运行一次 `npm run release:sign`，该脚本会验签并复制差量文件。核对 dist/latest.yml 的 files[0] 名称、大小和 SHA-512。失败时排查密钥或产物，不自动初始化密钥。
+4. 在 master 上创建一次发布提交和版本标签。核实 publish 仅指向两家代码仓库后，在 PowerShell 中运行以下命令。如缺少聚合远端，针对两个已核实的远端分别执行同一原子推送。
 
-1. 在发布用户的 PowerShell 7 中执行 npm run dist，随后运行 npm run release:sign。普通 npm test 不依赖发布密钥。签名失败时处理密钥或产物问题，不自动初始化新密钥。
-2. 对比安装包、主程序和 package.json 的版本。将 dist/latest.yml 解析为 JSON 并交给 src/manifest.cjs 的 verifyManifest。核对 files[0] 的文件名、大小、SHA-512 和安装包实际值，并核对 SHA256SUMS.txt。只取同一轮构建的文件。
-3. 在用户授权发布后，向 GitHub 草稿上传 dist 根目录中的同版 .exe、.exe.blockmap、SHA256SUMS.txt 和 latest.yml，逐件比较大小和 SHA-256。不要上传 dist/temp/latest.yml。
-4. 正式发布后从 releases/latest/download/latest.yml 回读并验签。确认正式版标记、标签和 commit。核对 Gitee 发行页指向同一提交，超限附件提供 GitHub 下载链接和 SHA-256。明确区分清单签名和 Windows 代码签名。
+```powershell
+$tag = 'v' + (node -p "require('./package.json').version")
+git push --dry-run --atomic publish refs/heads/master "refs/tags/$tag"
+git push --atomic publish refs/heads/master "refs/tags/$tag"
+git rev-parse HEAD
+foreach ($r in 'github','gitee') {
+  git ls-remote $r refs/heads/master "refs/tags/$tag" "refs/tags/$tag^{}"
+}
+```
+
+5. 原子性仅限单端。逐端核对分支与标签指向同一发布提交，附注标签以解引用结果为准。部分失败只补推缺失端，不强推。**Gitee 到此为止**，不创建发行版、上传附件或变更历史发行记录。
+6. 仅向 GitHub 草稿上传 dist 根目录本轮 .exe、.exe.blockmap、SHA256SUMS.txt 和 latest.yml。不要上传 dist/temp/latest.yml。逐件比对大小和 SHA-256 后公开为正式版。验证非草稿、非预发布、标签与 Latest。回读 releases/latest/download/latest.yml 并用 src/manifest.cjs 的 verifyManifest 验签。报告提交、标签、测试、GitHub 直链、摘要、清单签名和 Windows 代码签名状态。
 
 在 Windows 上，若下载 Electron 时遇到 `self-signed certificate in certificate chain`，先确认系统信任该证书链。可在当前 PowerShell 进程中执行 `Remove-Item Env:NODE_TLS_REJECT_UNAUTHORIZED -ErrorAction SilentlyContinue` 和 `$env:NODE_USE_SYSTEM_CA = "1"`，再用 Node.js 24 重试构建，保留 TLS 校验。
 

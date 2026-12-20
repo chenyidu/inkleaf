@@ -6,7 +6,16 @@ const { load, supported } = require('./files.cjs')
 const image = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i
 function relative(p, target) {
   const rel = path.relative(path.dirname(p), target).replaceAll('\\', '/')
-  if (path.isAbsolute(rel)) return target.replaceAll('\\', '/')
+  if (path.isAbsolute(rel))
+    return target
+      .replaceAll('\\', '/')
+      .split('/')
+      .map((s, i) =>
+        i
+          ? encodeURIComponent(s).replaceAll('(', '%28').replaceAll(')', '%29')
+          : s,
+      )
+      .join('/')
   return rel
     .split('/')
     .map((s) =>
@@ -20,14 +29,30 @@ function local(p, href) {
     throw Error('请使用本地路径')
   return s ? path.resolve(path.dirname(p), s) : p
 }
-module.exports = ({ win, originals }) => {
+module.exports = ({ win, originals, pasteDirs }) => {
   function opened(p) {
     if (!originals.has(p)) throw Error('请先保存文档')
   }
-  function folder(p) {
+  function folder(p, template = 'assets/{name}') {
     opened(p)
     let dir = path.dirname(p)
-    for (const part of ['assets', path.parse(p).name]) {
+    if (path.isAbsolute(template)) {
+      if (!pasteDirs.has(template) || !/^[a-z]:[\\/]/i.test(template))
+        throw Error('请重新选择本地图片目录')
+      const stat = fs.lstatSync(template, { throwIfNoEntry: false })
+      if (!stat?.isDirectory())
+        throw Error('图片目录不可用，请在设置中重新选择')
+      return template
+    }
+    if (template === '.') return dir
+    for (const raw of template.split(/[\\/]/)) {
+      const part = raw.replaceAll('{name}', () => path.parse(p).name)
+      if (
+        !part ||
+        /[<>:"|?*\x00-\x1f]|[. ]$/.test(part) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part)
+      )
+        throw Error('图片目录无效，请检查设置')
       dir = path.join(dir, part)
       if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
         throw Error('资源目录不支持符号链接')
@@ -98,19 +123,44 @@ module.exports = ({ win, originals }) => {
         throw Error('只能清理本篇文档资源目录中的图片')
       await shell.trashItem(local(p, href))
     },
-    saveAsset: (p, ext, bytes) => {
-      const dir = folder(p)
+    choosePasteFolder: async () => {
+      const result = await dialog.showOpenDialog(win, {
+        title: '选择粘贴图片的保存位置',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (result.canceled) return
+      const dir = result.filePaths[0]
+      if (!/^[a-z]:[\\/]/i.test(dir) || !fs.lstatSync(dir).isDirectory())
+        throw Error('请选择本地文件夹，不支持网络路径或符号链接')
+      pasteDirs.add(dir)
+      return dir
+    },
+    saveAsset: (p, ext, bytes, template) => {
+      const dir = folder(p, template)
       if (!/^(png|jpe?g|gif|webp|bmp|avif)$/i.test(ext))
         throw Error('不支持的图片格式')
       const data = Buffer.from(bytes),
         digest = hash(data)
-      for (const href of list(p))
-        if (hash(fs.readFileSync(local(p, href))) === digest) return href
+      const standard = !template || template === 'assets/{name}'
+      if (standard) {
+        for (const href of list(p))
+          if (hash(fs.readFileSync(local(p, href))) === digest) return href
+      }
       fs.mkdirSync(dir, { recursive: true })
       const target = path.join(
         dir,
-        Date.now() + '-' + digest.slice(0, 12) + '.' + ext,
+        (standard
+          ? Date.now() + '-' + digest.slice(0, 12)
+          : 'ink-' + digest.slice(0, 24)) +
+          '.' +
+          ext,
       )
+      if (
+        !standard &&
+        fs.lstatSync(target, { throwIfNoEntry: false })?.isFile() &&
+        fs.readFileSync(target).equals(data)
+      )
+        return relative(p, target)
       fs.writeFileSync(target, data, { flag: 'wx' })
       return relative(p, target)
     },

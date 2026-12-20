@@ -15,6 +15,7 @@ fs.copyFileSync('src/ui/icon.ico', path.join(dir, 'image.png'))
 fs.writeFileSync(file2, '# Other\n\nhello world\n')
 const executablePath = process.env.INK_BIN || require('electron')
 let app, page
+const errors = []
 async function restart() {
   const closed = app.waitForEvent('close', { timeout: 12000 })
   await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
@@ -33,54 +34,27 @@ async function launch(args) {
   })
   page = await app.firstWindow()
   page.setDefaultTimeout(5000)
-  page.on('pageerror', (e) => console.log('error', e.message.slice(0, 200)))
+  page.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.error(e.stack)
+  })
   page.on('console', (m) => {
     if (['error', 'warning'].includes(m.type()))
       console.log(m.text().slice(0, 230))
   })
-  await page.waitForTimeout(2000)
+  await page.waitForFunction(
+    () => typeof loaded !== 'undefined' && loaded && current?.editor,
+  )
 }
 ;(async () => {
   await launch([file, file2])
-  console.log(
-    await page.evaluate(() => [
-      document.title,
-      document.body.innerText.slice(0, 180),
-      document.querySelectorAll('.tab').length,
-    ]),
-  )
-  await page.locator('.tab').first().click()
-  await page.waitForTimeout(1000)
-  console.log(
-    await page.evaluate(() =>
-      [...document.querySelectorAll('.vditor-reset')].map((n) => [
-        n.className,
-        n.querySelectorAll('.katex').length,
-        n.querySelectorAll('svg').length,
-        n.querySelectorAll('.hljs-keyword').length,
-        n.querySelector('img')?.naturalWidth,
-        n.parentElement.scrollHeight,
-        n.scrollHeight,
-      ]),
-    ),
-  )
-  fs.mkdirSync('.qa', { recursive: true })
-  await page.screenshot({ path: '.qa/editor.png' })
-  console.log(
-    await page.evaluate(() => [
-      current.dirty,
-      current.editor?.getValue().slice(-220),
-      current.body?.innerHTML.slice(0, 400),
-    ]),
-  )
   await page.locator('.tab').last().click()
   await page.locator('.vditor-wysiwyg:visible p').first().click()
   await page.keyboard.press('End')
   await page.keyboard.insertText(' 编辑')
-  await page.waitForTimeout(500)
+  await page.waitForFunction(() => current.dirty)
   await page.keyboard.press('Control+s')
-  await page.waitForTimeout(500)
-  console.log(fs.readFileSync(file2, 'utf8'))
+  await page.waitForFunction(() => !current.saving && !current.dirty)
   assert(fs.readFileSync(file2, 'utf8').includes('编辑'))
   await page.locator('#search').click()
   await page.fill('#query', 'world')
@@ -88,7 +62,9 @@ async function launch(args) {
   await page.click('#replace')
   await page.click('#dismiss')
   await page.keyboard.press('Control+s')
-  await page.waitForTimeout(350)
+  await page.waitForFunction(
+    () => current.savedText.includes('InkLeaf') && !current.saving,
+  )
   assert(fs.readFileSync(file2, 'utf8').includes('InkLeaf'))
   await page.click('#star')
   await page.locator('nav button').nth(3).click()
@@ -99,7 +75,13 @@ async function launch(args) {
   await page.locator('section button').filter({ hasText: '中文.md' }).click()
   await page.locator('nav button').first().click()
   await page.locator('section button').filter({ hasText: '阅读代码' }).click()
-  await page.waitForTimeout(350)
+  await page.waitForFunction(
+    () =>
+      current.scroll.scrollTop > 100 &&
+      current.body.querySelector('.katex') &&
+      current.body.querySelector('svg') &&
+      current.body.querySelector('img')?.naturalWidth,
+  )
   const metrics = await page.evaluate(() => [
     current.scroll.scrollTop,
     current.body.querySelectorAll('.katex').length,
@@ -115,18 +97,11 @@ async function launch(args) {
   await page.selectOption('#opt-theme', '深色')
   await page.locator('#opt-width').press('ArrowLeft')
   await page.click('#done')
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: '.qa/dark.png' })
-  console.log(
-    'settings',
-    await page.evaluate(() => [
-      cfg.width,
-      current.scroll.scrollTop,
-      current.dirty,
-    ]),
-  )
+  if (process.env.INK_SCREENSHOTS)
+    await page.screenshot({ path: 'dist/temp/dark.png' })
   await page.evaluate(() => persist())
   await restart()
+  await page.waitForFunction(() => current.scroll.scrollTop > 100)
   const restored = await page.evaluate(() => [
     tabs.length,
     current.path,
@@ -148,23 +123,15 @@ async function launch(args) {
   await page.click('#create')
   await page.locator('.vditor-wysiwyg:visible .vditor-reset').click()
   await page.keyboard.insertText('新建测试')
-  await page.waitForTimeout(450)
-  assert(
-    await page.evaluate(() => current.editor.getValue().includes('新建测试')),
+  await page.waitForFunction(() =>
+    current.editor.getValue().includes('新建测试'),
   )
   await page.keyboard.press('End')
   if (!(await page.isVisible('.vditor:visible .vditor-toolbar')))
     await page.click('#format')
   await page.locator('.vditor:visible [data-type=diagram]').click()
   await page.locator('#templateList button').first().click()
-  await page.waitForTimeout(800)
-  console.log(
-    'insert',
-    await page.evaluate(() => [
-      current.editor.getValue(),
-      current.body.innerHTML.slice(0, 750),
-    ]),
-  )
+  await page.waitForFunction(() => !!current.body.querySelector('svg'))
   assert(
     await page.evaluate(
       () =>
@@ -172,30 +139,30 @@ async function launch(args) {
         current.editor.getValue().includes('新建测试'),
     ),
   )
-  assert(await page.evaluate(() => !!current.body.querySelector('svg')))
   await page.locator('.vditor:visible [data-type=equation]').click()
   await page
     .locator('#templateList button')
     .filter({ hasText: '质能方程' })
     .click()
-  await page.waitForTimeout(900)
-  console.log(
-    'math',
-    await page.evaluate(() => current.body.innerHTML.slice(-400)),
+  await page.waitForFunction(
+    () =>
+      current.editor.getValue().includes('mc^2') &&
+      current.body.querySelector('.katex'),
   )
-  assert(await page.evaluate(() => current.editor.getValue().includes('mc^2')))
   await app.evaluate(({ dialog }) => {
-    dialog.showMessageBoxSync = () => 2
+    dialog.showMessageBoxSync = () => {
+      global.cancelled = true
+      return 2
+    }
   })
   await page.keyboard.press('Control+w')
-  await page.waitForTimeout(200)
+  assert(await app.evaluate(() => global.cancelled))
   assert.equal(await page.locator('.tab').count(), 3)
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBoxSync = () => 1
   })
   await page.keyboard.press('Control+w')
-  await page.waitForTimeout(250)
-  assert.equal(await page.locator('.tab').count(), 2)
+  await page.waitForFunction(() => tabs.length === 2)
   await page.locator('.tab').first().click()
   await page.locator('section button').filter({ hasText: '阅读代码' }).click()
   await app.evaluate(({ clipboard }) => {
@@ -205,32 +172,38 @@ async function launch(args) {
     .locator('.vditor:visible .vditor-copy span')
     .first()
     .dispatchEvent('click')
-  await page.waitForTimeout(200)
-  assert.equal(await page.locator('#toast').textContent(), '代码已复制')
+  await page.waitForSelector('#toast:has-text("代码已复制")')
   assert((await app.evaluate(() => global.copied)).includes('squares'))
   const backup = path.join(dir, '另存为.md')
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ filePath, canceled: false })
   }, backup)
   await page.keyboard.press('Control+Shift+s')
-  await page.waitForTimeout(300)
+  await page.waitForFunction(
+    (p) => current.path === p && !current.saving,
+    backup,
+  )
   assert.equal(fs.readFileSync(backup, 'utf8'), fs.readFileSync(file, 'utf8'))
   await page.locator('.vditor:visible h1').first().click()
   await page.keyboard.press('End')
   await page.keyboard.insertText('改动')
-  await page.waitForTimeout(350)
+  await page.waitForFunction(() => current.dirty)
   fs.writeFileSync(backup, 'external update')
   await app.evaluate(({ dialog }) => {
-    dialog.showMessageBoxSync = () => 0
+    dialog.showMessageBoxSync = () => {
+      global.declined = true
+      return 0
+    }
   })
   await page.keyboard.press('Control+s')
-  await page.waitForTimeout(250)
+  await page.waitForFunction(() => !current.saving)
+  assert(await app.evaluate(() => global.declined))
   assert.equal(fs.readFileSync(backup, 'utf8'), 'external update')
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBoxSync = () => 1
   })
   await page.keyboard.press('Control+s')
-  await page.waitForTimeout(350)
+  await page.waitForFunction(() => !current.dirty && !current.saving)
   const saved = fs.readFileSync(backup, 'utf8')
   for (const token of [
     '改动',
@@ -349,13 +322,16 @@ async function launch(args) {
   assert(fs.readFileSync(backup, 'utf8').includes('自动保存测试'))
   await append('切换保存')
   await page.locator('.tab').last().click()
-  await page.waitForTimeout(200)
+  await page.waitForFunction(
+    (p) => tabs.find((t) => t.path === p)?.savedText.includes('切换保存'),
+    backup,
+  )
   assert(fs.readFileSync(backup, 'utf8').includes('切换保存'))
   await page.keyboard.press('Control+n')
   await page.locator('.vditor-wysiwyg:visible .vditor-reset').click()
   await page.keyboard.insertText('草稿重启测试')
   await page.waitForFunction(() => current.draft)
-  await page.waitForTimeout(200)
+  await page.evaluate(() => persist())
   await restart()
   assert(
     await page.evaluate(
@@ -367,7 +343,8 @@ async function launch(args) {
     ),
   )
   assert((await iconWidth()) > 5)
-  console.log('PASS')
+  assert.deepEqual(errors, [])
+  console.log('PASS smoke')
 })()
   .catch((e) => {
     console.error(e)

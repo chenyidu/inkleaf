@@ -7,9 +7,9 @@ let libraryTab,
   selectedTemplate,
   mathCategory = false
 const inlineMath = () => mathCategory && mathStyle.value === 'inline'
-function openTemplates(math = mathCategory) {
-  if(current.language)return
-  libraryTab = current
+function openTemplates(math = mathCategory, referenceOnly = false) {
+  if (current.language && !referenceOnly) return
+  libraryTab = referenceOnly ? null : current
   const selection = getSelection()
   savedRange =
     selection.rangeCount &&
@@ -130,7 +130,11 @@ function selectTemplate(item, btn) {
     ? '使用 KaTeX 支持的 LaTeX 语法。行内公式用一对 $ 包围，独立公式用两行 $$ 包围。花括号用来组合多个字符。'
     : '用三枚反引号包围代码，开头标注 mermaid。第一行指定图表类型，请保留示例中的大小写和缩进。'
   const t = libraryTab
-  $('#insertTemplate').disabled = !t.editor || t.reading
+  $('#insertTemplate').disabled = !t?.editor || t.reading
+  if (!t) {
+    $('#insertHint').textContent = '操作指引中可预览和复制模板'
+    return
+  }
   $('#insertHint').textContent = !t.editor
     ? '打开文档后可插入'
     : t.reading

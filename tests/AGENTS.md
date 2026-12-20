@@ -1,0 +1,44 @@
+# InkLeaf 测试约定
+
+从仓库根目录执行。先清除遗留的 `INK_BIN`，否则源码和打包命令都会启动指定的二进制文件。新脚本命名为 `tests/<组名>.test.cjs`，由[运行器](run.cjs)自动发现。保留独立的 smoke 和性能基准。运行器串行启动进程、按组去重、打印耗时，失败立即停止。
+
+## 选组
+
+| 改动 | 推荐命令 |
+| --- | --- |
+| 查看当前分组，无需启动应用 | `npm test -- --list` |
+| 基础交互、会话、保存 | `npm test -- smoke` |
+| 文件读写、类型、页签 | `npm test -- text general tabs` |
+| 外观、阅读与滚动 | `npm test -- modes reading` |
+| 工具栏、表格、查找 | `npm test -- toolbar table find` |
+| 图表、缩放和公式 | `npm test -- templates mermaid` |
+| 编辑效率、设置、操作指引 | `npm test -- productivity` |
+| 版本、工作区与导出 | `npm test -- git workspace` |
+| AI 助手或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
+
+- 单模块按[索引](../.agents/notes/README.md)选择受影响组。跨模块合并为一条命令。公共基础、测试运行器、风险不明确或用户要求全量时直接运行 `npm test`，避免先重复跑专项。文档变更仅做知识检查和差异检查。性能专项使用 `npm run performance`。
+- 如需目视核对，追加 `--screenshots`，例如 `npm test -- modes productivity --screenshots`，截图位于 `dist/temp/`。不要依赖截图代替断言。
+- 源码测试自动执行知识检查，每次命令只准备一次资源。打包测试直接启动解包应用，不能用另一轮产物。以下流程适用于打包、依赖变动和正式发布。
+
+```powershell
+# PowerShell 7.3+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
+npm ci
+npm ls --all
+npm audit
+npm test
+npm run dist
+npm run test:packed
+git diff --check
+git status -sb
+```
+
+打包专项覆盖启动和离线资源、模板、文本与通用文件、Git、工作线程、AI 隔离、更新配置。根据本轮变更在同一命令追加组名，如 `npm run test:packed -- productivity reading`。涉及 Electron、打包规则或要求双轮全量时将上面的打包专项**替换为** `npm run test:packed -- all`。不要连续跑两个打包命令。用 `npm run test:packed -- --list` 确认选择。
+
+## 测试质量
+
+- 缺陷优先补可复现的断言。使用 Playwright、临时文件和独立的 `--user-data-dir`。替换系统对话框、回收站、外部服务和更新安装动作。涉及焦点、剪贴板或窗口时严禁并发，不干扰已安装客户端。
+- 等待具体状态，核对磁盘字节、正文、焦点或实际渲染结果。超时先定位原因，避免吞掉异常、固定休眠或无条件重试。仅在测试防抖、超时或禁止发生的事件时保留必要观察窗口。
+- 依据进程退出码与最终汇总判定，失败记录组名和首个异常。修复后重跑受影响的组，发布前确认最终版本覆盖所需全部组。分开记录源码、打包、实际安装和在线验证，不能用模拟结果代替真实升级。
