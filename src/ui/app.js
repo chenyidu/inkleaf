@@ -543,6 +543,7 @@ window.addEventListener('blur', () => {
 })
 function activate(t) {
   if (current !== t) {
+    current?.inline?.finish()
     rememberCaret(current)
     flushAuto(current)
     inkIdle(current)
@@ -686,6 +687,15 @@ async function mountMarkdown(t, initialMode, top = 0) {
     const v = new Vditor(t.node, {
       cdn,
       mode: 'wysiwyg',
+      customWysiwygToolbar(type, panel) {
+        if (type !== 'a') return
+        // 新建链接会同步聚焦输入框。只屏蔽自动弹出的编辑框，标记随面板内容一起移除。
+        const field = panel.querySelector('input')
+        queueMicrotask(() => {
+          if (!panel.contains(document.activeElement))
+            field?.classList.add('inkPassiveLink')
+        })
+      },
       tab: indentString(t),
       lang: 'zh_CN',
       height: '100%',
@@ -746,6 +756,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
             return
           }
           t.editor = v
+          bindInlineUndo(t)
           for (const action of ['undo', 'redo']) {
             const button = t.node.querySelector(
               '.vditor-toolbar [data-type="' + action + '"]',
@@ -920,7 +931,7 @@ async function save(t = current, as = false, automatic = false) {
       } else Object.assign(t, result, { language: t.language })
       t.savedText = value
       if (t.review) loadReview(t, t.review.revision)
-      if (!usesSource(t) && documentValue(t) === value) {
+      if (!t.inline && !usesSource(t) && documentValue(t) === value) {
         t.raw = value
         t.baseline = t.editor.getValue()
         t.serialized = null
@@ -1108,6 +1119,7 @@ async function remount(t, data, text, mode) {
   else await mountMarkdown(t, mode)
 }
 function releaseEditors(t) {
+  t.inline?.finish()
   inkRelease(t)
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)

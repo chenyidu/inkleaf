@@ -13,6 +13,7 @@
 | [格式工具栏](../notes/format-toolbars.md)、选区格式操作、状态栏格式切换 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | [编辑与导航回归](../skills/inkleaf-verify-productivity/SKILL.md)、设置搜索与改键 | `src/ui/productivity.js`、`navigation.js`、`extras.css`、`src/source-entry.js` | `productivity.test.cjs`、`modes.test.cjs`、`tabs.test.cjs` |
 | [TIP、操作指引与快捷键分层](../notes/operation-guidance.md)、中文右键菜单 | `src/ui/tips.js`、`guide.js`、`guide.css`、`productivity.js`、`navigation.js`、`src/main.cjs` | `productivity.test.cjs`、`modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
+| [即时模式行内源码](readonly-preview.md) | `src/ui/inline.js`、`source.js`、`author.js`、`position.js` | `inline.test.cjs`、`reading.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
 | [版本创建、备份管理、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |

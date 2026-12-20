@@ -9,6 +9,7 @@
 | 查看当前分组，无需启动应用 | `npm test -- --list` |
 | 基础交互、会话、保存 | `npm test -- smoke` |
 | 文件读写、类型、页签 | `npm test -- text general tabs` |
+| 即时模式行内编辑 | `npm test -- inline reading` |
 | 外观、阅读与滚动 | `npm test -- modes reading` |
 | 工具栏、表格、查找 | `npm test -- toolbar table find` |
 | 图表、缩放和公式 | `npm test -- templates mermaid` |

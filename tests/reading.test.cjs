@@ -173,13 +173,60 @@ let app
   const original = fs.readFileSync(file, 'utf8')
   await chart.waitFor({ state: 'visible', timeout: 10000 })
   await page.locator('.vditor:visible a').first().hover()
-  await page.waitForSelector('#inkHint:has-text("Ctrl+单击")')
+  await page.waitForSelector('#inkHint:visible')
+  assert.equal(await page.textContent('#inkHint'), '单击编辑链接，Ctrl+单击打开')
+  assert.equal(await page.locator('.inkInline').count(), 0)
+  // Vditor also schedules its own link panel for a caret inside a link.
+  await page.evaluate(() => {
+    current.body.focus()
+    getSelection().collapse(current.body.querySelector('a').firstChild, 1)
+  })
+  await page.keyboard.press('Shift')
+  await page.waitForFunction(
+    () => current.editor.vditor.wysiwyg.popover.querySelectorAll('input').length === 3,
+  )
+  assert(await page.isHidden('.vditor:visible .vditor-wysiwyg > .vditor-panel'))
+  const linkField = page.locator('.inkInline .inlineSource')
+  const editLink = async (name) => {
+    await click(name)
+    await page.waitForFunction(
+      (name) => current.inline?.currentText().startsWith('[' + name + ']('),
+      name,
+    )
+    assert(
+      await page.evaluate(() => {
+        const pos = current.inline.caret()
+        return (
+          pos.range.collapsed &&
+          pos.head > 1 &&
+          pos.head < current.inline.currentText().indexOf(']')
+        )
+      }),
+    )
+    assert(
+      await page.isHidden('.vditor:visible .vditor-wysiwyg > .vditor-panel'),
+    )
+  }
+  await editLink('打开文档')
+  await editLink('网页')
+  assert.equal(await linkField.textContent(), '[网页](https://example.org/)')
+  assert.equal(await page.evaluate(() => documentValue(current)), original)
+  assert.equal(await page.evaluate(() => current.dirty), false)
+  await page.keyboard.press('Escape')
   for (const mode of ['#mode', '#splitMode']) {
     await chart.click()
     await source.waitFor({ state: 'visible' })
     await page.click(mode)
     assert.ok(await source.isHidden(), 'expanded Mermaid source in ' + mode)
     assert.ok(await chart.isVisible())
+    const previewLink = page.locator('.vditor:visible a').first()
+    await page.waitForFunction(() => !current.alignFrame)
+    await previewLink.hover()
+    await page.waitForSelector('#inkHint:visible')
+    assert.equal(
+      await page.textContent('#inkHint'),
+      await previewLink.getAttribute('href'),
+    )
     if (mode === '#mode') {
       const top = await page.evaluate(() => current.body.scrollTop)
       await chart.hover()
@@ -334,6 +381,16 @@ let app
   await page.keyboard.press('Escape')
   await page.locator('.tab').last().locator('button').click()
   await page.waitForFunction(() => tabs.length === 1)
+  await editLink('不存在')
+  await linkField.fill('[不存在](new.md)')
+  await page.waitForFunction(() =>
+    documentValue(current).includes('[不存在](new.md)'),
+  )
+  assert(
+    await page.evaluate(() =>
+      documentValue(current).includes('[网页](https://example.org/)'),
+    ),
+  )
   await page.locator('.vditor:visible h1').click()
   await page.keyboard.press('End')
   await page.keyboard.insertText('改动')

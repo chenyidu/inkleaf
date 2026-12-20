@@ -252,6 +252,14 @@ function paneScrolled(t, from) {
 // Map visible text runs in document order. Markdown delimiters have no
 // visible caret, so use the nearest following text for a hidden offset.
 function languageCaret(t, text, restore) {
+  if (!restore && t.inline) {
+    const pos = t.inline.caret()
+    if (pos)
+      return {
+        anchor: t.inline.from + pos.head - pos.range.toString().length,
+        head: t.inline.from + pos.head,
+      }
+  }
   const selection = getSelection()
   if (!restore && !t.body.contains(selection.anchorNode)) return
   let offset = 0

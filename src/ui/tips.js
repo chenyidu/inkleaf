@@ -158,7 +158,7 @@ const statusTips = (() => {
     if (node.matches('a[href]'))
       return current.reading || current.mode === 'split'
         ? node.getAttribute('href')
-        : 'Ctrl+单击 打开链接'
+        : '单击编辑链接，Ctrl+单击打开'
     if (node.matches('.language-mermaid svg') && current.reading)
       return '单击放大查看图表'
     if (node.matches('.history') && panel === 3) return '拖动排序或移动分组'
@@ -187,5 +187,6 @@ const statusTips = (() => {
   })
   for (const event of ['scroll', 'pointerdown', 'keydown', 'mouseleave'])
     document.addEventListener(event, hide, event === 'scroll')
+  window.addEventListener('document-mode', hide)
   window.addEventListener('blur', hide)
 })()

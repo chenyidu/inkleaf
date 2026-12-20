@@ -411,7 +411,14 @@ const author = (() => {
     const t = current
     if (!editable(t)) return
     let head, buffer, range
-    if (usesSource(t)) {
+    const inline = t.inline
+    if (inline) {
+      const point = inline.caret()
+      if (!point?.range.collapsed) return
+      range = point.range
+      head = point.head
+      buffer = inline.currentText()
+    } else if (usesSource(t)) {
       if (
         !t.sourceBox.contains(document.activeElement) ||
         !t.sourceView.selection().empty
@@ -478,6 +485,18 @@ const author = (() => {
         const insert =
           value + (value.endsWith('/') || buffer[head] === ')' ? '' : ')')
         if (range) {
+          if (inline) {
+            if (t.inline !== inline) return
+            const sel = inline.host.shadowRoot.getSelection()
+            sel.setBaseAndExtent(
+              range.startContainer,
+              range.startOffset - query.length,
+              range.startContainer,
+              range.startOffset,
+            )
+            document.execCommand('insertText', false, insert)
+            return
+          }
           if (!t.body.contains(range.startContainer)) return
           range.setStart(range.startContainer, head - query.length)
           getSelection().removeAllRanges()
@@ -642,6 +661,8 @@ const author = (() => {
     selection,
     anchors,
     destinations,
+    complete,
+    hideCompletion: hide,
     headings,
     finishHeadings,
     links,

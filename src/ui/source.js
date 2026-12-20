@@ -10,6 +10,7 @@ const normalizeText = (text) => (text ?? '').replace(/\r\n?/g, '\n')
 // A rendered document is a projection. Do not reserialize verbatim source
 // unless the user actually changed the rich-text document.
 function documentValue(t) {
+  if (t.inline) return t.inline.source()
   if (usesSource(t) && t.sourceView) return t.sourceView.text()
   const rendered = t.editor.getValue()
   if (rendered === t.baseline) return t.raw
@@ -23,6 +24,7 @@ function documentValue(t) {
   return t.serialized.text
 }
 function project(t, text, clearStack = true) {
+  t.inline?.finish()
   clearTimeout(t.previewTimer)
   if (text === t.raw && t.editor.getValue() === t.baseline) return
   t.undoProjection = null
@@ -113,6 +115,7 @@ function reflectMode(t) {
 }
 function setMode(t, mode, focus = true) {
   if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
+  t.inline?.finish()
   if (t.review) return endReview(t, mode)
   if (t.language) return textMode(t, mode, focus)
   expandChapters(t)

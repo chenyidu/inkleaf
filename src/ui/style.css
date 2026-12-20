@@ -795,6 +795,19 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
   cursor: auto;
   user-select: text;
 }
+.inkInline {
+  background: var(--active);
+  color: var(--fg);
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+}
+#work .inkInline + * {
+  display: none !important;
+}
+#work .vditor-wysiwyg > .vditor-panel:has(.inkPassiveLink),
+#work .vditor-wysiwyg:has(.inkInline) > .vditor-panel {
+  display: none !important;
+}
 .readonly .vditor-reset a[href] {
   cursor: pointer;
 }
