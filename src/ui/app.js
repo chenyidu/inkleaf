@@ -567,6 +567,9 @@ function home() {
   tabs.push(t)
   activate(t)
 }
+function characterCount(text) {
+  return text.replace(/\s/g, '').length
+}
 function count() {
   if (current.language) {
     $('#count').textContent = current.sourceView.lines() + ' 行'
@@ -574,10 +577,9 @@ function count() {
   }
   $('#count').textContent = current.editor
     ? '字数 ' +
-      (usesSource(current)
-        ? current.sourceView.text()
-        : current.body.innerText
-      ).replace(/\s/g, '').length
+      characterCount(
+        usesSource(current) ? current.sourceView.text() : current.body.innerText,
+      )
     : ''
 }
 function modified(t, value = documentValue(t)) {

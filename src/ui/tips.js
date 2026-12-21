@@ -155,6 +155,7 @@ const statusTips = (() => {
     hint.hidden = true
   }
   function message(node) {
+    if (node.id === 'readingProgress') return node.dataset.hint
     if (node.matches('a[href]'))
       return current.reading || current.mode === 'split'
         ? node.getAttribute('href')
@@ -165,7 +166,7 @@ const statusTips = (() => {
   }
   document.addEventListener('pointerover', (e) => {
     const target = e.target.closest?.(
-      '#work .vditor-reset a[href],#work .language-mermaid svg,section .history',
+      '#work .vditor-reset a[href],#work .language-mermaid svg,section .history,#readingProgress',
     )
     if (target === anchor) return
     hide()
@@ -177,13 +178,23 @@ const statusTips = (() => {
         return
       hint.textContent = message(target)
       hint.hidden = false
+      if (target.id === 'readingProgress') {
+        const rect = target.getBoundingClientRect()
+        hint.style.left = Math.max(6, rect.right - hint.offsetWidth) + 'px'
+        hint.style.top = rect.bottom + 6 + 'px'
+        return
+      }
       hint.style.left =
         Math.max(6, Math.min(x + 10, innerWidth - hint.offsetWidth - 6)) + 'px'
       hint.style.top =
         (y + 24 + hint.offsetHeight < innerHeight
           ? y + 20
           : y - hint.offsetHeight - 8) + 'px'
-    }, 500)
+    }, target.id === 'readingProgress' ? 400 : 500)
+  })
+  document.addEventListener('pointerout', (e) => {
+    if (anchor?.id === 'readingProgress' && !anchor.contains(e.relatedTarget))
+      hide()
   })
   for (const event of ['scroll', 'pointerdown', 'keydown', 'mouseleave'])
     document.addEventListener(event, hide, event === 'scroll')

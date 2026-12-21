@@ -326,6 +326,78 @@ async function stop() {
   })
   await p.waitForFunction(() => current.body.scrollTop === 0)
 
+  // One wrapped paragraph, no headings. Progress follows the last visible
+  // text, including the first screen, and moves backwards on upward scroll.
+  const progressFile = path.join(temp, '阅读进度.md')
+  fs.writeFileSync(progressFile, '测试内容 '.repeat(2500))
+  await p.evaluate((file) => openFiles([file]), progressFile)
+  const progress = p.locator('#readingProgress')
+  for (const name of ['edit', 'split', 'source', 'reading']) {
+    await p.evaluate((name) => setMode(current, name, false), name)
+    await p.waitForFunction(() => !current.settling)
+    await p.evaluate(() => (current.scroll.scrollTop = 0))
+    await p.waitForFunction(() => {
+      const n = Number($('#readingProgress')?.getAttribute('aria-valuenow'))
+      return n > 0 && n < 50
+    })
+    const first = await progress.getAttribute('data-hint')
+    const [n, total, remaining] = first
+      .replaceAll(',', '')
+      .match(/\d+/g)
+      .map(Number)
+    assert.equal(total, 10000)
+    assert.equal(n + remaining, total)
+    assert.equal(await progress.innerText(), Math.round(n / 100) + '%')
+    await p.evaluate(
+      () => (current.scroll.scrollTop = current.scroll.scrollHeight),
+    )
+    await p.waitForSelector('#readingProgress[aria-valuenow="100"]')
+    await p.evaluate(() => (current.scroll.scrollTop = 0))
+    await p.waitForFunction(
+      (hint) => $('#readingProgress').dataset.hint === hint,
+      first,
+    )
+  }
+  const beforeSize = Number(await progress.getAttribute('aria-valuenow'))
+  await p.evaluate(() =>
+    document.documentElement.style.setProperty('--size', '36px'),
+  )
+  await p.waitForFunction(
+    (n) => Number($('#readingProgress').getAttribute('aria-valuenow')) < n,
+    beforeSize,
+  )
+  await p.evaluate(() => apply())
+  await p.waitForSelector(
+    '#readingProgress[aria-valuenow="' + beforeSize + '"]',
+  )
+  await progress.hover()
+  await p.waitForSelector('#inkHint:visible')
+  assert.equal(
+    await p.textContent('#inkHint'),
+    await progress.getAttribute('data-hint'),
+  )
+  assert.match(
+    await p.textContent('#inkHint'),
+    /^阅读位置 .+ \/ 10,000 字\n剩余 .+ 字$/,
+  )
+  await p.mouse.move(5, 5)
+  assert(await p.isHidden('#inkHint'))
+  for (const [text, expected] of [
+    ['', '0'],
+    ['短文', '100'],
+  ]) {
+    const file = path.join(temp, expected + '.md')
+    fs.writeFileSync(file, text)
+    await p.evaluate((file) => openFiles([file]), file)
+    await p.waitForSelector(
+      '#readingProgress[aria-valuenow="' + expected + '"]',
+    )
+    assert.equal(
+      await progress.getAttribute('data-hint'),
+      '阅读位置 ' + text.length + ' / ' + text.length + ' 字\n剩余 0 字',
+    )
+  }
+
   assert(!errors.length)
   console.log('PASS themes and four modes')
 })()

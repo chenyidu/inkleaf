@@ -17,4 +17,4 @@
 
 ## 验证
 
-用 [Git 对比](../../tests/git.test.cjs) 核对基线、滚动和恢复，用[编辑回归](../../tests/productivity.test.cjs) 核对忽略项、同内容版本与批量清理，用[工作区回归](../../tests/workspace.test.cjs) 核对恢复草稿与跨文件撤销。执行时按[选组规则](../../tests/AGENTS.md)合并命令。
+用 [Git 对比](../../tests/git.test.cjs) 核对基线、滚动和恢复，用[编辑回归](../../tests/productivity.test.cjs) 核对忽略项、同内容版本与批量清理，用[工作区回归](../../tests/workspace.test.cjs) 核对恢复草稿与跨文件撤销。自动保存和自动备份各自计时，保存期间备份可延后重试。测试分别核对磁盘内容和备份列表，不能用 dirty 清除推断备份完成。执行时按[选组规则](../../tests/AGENTS.md)合并命令。

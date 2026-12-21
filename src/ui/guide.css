@@ -155,6 +155,7 @@
   color: var(--muted);
 }
 #inkHint {
+  white-space: pre-line;
   position: fixed;
   pointer-events: none;
   z-index: 9999;

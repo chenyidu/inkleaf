@@ -884,6 +884,55 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
   min-height: 0;
   overflow: auto;
 }
+.outlineTop {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: -11px;
+  z-index: 2;
+  background: var(--panel);
+  margin-bottom: 6px;
+  padding-bottom: 2px;
+}
+section .outlineTop .batchHeadings {
+  position: static;
+  margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#readingProgress {
+  margin-left: auto;
+  padding: 6px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+@container (max-width: 190px) {
+  section .outlineTop .batchHeadings {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+  .outlineTop .batchHeadings svg {
+    display: none;
+  }
+  #readingProgress {
+    padding-inline: 2px;
+  }
+}
+#readingProgress::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 8px;
+  background: linear-gradient(
+      to right,
+      var(--accent) var(--progress),
+      var(--line) var(--progress)
+    )
+    center / 100% 2px no-repeat;
+}
 .quickOpen {
   position: sticky;
   top: -11px;

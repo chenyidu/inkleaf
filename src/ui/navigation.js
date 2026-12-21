@@ -105,7 +105,10 @@ function arrangeFavorite(btn, p, refresh) {
     schedule()
   }
 }
+let stopProgress
 function outline() {
+  stopProgress?.()
+  stopProgress = null
   const t = current,
     prev = section.scrollTop
   section.replaceChildren()
@@ -126,6 +129,8 @@ function outline() {
     section.scrollTop = prev
     return
   }
+  if (t.editor && t.scroll && !t.review)
+    stopProgress = outlineProgress(t, section)
   const hs = usesSource(t)
     ? sourceHeadings(t)
     : [...(t.body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || [])].filter(
@@ -426,6 +431,8 @@ function renderNav() {
     b.classList.toggle('on', i === panel),
   )
   if (!panel) return outline()
+  stopProgress?.()
+  stopProgress = null
   author.finishHeadings()
   section.replaceChildren()
   if (panel === 1) {

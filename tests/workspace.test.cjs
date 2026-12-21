@@ -559,10 +559,20 @@ const fs = require('node:fs'),
       setAuto(true)
       studio.edit(current, 'B', 'D')
     })
-    await again.waitForFunction(() => !current.dirty)
-    assert.equal((await list())[0].manual, false)
-    assert.equal((await list()).length, 3)
+    // Saving and creating a snapshot run on independent timers.
+    await again.waitForFunction(() => !current.dirty && !current.saving)
     assert.equal(fs.readFileSync(demo, 'utf8'), 'D')
+    await again.waitForFunction(
+      async () => {
+        const rows = await call('snapshots', current.path, documentValue(current))
+        return rows.length >= 3
+      },
+      null,
+      { polling: 100 },
+    )
+    const afterBackup = await list()
+    assert.equal(afterBackup[0].manual, false)
+    assert.equal(afterBackup.length, 3)
     await again.keyboard.press('Control+d')
     await again.click('#base:enabled')
     const menu = again.locator('#versionChoices')
