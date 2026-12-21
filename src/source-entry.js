@@ -96,6 +96,15 @@ function languageSupport(name) {
   return Object.hasOwn(parsers, name) ? parsers[name]() : []
 }
 
+const showNotes = StateEffect.define()
+const noteMarks = StateField.define({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(showNotes)) return e.value
+    return value.map(tr.changes)
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
 const showHits = StateEffect.define()
 const showReview = StateEffect.define()
 const reviewLines = StateField.define({
@@ -206,6 +215,7 @@ export function mount(
       access.of(permissions(readonly)),
       syntaxHighlighting(colors),
       hits,
+      noteMarks,
       reviewLines,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({
@@ -286,6 +296,19 @@ export function mount(
     format: (command) => formatSource(view, command),
     insertTemplate: (markdown, inline) =>
       insertMarkdown(view, markdown, inline),
+    markNotes(ranges) {
+      const marks = ranges.map(({ from, to }) =>
+        Decoration.mark({ class: 'readingMark' }).range(from, to),
+      )
+      view.dispatch({ effects: showNotes.of(Decoration.set(marks, true)) })
+    },
+    revealNote(from) {
+      const effects = [EditorView.scrollIntoView(from, { y: 'center' })]
+      foldedRanges(view.state).between(from, from, (a, b) =>
+        effects.push(unfoldEffect.of({ from: a, to: b })),
+      )
+      view.dispatch({ effects })
+    },
     highlightMatches(matches, index, scroll) {
       const marks = []
       for (const [i, { from, to }] of matches.entries()) {

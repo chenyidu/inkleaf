@@ -281,27 +281,6 @@ function assistant(win) {
   }
   return {
     aiInfo: info,
-    aiNotes(documentPath, items) {
-      if (typeof documentPath !== 'string' || !path.isAbsolute(documentPath))
-        throw Error('无效文档')
-      const key = require('node:crypto')
-        .createHash('sha256')
-        .update(path.normalize(documentPath))
-        .digest('hex')
-      const dir = path.join(app.getPath('userData'), 'ai-notes')
-      const target = path.join(dir, key + '.notes')
-      if (items === undefined) {
-        if (!fs.existsSync(target)) return []
-        return JSON.parse(safeStorage.decryptString(fs.readFileSync(target)))
-      }
-      if (!Array.isArray(items)) throw Error('无效批注')
-      if (!items.length) return require('./unlink.cjs')(target)
-      if (!safeStorage.isEncryptionAvailable()) throw Error('无法加密保存批注')
-      const bytes = safeStorage.encryptString(JSON.stringify(items))
-      fs.mkdirSync(dir, { recursive: true })
-      fs.writeFileSync(target + '.tmp', bytes, { mode: 0o600 })
-      fs.renameSync(target + '.tmp', target)
-    },
     async aiSearch(query) {
       const needle = query.toLowerCase().trim(),
         matches = []

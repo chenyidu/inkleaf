@@ -440,14 +440,18 @@ function scheduleLayout() {
     layoutNotes()
   })
 }
+// Use the same 26px lane for review and reading annotations.
+function annotationLeft(area, body) {
+  const grip = $('#widthGrip').getBoundingClientRect()
+  const edge = Math.min(area.width - 31, body.right - area.left - 35)
+  return grip.width ? Math.min(edge, grip.left - area.left - 29) : edge
+}
 function layoutNotes() {
   const review = current?.review
   if (!review || review.busy || margin.hidden || !observed) return
   const area = margin.getBoundingClientRect(),
     body = observed.getBoundingClientRect()
-  const grip = $('#widthGrip').getBoundingClientRect()
-  const edge = Math.min(area.width - 31, body.right - area.left - 35)
-  const right = grip.width ? Math.min(edge, grip.left - area.left - 29) : edge
+  const right = annotationLeft(area, body)
   // Read all anchor rectangles before changing visibility or positioning.
   const boxes = review.changes.map((change) =>
     change.anchor.getBoundingClientRect(),

@@ -192,6 +192,7 @@ const editorKeys = [
       if (!pretty.hidden) pretty.click()
     },
   ],
+  ['annotate', '编辑', '添加批注', 'Ctrl+Alt+M', () => readingNotes.create()],
   ['ask', 'AI', '唤起 AI', 'Alt+Q'],
   ['repeat', 'AI', '复用上次选区指令', 'Alt+Shift+Q'],
 ].map(([id, group, label, key, run]) => ({ id, group, label, key, run }))

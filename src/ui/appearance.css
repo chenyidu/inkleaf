@@ -105,7 +105,7 @@
 #settingsScroll input[type='number'] {
   width: 76px;
 }
-:is(#versionFields, #diagnosticFields) .row {
+:is(#versionFields, #noteFields, #diagnosticFields) .row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -129,7 +129,7 @@
 #versionFields label {
   justify-content: flex-start;
 }
-:is(#versionFields, #diagnosticFields) button {
+:is(#versionFields, #noteFields, #diagnosticFields) button {
   color: var(--accent);
   background: var(--active);
   padding: 4px 9px;

@@ -13,6 +13,13 @@ const guide = (() => {
   const topics = [
     [
       0,
+      'annotate',
+      '添加阅读批注和高亮',
+      '选中正文后按 {annotate} 写下想法，留空保存即可仅高亮。也可右键选择「添加批注」或「仅高亮」。\n点击正文右侧数字查看该处所有批注。点击「回复」记录想法，按 Ctrl+Enter 保存。回复只保存在本机。在多条批注的卡片或左侧「批注」列表中勾选条目后可批量删除。批注保存在本机，不修改正文。可在设置的「本地批注」查看、关联旧版记录或批量删除。',
+      '划重点 标记 读书笔记',
+    ],
+    [
+      0,
       'modes',
       '选择编辑模式',
       '即时模式边写边看排版。分屏左侧编辑源码，右侧同步预览。源码模式保留完整标记，阅读模式可直接打开链接。\n按 {modes} 循环切换。通用文本提供源码与阅读两种模式。',
@@ -406,6 +413,7 @@ const guide = (() => {
       if (document.activeElement.closest('#shortcutSettings')) return 'keys'
       return {
         本地备份: 'backups',
+        本地批注: 'annotate',
         运行诊断: 'diagnostics',
         搜索: 'globalFind',
         快捷键: 'keys',
@@ -420,7 +428,8 @@ const guide = (() => {
       return 'references'
     if (!findBar.hidden) return multiFileFind() ? 'globalFind' : 'find'
     if (!hasDocument(current)) return 'quick'
-    if (hasSelection(current)) return current.reading ? 'ask' : 'next'
+    if (hasSelection(current))
+      return current.reading && !current.pages ? 'annotate' : 'next'
     if (!pretty.hidden) return 'format'
     return current.language ? 'cursors' : 'modes'
   }

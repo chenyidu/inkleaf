@@ -608,6 +608,7 @@ function dirty(t) {
   }
   if (t === current) {
     count()
+    readingNotes.changed(t)
     if (!panel && !t.language) outline()
   }
   clearTimeout(t.timer)
@@ -913,6 +914,11 @@ async function save(t = current, as = false, automatic = false) {
       t.external = false
       t.saveError = false
       t.saved = automatic
+      if (old && old === result.path) {
+        if (!result.notesPreserved) t.noteEpoch = (t.noteEpoch || 0) + 1
+        else if (t.aiNotesIdentity === t.noteIdentity)
+          t.aiNotesIdentity = result.noteIdentity
+      }
       if (old && old !== result.path) await call('release', old)
       if (old !== result.path) {
         clearTimeout(t.backupTimer)
@@ -1240,6 +1246,7 @@ async function reloadDisk(t, reopen) {
   }
 }
 async function applyDisk(t, data) {
+  if (data.noteIdentity !== t.noteIdentity) t.noteEpoch = (t.noteEpoch || 0) + 1
   const searching = t === current && !findBar.hidden
   const focused = t === current && t.sourceBox?.contains(document.activeElement)
   const selection = usesSource(t) && t.sourceView.selection()

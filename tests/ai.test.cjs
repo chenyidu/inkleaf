@@ -324,6 +324,8 @@ const server = http.createServer(async (req, res) => {
     '粘贴',
     '全选',
     '显示不可见字符',
+    '添加批注',
+    '仅高亮',
     '检查失效链接',
     '管理图片',
   ])

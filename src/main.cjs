@@ -35,7 +35,7 @@ const files = (args) =>
     })
     .map((p) => path.resolve(p))
 const pending = files(process.argv.slice(1))
-let vault
+let vault, localNotes
 let win,
   ready = false,
   closing = false
@@ -147,8 +147,8 @@ function checkDisk(p, page, reopen) {
   if (reopen && file.pages) throw Error('大文件分页只读')
   if (!file) return
   // Keep the save conflict baseline until the editor accepts the change.
-  const data = info(p, file, old.id)
   file.identity = physical
+  const data = info(p, file, old.id)
   old.candidate = file
   return data
 }
@@ -169,6 +169,7 @@ function info(p, file, id = randomUUID()) {
     path: p,
     dir,
     id,
+    noteIdentity: file.identity,
     text: file.text,
     language: file.pages ? language(p) || 'plain' : language(p),
     encoding: file.encoding + (file.bom === 3 ? ' BOM' : ''),
@@ -237,6 +238,7 @@ async function save(
   }
   const file = encode(text, source, targetEol, targetEncoding)
   const target = fs.existsSync(p) ? fs.realpathSync(p) : p
+  let notesPreserved
   const tmp = target + '.' + randomUUID() + '.tmp'
   try {
     fs.writeFileSync(tmp, file.bytes, {
@@ -251,13 +253,13 @@ async function save(
         !fs.readFileSync(target).equals(old.bytes))
     )
       return
-    vault.replace(p, tmp, target)
+    notesPreserved = vault.replace(p, tmp, target, old?.identity ?? null)
     vault.forget(p)
   } finally {
     require('./unlink.cjs')(tmp)
   }
   track(p, file)
-  return info(p, file)
+  return { ...info(p, file), notesPreserved }
 }
 function start() {
   const state = path.join(app.getPath('userData'), 'session.json')
@@ -329,6 +331,12 @@ function start() {
   vault = require('./versions.cjs').versions(
     path.join(app.getPath('userData'), 'versions'),
     require('electron').safeStorage,
+    (previous, p) => localNotes.replaced(previous, p),
+  )
+  localNotes = require('./notes.cjs')(
+    path.join(app.getPath('userData'), 'ai-notes'),
+    require('electron').safeStorage,
+    vault.identity,
   )
   const pasteDirs = new Set()
   const methods = {
@@ -391,6 +399,12 @@ function start() {
       if (id.endsWith('.recover')) vault.drop(id)
     },
     ...require('./ai.cjs').assistant(win),
+    aiNotes: localNotes.notes,
+    noteCatalog: (p) => localNotes.catalog(originals.has(p) ? p : null),
+    inspectNotes: localNotes.inspect,
+    removeNotes: localNotes.remove,
+    attachNotes: (p, revision) =>
+      localNotes.attach(p, revision, originals.get(p)?.identity),
     updateSettings: updater.configure,
     update: (action) => {
       if (action === 'notes') return shell.openExternal(releases)
@@ -603,6 +617,12 @@ function start() {
                   command('撤销', 'undo'),
                   command('重做', 'redo'),
                   separator,
+                )
+              if (context.annotate)
+                items.push(
+                  separator,
+                  command('添加批注', 'annotate'),
+                  command('仅高亮', 'highlight'),
                 )
               if (context.exportable) {
                 items.push(separator)

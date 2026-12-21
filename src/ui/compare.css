@@ -290,17 +290,17 @@
   display: none;
 }
 
-#annotations:not([hidden]) ~ #widthGrip {
+#work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip {
   width: 14px;
-  right: max(13px, calc((100% - var(--width) - 88px) / 2));
+  right: max(13px, calc((var(--preview-width) - var(--width) - 88px) / 2));
 }
-.wide #annotations:not([hidden]) ~ #widthGrip {
+.wide #work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip {
   right: 13px;
 }
-#annotations:not([hidden]) ~ #widthGrip::after {
+#work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip::after {
   left: 5px;
 }
-#work:has(#annotations:not([hidden])) .textFile .sourceBox {
+#work:has(#annotations:not([hidden]), .aiNoteMark) .textFile .sourceBox {
   padding-right: 48px;
 }
 #work:has(.sideBySide) #widthGrip {

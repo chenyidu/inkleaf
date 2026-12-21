@@ -106,7 +106,7 @@
   margin-right: 8px;
 }
 #confirmRemoval [value='remove'],
-#versionFields .backupPicker .danger:enabled {
+:is(#versionFields, #noteFields) .backupPicker .danger:enabled {
   color: #ce4848;
 }
 #modes {
@@ -301,3 +301,23 @@ section .bucketLabel {
     display: none;
   }
 }
+
+#noteFields .noteSummary, #noteFields .noteHelp {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.noteFileRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.noteFileRow:has(:checked) {background: var(--active)}
+.noteFileRow details {flex: 1; min-width: 0}
+.noteFileRow summary {cursor: pointer; overflow-wrap: anywhere}
+.noteFileRow small {display: block; margin: 2px 0 0 14px}
+.noteFileContents, #confirmRemoval p {white-space: pre-wrap; overflow-wrap: anywhere}
+.noteFileContents > div {padding: 6px 10px; margin: 5px; border-left: 2px solid var(--line)}

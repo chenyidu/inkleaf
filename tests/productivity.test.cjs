@@ -98,9 +98,18 @@ const fs = require('node:fs'),
     assert.equal(await p.locator('section .label').count(), 2)
     await p.click('section button[title=Beta]')
     assert.equal(await p.locator('.chapterHidden').count(), 0)
+    // Capture the main-process write without replacing the user's clipboard.
+    await app.evaluate(({ clipboard }) => {
+      const write = clipboard.writeText
+      clipboard.writeText = (text) => {
+        clipboard.writeText = write
+        global.copiedBlock = text
+      }
+    })
     await p.click('.blockCopy')
+    await p.waitForSelector('#toast:has-text("代码已复制")')
     assert.equal(
-      (await app.evaluate(({ clipboard }) => clipboard.readText())).trim(),
+      (await app.evaluate(() => global.copiedBlock)).trim(),
       'let num = 1',
     )
     await p.click('#sourceMode')
@@ -207,7 +216,7 @@ const fs = require('node:fs'),
     await p.click('#pinTab')
     assert.equal(await p.locator('.tab').first().getAttribute('title'), txt)
     await p.click('#star')
-    await p.locator('nav button').last().click()
+    await p.click('nav button[title="关注的文件"]')
     await p.locator('.history .remove').first().click()
     await p.fill('#studio input', '设计')
     await p.keyboard.press('Enter')

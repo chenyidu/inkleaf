@@ -2,7 +2,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   { createHash, randomUUID } = require('node:crypto')
 const hash = (data) => createHash('sha256').update(data).digest('hex')
-function versions(dir, storage) {
+function versions(dir, storage, onReplace) {
   fs.mkdirSync(dir, { recursive: true })
   const config = path.join(dir, 'settings.json')
   const defaults = {
@@ -98,9 +98,21 @@ function versions(dir, storage) {
     for (const r of rows.values()) if (!r.draft && r.key === k) return true
     return false
   }
-  function replace(p, tmp, target) {
-    const history = historyKey(p)
+  function replace(p, tmp, target, expectedIdentity) {
+    const previous = identity(p)
+    const history = historyKey(p, previous)
     fs.renameSync(tmp, target)
+    let preserved =
+      !!previous &&
+      (expectedIdentity === undefined || expectedIdentity === previous)
+    if (preserved) {
+      try {
+        onReplace?.(previous, p)
+      } catch (error) {
+        preserved = false
+        console.warn('无法关联本地批注', error.message)
+      }
+    }
     if (hasHistory(history)) {
       try {
         bind(p, identity(p), history)
@@ -108,6 +120,7 @@ function versions(dir, storage) {
         console.warn('无法关联本地版本', error.message)
       }
     }
+    return preserved
   }
   function detach(p) {
     // Also mark path-only history as detached after confirmed deletion.

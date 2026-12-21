@@ -8,6 +8,7 @@ const statusTips = (() => {
     create: ['create', '创建版本'],
     compare: ['compare', '版本对比'],
     next: ['next', '加选下一个相同内容'],
+    annotate: ['annotate', '添加批注或高亮'],
     selected: ['ask', '基于选中内容提问'],
     repeat: ['repeat', '复用上次 AI 指令'],
     cursors: [null, '添加光标', 'Alt+单击'],
@@ -47,6 +48,7 @@ const statusTips = (() => {
     if (guide.hasSelection(t))
       return [
         edit && !preview && 'next',
+        !t.pages && 'annotate',
         ai && 'selected',
         ai && statusTips.canRepeat?.() && 'repeat',
       ]

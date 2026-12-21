@@ -8,7 +8,7 @@
 | [自动更新](../notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js` | `smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
-| 阅读、链接、导航、阅读进度、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs` |
+| 阅读、链接、导航、阅读进度、阅读批注、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`ai-notes.js`、`src/notes.cjs`、`src/ui/note-settings.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs`、`notes.test.cjs` |
 | 四种模式、外观、阅读排版、[代码行号](../notes/code-line-numbers.md)、滚动定位 | `src/ui/index.html`、`app.js`、`appearance.js`、`source.js`、`source.css`、`position.js` | `modes.test.cjs`、`text.test.cjs` |
 | [格式工具栏](../notes/format-toolbars.md)、选区格式操作、状态栏格式切换 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | [编辑与导航回归](../skills/inkleaf-verify-productivity/SKILL.md)、设置搜索与改键 | `src/ui/productivity.js`、`navigation.js`、`extras.css`、`src/source-entry.js` | `productivity.test.cjs`、`modes.test.cjs`、`tabs.test.cjs` |

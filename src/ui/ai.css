@@ -849,8 +849,8 @@ body {
 }
 .aiNoteRail {
   position: absolute;
-  inset: 0 3px 0 auto;
-  width: 38px;
+  inset: 0 auto 0 0;
+  width: 26px;
   pointer-events: none;
   z-index: 9;
 }
@@ -867,9 +867,20 @@ body {
   color: var(--accent);
   border: 1px solid var(--line);
 }
+.aiNoteRail .aiNoteMark {
+  width: 26px;
+  padding: 0;
+}
+#work:has(.aiNoteMark) .docPane[data-mode='source']:not(.textFile) .cm-line {
+  padding-right: 44px;
+}
 .aiNoteRail .aiNoteAll {
-  top: 6px;
-  white-space: nowrap;
+  top: 2px;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  line-height: 13px;
+  white-space: normal;
 }
 .aiNoteCard {
   display: flex;
@@ -884,6 +895,48 @@ body {
   overflow-wrap: anywhere;
   user-select: text;
   line-height: 1.7;
+}
+.aiNoteCard .noteTools {
+  position: static;
+  padding: 0 0 6px;
+}
+.noteRecord + .noteRecord {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.noteReplies:not(:empty) {
+  margin: 8px 0 6px 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+.noteReplies small,
+.noteReply time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.noteReply time {
+  margin-right: auto;
+}
+.noteReply + .noteReply {
+  margin-top: 8px;
+}
+.aiNoteCard .noteReply button {
+  font-size: 12px;
+  height: 24px;
+  color: var(--muted);
+}
+.aiNoteCard .noteActions {
+  flex-wrap: wrap;
+}
+.noteChoice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  margin-bottom: 4px;
 }
 .aiNoteCard .aiRow {
   justify-content: flex-end;
@@ -937,4 +990,135 @@ body {
 #aiCommandDialog {
   max-height: 88vh;
   overflow: auto;
+}
+
+/* Reading annotations are painted outside the serialized Markdown. */
+::highlight(readingNotes) {
+  background-color: rgb(248 192 40 / 35%);
+}
+.cm-content .readingMark {
+  background: rgb(248 192 40 / 35%);
+  border-radius: 2px;
+}
+.aiNoteRail .manual {
+  border-color: #d59e36;
+  color: var(--fg);
+  background: color-mix(in srgb, #ffc952 24%, var(--panel));
+}
+.notePeek {
+  position: fixed;
+  pointer-events: none;
+  z-index: 40;
+  max-width: min(320px, 55vw);
+  padding: 8px 12px;
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.noteEditor {
+  width: min(400px, 85vw);
+  padding: 18px;
+}
+.noteEditor blockquote {
+  max-height: 5em;
+  overflow: auto;
+  margin: 12px 0;
+  border-left: 3px solid #e5ac37;
+  padding-left: 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.noteEditor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100px;
+  padding: 10px;
+  resize: vertical;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+.noteEditor .aiRow {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+.noteEditor .primary {
+  background: var(--accent);
+  color: var(--bg);
+  padding: 0 14px;
+}
+.noteText {
+  white-space: pre-wrap;
+}
+.noteTools,
+.noteRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.noteTools {
+  position: sticky;
+  top: -11px;
+  z-index: 1;
+  background: var(--panel);
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.noteTools label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+:is(.noteTools, .noteRow, .noteChoice) input[type='checkbox'] {
+  flex: none;
+  margin: 0 2px;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.noteTools button {
+  width: auto;
+  margin-left: auto;
+}
+.noteTools button:enabled {
+  color: #db5252;
+}
+.noteRow:has(input:checked) {
+  background: var(--active);
+}
+section .noteEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: auto;
+  text-align: left;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.5;
+}
+.noteEntry span,
+.noteEntry div {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.noteEntry span {
+  border-left: 2px solid #e5ac37;
+  padding-left: 7px;
+}
+.noteEntry div {
+  color: var(--muted);
 }

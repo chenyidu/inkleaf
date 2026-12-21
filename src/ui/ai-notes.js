@@ -1,38 +1,197 @@
+let readingNotes
+// Keep offsets in both projections. Repeated quotes need their surrounding
+// text to disambiguate them after an edit or a mode change.
+function noteIndex(body) {
+  const nodes = []
+  let text = ''
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (
+      !node.length ||
+      node.parentElement.closest(
+        'svg,.katex,.vditor-wysiwyg__preview:not(:has(pre code))',
+      )
+    )
+      continue
+    if (
+      node.parentElement.closest(
+        '.vditor-wysiwyg__block > pre:not(.vditor-wysiwyg__preview)',
+      ) &&
+      !node.parentElement.checkVisibility()
+    )
+      continue
+    nodes.push({ start: text.length, node })
+    text += node.data
+  }
+  function range(at, length) {
+    const a = nodes.findLast((x) => x.start <= at)
+    const b = nodes.findLast((x) => x.start < at + length)
+    const r = document.createRange()
+    r.setStart(a.node, at - a.start)
+    r.setEnd(b.node, at + length - b.start)
+    return r
+  }
+  return { text, nodes, range }
+}
+function noteContext(text, at, length) {
+  if (at < 0) return
+  const quote = text.slice(at, at + length)
+  return {
+    at,
+    repeated: text.indexOf(quote) !== text.lastIndexOf(quote),
+    left: text.slice(Math.max(0, at - 32), at),
+    right: text.slice(at + length, at + length + 32),
+  }
+}
+function findQuote(text, needle, context) {
+  if (!needle) return -1
+  const first = text.indexOf(needle)
+  if (first < 0 || (!context?.repeated && first === text.lastIndexOf(needle)))
+    return first
+  if (!context) return -1
+  const { at, left, right } = context
+  const surrounded = left + needle + right
+  const match = text.indexOf(surrounded)
+  if (match >= 0 && match === text.lastIndexOf(surrounded))
+    return match + left.length
+  if (
+    at >= 0 &&
+    text.slice(at - left.length, at + needle.length + right.length) ===
+      surrounded
+  )
+    return at
+  // Across Markdown projections, nearby paragraph separators can differ.
+  const nearby = left.slice(-3) + needle + right.slice(0, 2)
+  const short = text.indexOf(nearby)
+  if (short >= 0 && short === text.lastIndexOf(nearby))
+    return short + Math.min(left.length, 3)
+  return -1
+}
+function noteSelection(target) {
+  const t = current
+  if (!hasDocument(t) || t.pages || t.review) return
+  const source = documentValue(t)
+  const sel = getSelection()
+  let text, visible, origin, visual
+  if (
+    t.body &&
+    t.mode !== 'source' &&
+    !sel.isCollapsed &&
+    t.body.contains(sel.anchorNode) &&
+    t.body.contains(sel.focusNode) &&
+    (!target || t.body.contains(target))
+  ) {
+    const r = sel.getRangeAt(0)
+    const index = noteIndex(t.body)
+    let at = -1
+    visible = ''
+    for (const { node, start } of index.nodes) {
+      if (!r.intersectsNode(node)) continue
+      const from = node === r.startContainer ? r.startOffset : 0
+      const to = node === r.endContainer ? r.endOffset : node.length
+      if (to <= from) continue
+      if (at < 0) at = start + from
+      visible += node.data.slice(from, to)
+    }
+    if (!visible.trim()) return
+    visual = noteContext(index.text, at, visible.length)
+    text = aiRangeMarkdown(t, r, source) || visible
+    origin = noteContext(source, findQuote(source, text, visual), text.length)
+  } else if (usesSource(t) && (!target || t.sourceBox.contains(target))) {
+    const { from, to } = t.sourceView.selection()
+    text = source.slice(from, to)
+    if (!text.trim()) return
+    origin = noteContext(source, from, text.length)
+  } else return
+  return {
+    t,
+    path: t.path,
+    noteEpoch: t.noteEpoch,
+    item: { manual: true, answer: '', text, visible, origin, visual },
+  }
+}
+function noteKind(item) {
+  return item.manual
+    ? item.answer
+      ? '阅读批注'
+      : '仅高亮'
+    : item.text
+      ? 'AI 批注'
+      : '全文审阅'
+}
 // Only store the quote, its offset and the answer. Never modify editor DOM.
 function aiNotes(render, quote, insert) {
   const rail = el('div', $('#work'), 'aiNoteRail')
   const card = el('div', document.body, 'aiNoteCard aiMarkdown')
   card.hidden = true
+  const preview = el('div', document.body, 'notePeek')
+  preview.hidden = true
   let opened, frame
   async function load(t) {
     if (!t || t.home || t.pages) return
-    if (!t.aiNotes || t.aiNotesPath !== t.path) {
+    if (
+      !t.aiNotes ||
+      t.aiNotesPath !== t.path ||
+      t.aiNotesIdentity !== t.noteIdentity
+    ) {
+      // On the first save, merge temporary annotations into the destination.
+      // A later Save As must not copy another file's private notes.
+      const draft = !t.aiNotesPath && t.aiNotes
       t.aiNotesPath = t.path
-      t.aiNotes = t.path ? call('aiNotes', t.path) : Promise.resolve([])
+      t.aiNotesIdentity = t.noteIdentity
+      t.aiNotes = t.path
+        ? call('aiNotes', t.path, undefined, t.noteIdentity)
+        : Promise.resolve([])
+      if (draft && t.path) {
+        const { path, noteIdentity } = t
+        t.aiNotes = Promise.all([t.aiNotes, draft]).then(
+          async ([items, pending]) => {
+            if (pending.length) {
+              items.push(...pending)
+              await save({ path, noteIdentity }, items)
+            }
+            return items
+          },
+        )
+      }
     }
     const items = await t.aiNotes
     if (t === current) schedule()
     return items
   }
   function close() {
+    preview.hidden = true
     card.hidden = true
     opened = null
     card.replaceChildren()
   }
   async function save(t, items) {
     try {
-      if (t.path) await call('aiNotes', t.path, items)
-      else notice('草稿批注暂存在本页签，关闭页签后清除。')
+      if (t.path) await call('aiNotes', t.path, items, t.noteIdentity)
+      else notice('草稿批注暂存在本页签，保存文件后保留。')
     } catch (e) {
       notice('批注仅在本次会话中保留：' + e.message)
     }
   }
   async function add(snap, answer, full) {
     const t = snap.t
-    if (!t || t.pages || !tabs.includes(t) || t.path !== snap.path)
+    if (
+      !t ||
+      t.pages ||
+      !tabs.includes(t) ||
+      t.path !== snap.path ||
+      t.noteEpoch !== snap.noteEpoch
+    )
       return notice('原文档已关闭或变更，请在会话中查看回答。')
     try {
       const items = await load(t)
+      if (
+        t.path !== snap.path ||
+        t.noteEpoch !== snap.noteEpoch ||
+        !tabs.includes(t)
+      )
+        return notice('原文档已关闭或变更，请在会话中查看回答。')
       const item = {
         text: full ? '' : snap.selected,
         visible: full ? undefined : snap.rangeText,
@@ -42,138 +201,514 @@ function aiNotes(render, quote, insert) {
       items.push(item)
       await save(t, items)
       if (t === current) {
-        show(item, t, items)
-        schedule()
+        await draw()
+        if (t === current && markers.some((m) => m.item === item))
+          show(item, t, items)
       }
     } catch (e) {
       notice(e.message)
     }
   }
   function show(item, t, items) {
-    if (opened === item) return close()
-    opened = item
+    const marker = markers.find((m) => m.item === item)
+    if ((item && !marker) || !markers.length) return
+    const group = item ? marker.group : markers
+    const key = item || 'all'
+    if (opened === key) return close()
+    preview.hidden = true
+    opened = key
     card.replaceChildren()
     const head = el('div', card, 'aiRow')
-    el('strong', head, '', item.text ? 'AI 批注' : '全文审阅')
-    el('button', head, '', '‹').onclick = () =>
-      show(
-        items[(items.indexOf(item) + items.length - 1) % items.length],
-        t,
-        items,
-      )
-    el('small', head, '', items.indexOf(item) + 1 + ' / ' + items.length)
-    el('button', head, '', '›').onclick = () =>
-      show(items[(items.indexOf(item) + 1) % items.length], t, items)
+    const multi = group.length > 1
+    const first = group[0].item
+    const title = multi
+      ? (item ? '此处批注' : '全部批注') + ' · ' + group.length
+      : noteKind(first) + (first.text && !group[0].locate ? ' · 未定位' : '')
+    el('strong', head, '', title)
     el('button', head, '', '收起').onclick = close
+    const check = multi
+      ? bulkControls(
+          card,
+          t,
+          items,
+          group.map((m) => m.item),
+          new Set(),
+        )
+      : null
     const body = el('div', card, 'aiNoteBody')
-    if (item.text) el('blockquote', body, '', item.text)
-    render(el('div', body), item.answer)
-    const actions = el('div', card, 'aiRow')
-    el('button', actions, '', '引用追问').onclick = () => {
-      close()
-      quote('AI 批注', [item.text, item.answer].join('\n'))
-    }
-    const write = el('button', actions, '', '插入正文')
-    write.disabled = t.reading
-    write.onclick = () => {
-      close()
-      insert({ answer: item.answer })
-    }
-    el('button', actions, '', '删除').onclick = async (e) => {
-      if (e.currentTarget.textContent === '删除') {
-        e.currentTarget.textContent = '确认删除'
-        return
+    for (const [i, m] of group.entries()) {
+      if (m.item.text && group[i - 1]?.key !== m.key)
+        el('blockquote', body, '', m.item.visible || m.item.text)
+      const record = el('div', body, 'noteRecord')
+      if (multi) {
+        const label = el('label', record, 'noteChoice')
+        check(label, m.item, i)
+        label.append(
+          noteKind(m.item) + (m.item.text && !m.locate ? ' · 未定位' : ''),
+        )
       }
-      close()
-      items.splice(items.indexOf(item), 1)
-      await save(t, items)
-      schedule()
+      renderRecord(record, m.item, t, items)
     }
     card.hidden = false
     place()
   }
-  function place() {
-    const box = $('#work').getBoundingClientRect()
-    card.style.right = innerWidth - box.right + 40 + 'px'
-    card.style.top = box.top + 12 + 'px'
-    card.style.maxHeight = Math.max(100, box.height - 24) + 'px'
-    card.style.width = Math.min(360, box.width - 50) + 'px'
+  function confirmRemoval(selected) {
+    const replies = selected.reduce(
+      (n, item) => n + (item.replies?.length || 0),
+      0,
+    )
+    const extra = replies ? '将同时删除 ' + replies + ' 条回复。' : ''
+    return confirm(
+      '删除选中的 ' +
+        selected.length +
+        ' 条批注及对应高亮？' +
+        extra +
+        '此操作无法撤销。',
+    )
   }
-  function anchor(t, item) {
-    if (!item.text) return null
-    if (usesSource(t)) {
-      const text = t.sourceView.text()
-      let pos = item.at
-      if (pos < 0 || !text.startsWith(item.text, pos)) {
-        pos = text.indexOf(item.text)
-        if (pos < 0 || pos !== text.lastIndexOf(item.text)) return null
+  function renderRecord(body, item, t, items) {
+    if (item.manual) el('div', body, 'noteText', item.answer)
+    else render(el('div', body), item.answer)
+    const thread = el('div', body, 'noteReplies')
+    const path = t.path,
+      cache = t.aiNotes
+    function paintReplies() {
+      thread.replaceChildren()
+      const replies = item.replies || []
+      if (!replies.length) return
+      el('small', thread, '', replies.length + ' 条回复')
+      for (const [index, reply] of replies.entries()) {
+        const row = el('div', thread, 'noteReply')
+        const bar = el('div', row, 'aiRow')
+        el(
+          'time',
+          bar,
+          '',
+          new Date(reply.time).toLocaleString('zh-CN', {
+            dateStyle: 'short',
+            timeStyle: 'short',
+          }),
+        )
+        el('button', bar, '', '编辑').onclick = () => compose(reply)
+        el('button', bar, '', '删除').onclick = () => {
+          if (!confirm('删除这条回复？此操作无法撤销。')) return
+          replies.splice(index, 1)
+          refresh()
+        }
+        el('div', row, 'noteText', reply.text)
       }
-      return () => t.sourceView.rangeBox(pos, pos)
     }
-    const walker = document.createTreeWalker(t.body, NodeFilter.SHOW_TEXT)
-    const nodes = []
-    let text = ''
-    while (walker.nextNode()) {
-      const node = walker.currentNode
-      if (node.parentElement.closest('svg,.katex,.vditor-wysiwyg__preview'))
-        continue
-      nodes.push({ start: text.length, node })
-      text += node.data
+    function refresh(focusIndex) {
+      paintReplies()
+      place()
+      if (focusIndex != null)
+        thread
+          .querySelectorAll('.noteReply')
+          [focusIndex]?.scrollIntoView({ block: 'nearest' })
+      if (t === current) sidebar(t, items)
+      save(t, items)
     }
-    const needle = (item.visible || item.text).replace(/\n\n/g, '')
-    const at = text.indexOf(needle)
-    if (at < 0 || at !== text.lastIndexOf(needle)) return null
-    const { node, start } = nodes.findLast((x) => x.start <= at)
-    const r = document.createRange()
-    r.setStart(node, at - start)
-    r.setEnd(node, Math.min(node.length, at - start + 1))
-    return () => r.getBoundingClientRect()
+    function compose(reply) {
+      noteDialog({
+        title: reply ? '编辑回复' : '回复批注',
+        context: item.answer || item.visible || item.text,
+        value: reply?.text || '',
+        submitLabel: reply ? '保存回复' : '添加回复',
+        commit(text) {
+          if (
+            t !== current ||
+            t.path !== path ||
+            cache !== t.aiNotes ||
+            !items.includes(item)
+          )
+            return notice('原批注已变更，请重新打开。')
+          const replies = (item.replies ??= [])
+          if (reply) reply.text = text
+          else replies.push({ text, time: Date.now() })
+          refresh(reply ? replies.indexOf(reply) : replies.length - 1)
+        },
+      })
+    }
+    paintReplies()
+    const actions = el('div', body, 'aiRow noteActions')
+    el('button', actions, '', '回复').onclick = () => compose()
+    if (item.manual) {
+      el('button', actions, '', '编辑').onclick = () =>
+        edit(item, async (answer) => {
+          if (t.path !== path || cache !== t.aiNotes)
+            return notice('原批注已变更，请重新打开。')
+          item.answer = answer
+          await save(t, items)
+          schedule()
+        })
+    } else {
+      el('button', actions, '', '引用追问').onclick = () => {
+        close()
+        quote('AI 批注', [item.text, item.answer].join('\n'))
+      }
+      const write = el('button', actions, '', '插入正文')
+      write.disabled = t.reading
+      write.onclick = () => {
+        close()
+        insert({ answer: item.answer })
+      }
+    }
+    el('button', actions, '', '删除').onclick = async (e) => {
+      if (item.replies?.length) {
+        if (!confirmRemoval([item])) return
+      } else if (e.currentTarget.textContent === '删除') {
+        e.currentTarget.textContent = '确认删除'
+        return
+      }
+      close()
+      checked.delete(item)
+      items.splice(items.indexOf(item), 1)
+      await save(t, items)
+      schedule()
+    }
+  }
+  function place() {
+    const marker = markers.find((m) => m.item === opened)?.group[0].button
+    const anchor =
+      marker && !marker.hidden ? marker : rail.querySelector('.aiNoteAll')
+    if (anchor) placeBeside(card, anchor)
+  }
+  function placeBeside(popup, button) {
+    const box = $('#work').getBoundingClientRect()
+    const anchor = button.getBoundingClientRect()
+    const viewport = rail.getBoundingClientRect()
+    popup.style.maxHeight = Math.max(100, viewport.height - 24) + 'px'
+    popup.style.maxWidth = Math.min(360, box.width - 50) + 'px'
+    if (popup === card) popup.style.width = popup.style.maxWidth
+    const width = popup.offsetWidth,
+      height = popup.offsetHeight
+    const room = anchor.right + width + 14 <= box.right
+    const left = room ? anchor.right + 8 : anchor.left - width - 8
+    const top = room
+      ? anchor.top
+      : anchor.bottom + height + 14 <= box.bottom
+        ? anchor.bottom + 6
+        : anchor.top - height - 6
+    popup.style.left = Math.max(box.left + 6, left) + 'px'
+    popup.style.top =
+      Math.max(viewport.top + 6, Math.min(top, viewport.bottom - height - 6)) +
+      'px'
+  }
+  function create(snap = noteSelection(), highlight = false) {
+    if (!snap) return notice('请先在正文中选中文字')
+    const { t, item, path } = snap
+    if (highlight) return commit('')
+    edit(item, commit)
+    async function commit(answer) {
+      try {
+        const items = await load(t)
+        if (
+          !items ||
+          !tabs.includes(t) ||
+          t.path !== path ||
+          t.noteEpoch !== snap.noteEpoch
+        )
+          return notice('文档已关闭或路径已改变')
+        item.answer = answer
+        items.push(item)
+        await save(t, items)
+        if (t === current) {
+          if (usesSource(t))
+            t.sourceView.restoreSelection({
+              anchor: t.sourceView.selection().to,
+              head: t.sourceView.selection().to,
+            })
+          getSelection().removeAllRanges()
+          schedule()
+        }
+      } catch (e) {
+        notice(e.message)
+      }
+    }
+  }
+  function edit(item, commit) {
+    close()
+    noteDialog({
+      title: '阅读批注',
+      context: item.visible || item.text,
+      value: item.answer,
+      commit,
+    })
+  }
+  function noteDialog({ title, context, value, submitLabel, commit }) {
+    const dialog = el('dialog', document.body, 'noteEditor')
+    dialog.setAttribute('aria-label', title)
+    el('strong', dialog, '', title)
+    el('blockquote', dialog, '', context)
+    const field = el('textarea', dialog)
+    field.value = value
+    field.placeholder = submitLabel ? '写下回复…' : '写下想法，留空仅高亮'
+    field.setAttribute('aria-label', submitLabel ? '回复内容' : '批注内容')
+    const actions = el('div', dialog, 'aiRow')
+    el('button', actions, '', '取消').onclick = () => dialog.close()
+    const submit = el('button', actions, 'primary')
+    field.oninput = () => {
+      submit.textContent =
+        submitLabel || (field.value.trim() ? '保存批注' : '仅高亮')
+      submit.disabled = !!submitLabel && !field.value.trim()
+    }
+    field.oninput()
+    submit.onclick = () => {
+      dialog.close()
+      commit(field.value.trim())
+    }
+    field.onkeydown = (e) => {
+      if (!e.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey))
+        submit.click()
+    }
+    dialog.onclose = () => dialog.remove()
+    dialog.showModal()
+    field.focus()
+  }
+  const checked = new Set()
+  function list() {
+    if (panel !== 4) return
+    checked.clear()
+    section.replaceChildren()
+    const t = current
+    if (!hasDocument(t) || t.pages || t.review) {
+      el(
+        'p',
+        section,
+        '',
+        t.pages
+          ? '分页文件不支持批注'
+          : t.review
+            ? '退出版本对比后查看批注'
+            : '请先打开文档',
+      )
+      return
+    }
+    el('p', section, '', '选中文字，右键添加批注或仅高亮')
+    load(t).catch((e) => notice(e.message))
+  }
+  function bulkControls(parent, t, items, subset, selected) {
+    const tools = el('div', parent, 'noteTools')
+    const label = el('label', tools)
+    const all = el('input', label)
+    all.type = 'checkbox'
+    label.append('全选')
+    const remove = el('button', tools)
+    const inputs = []
+    function update() {
+      const count = selected.size
+      all.checked = count === subset.length
+      all.indeterminate = count > 0 && !all.checked
+      remove.disabled = !count
+      remove.textContent = count ? '批量删除 (' + count + ')' : '批量删除'
+    }
+    all.onchange = () => {
+      for (const [i, input] of inputs.entries()) {
+        input.checked = all.checked
+        if (all.checked) selected.add(subset[i])
+        else selected.delete(subset[i])
+      }
+      update()
+    }
+    remove.onclick = async () => {
+      if (!selected.size || t !== current || !confirmRemoval([...selected]))
+        return
+      remove.disabled = true
+      close()
+      for (let i = items.length - 1; i >= 0; i--)
+        if (selected.has(items[i])) {
+          checked.delete(items[i])
+          items.splice(i, 1)
+        }
+      selected.clear()
+      schedule()
+      await save(t, items)
+    }
+    update()
+    return (wrapper, item, i) => {
+      const input = el('input', wrapper)
+      input.type = 'checkbox'
+      input.checked = selected.has(item)
+      input.setAttribute('aria-label', '选择第 ' + (i + 1) + ' 条批注')
+      inputs.push(input)
+      input.onchange = () => {
+        if (input.checked) selected.add(item)
+        else selected.delete(item)
+        update()
+      }
+    }
+  }
+  function sidebar(t, items) {
+    if (panel !== 4 || !items.length) return
+    const scroll = section.scrollTop
+    section.replaceChildren()
+    const check = bulkControls(section, t, items, items, checked)
+    for (const [i, { item, locate, jump }] of markers.entries()) {
+      const wrapper = el('div', section, 'noteRow')
+      check(wrapper, item, i)
+      const row = el('button', wrapper, 'noteEntry')
+      el(
+        'small',
+        row,
+        '',
+        i +
+          1 +
+          ' · ' +
+          noteKind(item) +
+          (item.replies?.length
+            ? ' · ' + item.replies.length + ' 条回复'
+            : '') +
+          (!locate && item.text ? ' · 未定位' : ''),
+      )
+      if (item.text) el('span', row, '', item.visible || item.text)
+      if (item.answer) el('div', row, '', item.answer)
+      row.onclick = () => {
+        jump?.()
+        close()
+        show(item, t, items)
+      }
+    }
+    section.scrollTop = scroll
   }
   let markers = []
   async function draw() {
     const t = current
+    preview.hidden = true
     rail.replaceChildren()
     markers = []
-    if (!hasDocument(t) || t.pages || !t.aiNotes) return
-    const items = await t.aiNotes.catch(() => [])
-    if (current !== t || !items.length) return
-    const all = el('button', rail, 'aiNoteAll', 'AI ' + items.length)
-    all.title = '查看全部 AI 批注'
-    all.onclick = () => show(items[0], t, items)
-    for (const [i, item] of items.entries()) {
-      const locate = anchor(t, item)
-      const button = el('button', rail, 'aiNoteMark', String(i + 1))
-      button.title =
-        (!locate && item.text ? '未定位 · ' : '') +
-        (item.text || '全文审阅').slice(0, 60)
-      button.onclick = () => show(item, t, items)
-      markers.push({ locate, button, item })
+    CSS.highlights.delete('readingNotes')
+    if (!hasDocument(t) || t.review || t.pages || !t.aiNotes) return
+    const pending = t.aiNotes
+    const items = await pending.catch(() => [])
+    if (current !== t || t.review || pending !== t.aiNotes) return
+    resize.disconnect()
+    resize.observe($('#work'))
+    if (items.length)
+      resize.observe(t.language || t.mode === 'source' ? t.sourceBox : t.body)
+    const source = usesSource(t) ? t.sourceView : null
+    const ranges = []
+    const marks = new Highlight()
+    if (items.length) {
+      const all = el('button', rail, 'aiNoteAll', '批注 ' + items.length)
+      all.title = '查看全部批注'
+      all.onclick = () => show(null, t, items)
     }
+    const index =
+      items.length && t.body && t.mode !== 'source' ? noteIndex(t.body) : null
+    const text = source && items.length ? source.text() : ''
+    const groups = new Map()
+    for (const item of items) {
+      let locate,
+        jump,
+        key = item
+      if (item.text && source) {
+        const from =
+          !item.manual && item.at >= 0 && text.startsWith(item.text, item.at)
+            ? item.at
+            : findQuote(text, item.text, item.origin || item.visual)
+        if (from >= 0) {
+          key = 'source:' + from + ':' + item.text.length
+          if (item.manual) ranges.push({ from, to: from + item.text.length })
+          locate = () => source.rangeBox(from, from)
+          jump = () => source.revealNote(from)
+        }
+      }
+      if (item.text && index) {
+        const needle = (item.visible || item.text).replace(/\n\n/g, '')
+        const at = findQuote(index.text, needle, item.visual || item.origin)
+        if (at >= 0) {
+          const range = index.range(at, needle.length)
+          if (item.manual) marks.add(range)
+          if (!locate || t.mode === 'split') {
+            key = 'body:' + at + ':' + needle.length
+            locate = () => range.getClientRects()[0]
+            jump = () => {
+              if (!locate()) expandChapters(t)
+              const rect = locate()
+              if (rect)
+                t.body.scrollTop +=
+                  rect.top -
+                  t.body.getBoundingClientRect().top -
+                  t.body.clientHeight / 3
+            }
+          }
+        }
+      }
+      // Group by resolved range, never by the quote alone.
+      const group = groups.get(key) || []
+      groups.set(key, group)
+      const marker = { item, locate, jump, key, group, exact: group }
+      markers.push(marker)
+      group.push(marker)
+      if (group.length > 1) continue
+      const button = (marker.button = el('button', rail, 'aiNoteMark'))
+      button.classList.toggle('manual', !!item.manual)
+      button.onclick = () => show(item, t, items)
+      button.onpointerenter = () => {
+        if (!opened) {
+          preview.textContent = marker.group
+            .map(({ item }) => item.answer || item.visible || item.text)
+            .join('\n')
+          preview.hidden = false
+          placeBeside(preview, button)
+        }
+      }
+      button.onpointerleave = () => (preview.hidden = true)
+    }
+    if (marks.size) CSS.highlights.set('readingNotes', marks)
+    if (source && (ranges.length || t.hasNoteMarks)) {
+      source.markNotes(ranges)
+      t.hasNoteMarks = !!ranges.length
+    }
+    if (items.length) sidebar(t, items)
+    else if (panel === 4 && section.querySelector('.noteEntry')) list()
     layout()
   }
   function layout() {
+    preview.hidden = true
     if (!markers.length) return
-    const box = rail.getBoundingClientRect()
-    const occupied = []
-    for (const { locate, button, item } of markers) {
-      const rect = locate?.()
-      const y = rect?.top - box.top
-      button.hidden =
-        !rect ||
-        y < 34 ||
-        y > box.height - 24 ||
-        occupied.some((v) => Math.abs(v - y) < 24)
-      if (!button.hidden) {
-        button.style.top = y + 'px'
-        occupied.push(y)
+    const body =
+      current.language || current.mode === 'source'
+        ? current.sourceBox
+        : current.body
+    if (!body) return
+    const box = $('#work').getBoundingClientRect()
+    const viewport = body.getBoundingClientRect()
+    // The instant editor's toolbar lives inside #work. Other toolbars sit above it.
+    rail.style.top = viewport.top - box.top + 'px'
+    rail.style.left = annotationLeft(box, viewport) + 'px'
+    // Keep exact ranges independent. Only combine their badges while the
+    // lines are too close to display two buttons without overlap.
+    const visible = []
+    for (const m of markers) {
+      m.group = m.exact
+      if (!m.button) continue
+      const rect = m.locate?.()
+      const y = rect?.top - viewport.top
+      if (!rect || y < 34 || y > viewport.height - 24) m.button.hidden = true
+      else visible.push({ m, y })
+    }
+    visible.sort((a, b) => a.y - b.y)
+    for (let i = 0; i < visible.length; ) {
+      const { m, y } = visible[i++]
+      const group = [...m.exact]
+      while (i < visible.length && visible[i].y - y < 24) {
+        const next = visible[i++].m
+        next.button.hidden = true
+        group.push(...next.exact)
       }
-      if (opened === item)
-        card.querySelector('strong').textContent =
-          !locate && item.text
-            ? 'AI 批注 · 未定位'
-            : item.text
-              ? 'AI 批注'
-              : '全文审阅'
+      for (const entry of group) entry.group = group
+      const button = m.button
+      button.hidden = false
+      button.style.top = y + 'px'
+      if (button.textContent !== String(group.length)) {
+        button.textContent = String(group.length)
+        button.setAttribute('aria-label', '此处 ' + group.length + ' 条批注')
+      }
+      button.classList.toggle(
+        'manual',
+        group.some((entry) => entry.item.manual),
+      )
     }
     if (opened) place()
   }
@@ -186,16 +721,19 @@ function aiNotes(render, quote, insert) {
     if (
       active === current &&
       mode === current?.mode &&
-      current?.aiNotesPath === current?.path
+      current?.aiNotesPath === current?.path &&
+      current?.aiNotesIdentity === current?.noteIdentity
     ) {
       schedule()
       return
     }
     active = current
+    checked.clear()
     mode = current?.mode
     close()
     rail.replaceChildren()
     markers = []
+    CSS.highlights.delete('readingNotes')
     load(current).catch((e) => notice('批注读取失败：' + e.message))
   }
   window.addEventListener('document-mode', sync)
@@ -206,19 +744,27 @@ function aiNotes(render, quote, insert) {
     },
     true,
   )
-  new ResizeObserver(layout).observe($('#work'))
+  const resize = new ResizeObserver(layout)
+  resize.observe($('#work'))
   let timer
-  document.addEventListener(
-    'input',
-    (e) => {
-      if (!markers.length || !current?.pane?.contains(e.target)) return
-      clearTimeout(timer)
-      timer = setTimeout(schedule, 300)
-    },
-    true,
-  )
+  function changed(t) {
+    if (t !== current || !markers.length) return
+    clearTimeout(timer)
+    timer = setTimeout(schedule, 300)
+  }
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && opened) close()
+    if (e.key === 'Escape' && opened && !$('dialog[open]')) close()
   })
-  return { add }
+  function invalidate(paths) {
+    for (const t of tabs) {
+      if (!t.path || !paths.includes(t.path)) continue
+      delete t.aiNotes
+      delete t.aiNotesPath
+      if (t === current) {
+        sync()
+        if (panel === 4) list()
+      }
+    }
+  }
+  return { add, selection: noteSelection, create, list, changed, invalidate }
 }

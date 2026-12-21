@@ -267,8 +267,10 @@ const studio = (() => {
     }
   }
   let versionRequest = 0
-  function confirmRemoval(message) {
+  function confirmRemoval(message, action = '确认删除') {
     const dialog = $('#confirmRemoval')
+    dialog.querySelector('h3').textContent = action
+    dialog.querySelector('[value="remove"]').textContent = action
     dialog.returnValue = ''
     dialog.querySelector('p').textContent = message
     return new Promise((resolve) => {
@@ -566,6 +568,7 @@ const studio = (() => {
   }
   return {
     baselines,
+    confirmRemoval,
     backupPolicy,
     scheduleBackup,
     fill,

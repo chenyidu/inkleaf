@@ -678,6 +678,7 @@
     },
   )
   const notes = aiNotes(renderMarkdown, quote, insertMessage)
+  readingNotes = notes
   async function quote(label, text) {
     if (busy || loading) return notice('请等待生成完成')
     await open()
@@ -1095,6 +1096,7 @@
         return notice('批注需要选中正文，分页文件不支持批注。')
       if (task === '审阅全文' && !snap.full)
         return notice('请将发送范围设为文档全文。')
+      snap.noteEpoch = snap.t.noteEpoch
       snap.at = task === '批注' ? aiLocation(snap) : 0
     }
     const id = ++request

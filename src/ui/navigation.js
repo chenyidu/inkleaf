@@ -4,6 +4,7 @@ for (const [i, [title, id]] of [
   ['所在目录', 'folder'],
   ['打开历史', 'history'],
   ['关注的文件', 'star'],
+  ['批注', 'message-square-text'],
 ].entries()) {
   const btn = el('button', $('nav'))
   btn.title = title
@@ -435,6 +436,11 @@ function renderNav() {
   stopProgress = null
   author.finishHeadings()
   section.replaceChildren()
+  if (panel === 4) {
+    section.scrollTop = 0
+    readingNotes.list()
+    return
+  }
   if (panel === 1) {
     section.scrollTop = 0
     return fileBrowser(revision)
@@ -641,6 +647,7 @@ window.oncontextmenu = (e) => {
       overlay = !!e.target.closest('#reviewSurface,#comparison'),
       exportable = hasDocument(t) && !t.pages && !overlay,
       md = !!(exportable && !t.language && t.path)
+    const selection = exportable && !review && readingNotes.selection(e.target)
     const img = md && e.target.closest('img')
     const href =
       t.body?.contains(e.target) &&
@@ -655,6 +662,7 @@ window.oncontextmenu = (e) => {
         overlay ? null : !!cfg.invisibles,
         readOnly,
         {
+          annotate: !!selection,
           conflict: !!(review && t.external && !t.pages),
           exportable,
           md,
@@ -665,6 +673,8 @@ window.oncontextmenu = (e) => {
         },
       )
       if (!key || current !== t || t.review !== review) return
+      if (selection && (key === 'annotate' || key === 'highlight'))
+        return readingNotes.create(selection, key === 'highlight')
       if (key === 'keepMine' || key === 'saveMine')
         return save(t, key === 'saveMine')
       if (key === 'undo' || key === 'redo') {
