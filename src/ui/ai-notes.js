@@ -129,7 +129,7 @@ function aiNotes(render, quote, insert) {
   preview.hidden = true
   let opened, frame
   async function load(t) {
-    if (!t || t.home || t.pages) return
+    if (!t || t.home || t.lazy || t.pages) return
     if (
       !t.aiNotes ||
       t.aiNotesPath !== t.path ||

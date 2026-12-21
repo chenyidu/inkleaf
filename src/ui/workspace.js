@@ -68,7 +68,18 @@ findScope.onchange = studio.guard(async () => {
 })
 findFilter.oninput = () => queueGlobal?.()
 function workspace() {
-  const { button, row, check, guard, edit, validate } = studio
+  const { button, row, check, guard } = studio
+  function validate(t, text) {
+    if (!t.lazy) return studio.validate(t, text)
+    if (!tabs.includes(t) || t.draft !== text || t.opening)
+      throw Error('草稿状态已变化，请重试')
+  }
+  function edit(t, text, next) {
+    if (!t.lazy) return studio.edit(t, text, next)
+    validate(t, text)
+    t.draft = t.lazy.text = next
+    schedule()
+  }
   const p = el('div', globalPanel, 'stack')
   const close = hideFind,
     term = queryBox
@@ -83,11 +94,12 @@ function workspace() {
   function capture() {
     docs.clear()
     for (const t of tabs) {
-      if (!hasDocument(t) || t.pages) continue
+      if ((!hasDocument(t) && !t.lazy) || t.pages) continue
       const path = t.path || 'draft:' + crypto.randomUUID()
       docs.set(path.toLowerCase(), {
         t,
-        text: documentValue(t),
+        text: t.lazy ? t.draft : documentValue(t),
+        deferred: !!(t.lazy && t.path),
         path,
         label: name(t),
       })
@@ -103,9 +115,15 @@ function workspace() {
   async function go(item, m) {
     const d = docs.get(item.path.toLowerCase())
     close()
-    if (d && tabs.includes(d.t)) activate(d.t)
+    if (d && tabs.includes(d.t)) await activate(d.t)
     else await openFiles([item.path])
-    if (!m || current?.pages || (!d && current.path !== item.path)) return
+    if (
+      !m ||
+      !hasDocument(current) ||
+      current.pages ||
+      (d ? current !== d.t : current.path !== item.path)
+    )
+      return
     const t = current
     if (!usesSource(t)) setMode(t, 'source')
     if (documentValue(t).slice(m.from, m.to) !== m.before)
@@ -210,10 +228,15 @@ function workspace() {
             if (!ids.length) continue
             chosen.push([i, ids])
             const f = res.found[i]
-            if (!f.open) continue
+            if (!f.open) {
+              const entry = docs.get(f.path.toLowerCase())
+              if (entry?.t.lazy?.mode === 'reading')
+                throw Error('请先退出只读模式 ' + name(entry.t))
+              continue
+            }
             const { t, text } = docs.get(f.path.toLowerCase())
             validate(t, text)
-            if (t.external || t.reading)
+            if (t.external || t.reading || t.lazy?.mode === 'reading')
               throw Error('请先处理冲突或退出只读模式 ' + name(t))
             let after = text
             for (const j of [...ids].reverse()) {
@@ -229,7 +252,7 @@ function workspace() {
                 chosen.length +
                 ' 个文件中的 ' +
                 chosen.reduce((s, x) => s + x[1].length, 0) +
-                ' 处内容？未打开文件会直接保存。',
+                ' 处内容？未加载的标签页和未打开文件会直接保存到磁盘。',
             )
           )
             return

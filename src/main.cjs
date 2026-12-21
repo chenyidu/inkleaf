@@ -338,6 +338,7 @@ function start() {
     require('electron').safeStorage,
     vault.identity,
   )
+  const sessionPaths = new Set()
   const pasteDirs = new Set()
   const methods = {
     ...require('./assets.cjs')({ win, originals, pasteDirs }),
@@ -425,12 +426,21 @@ function start() {
         opened.pages ? page : undefined,
       )
     },
+    sessionText: (p) => {
+      if (!sessionPaths.has(p)) throw Error('文件不在会话中')
+      const file = load(p)
+      if (file.pages) throw Error('分页文件无法引用')
+      return { text: file.text, language: language(p) }
+    },
     init: () => {
       ready = true
       let data = {}
       try {
         data = JSON.parse(fs.readFileSync(state, 'utf8'))
       } catch {}
+      if (data?.cfg?.restore !== false && Array.isArray(data?.session))
+        for (const item of data.session)
+          if (item) sessionPaths.add(item.path || item)
       const saved = data?.cfg?.pasteFolder
       if (typeof saved === 'string' && path.isAbsolute(saved))
         pasteDirs.add(saved)
@@ -538,7 +548,7 @@ function start() {
       }),
     copy: (text) => require('electron').clipboard.writeText(text),
     reveal: (p) => {
-      if (originals.has(p)) shell.showItemInFolder(p)
+      if (originals.has(p) || sessionPaths.has(p)) shell.showItemInFolder(p)
     },
     follow: async (source, href) => {
       if (source && !originals.has(source)) throw Error('来源文件已关闭')

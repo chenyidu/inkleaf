@@ -99,7 +99,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
     }
     position(input)
   }
-  function reference(input, filter, start, tab) {
+  function reference(input, filter, start, tab, snapshot) {
     const previous = index
     hide()
     menu.replaceChildren()
@@ -119,7 +119,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
         reference(input, filter, start)
         if (active) highlight(previous)
       }
-      const text = documentValue(tab)
+      const text = snapshot?.text ?? documentValue(tab)
       const pick = (label, value, chapter) => {
         hide()
         const tail = input.value.slice(start + filter.length + 1)
@@ -131,7 +131,7 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
         tools.render(input)
       }
       item(name(tab), '全文', () => pick(name(tab), text))
-      if (!tab.language && text.length <= 1000000)
+      if (!(snapshot || tab).language && text.length <= 1000000)
         for (const h of aiChapters(text))
           item(h.label, '章节', () =>
             pick(
@@ -143,9 +143,19 @@ function aiComposers(tools, choose, submit, dismiss, inlineSnapshot) {
     } else {
       forward = () => menu.children[index].click()
       for (const t of tools.documents(filter))
-        item(name(t), t.language ? '全文' : '全文 / 章节 ›', () => {
-          reference(input, filter, start, t)
-          if (t.language) menu.firstChild.click()
+        item(name(t), t.language ? '全文' : '全文 / 章节 ›', async (event) => {
+          const button = event.currentTarget
+          const value = input.value
+          const snapshot = t.lazy ? await referenceSnapshot(t) : null
+          if (
+            (t.lazy && !snapshot) ||
+            active !== input ||
+            value !== input.value ||
+            !menu.contains(button)
+          )
+            return
+          reference(input, filter, start, t, snapshot)
+          if ((snapshot || t).language) menu.firstChild.click()
         })
     }
     position(input)

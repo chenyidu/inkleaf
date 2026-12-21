@@ -793,7 +793,7 @@ function syncReview(t) {
     (r?.view !== 'latest' || pendingRestore(t)) && r?.viewText != null
   const overlay = history || !!r?.split
   if (t.pane) t.pane.inert = overlay
-  $('#widthGrip').hidden = !!t.home || !!r?.split
+  $('#widthGrip').hidden = !!t.home || !!t.lazy || !!r?.split
   if (t.language) t.sourceView.setReview(overlay ? [] : r?.changes || [])
   if (!r) return
   for (const input of document.querySelectorAll('#ignoreOptions input'))

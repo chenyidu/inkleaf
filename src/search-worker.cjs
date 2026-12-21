@@ -62,7 +62,7 @@ function visit(p, relative) {
     return
   }
   try {
-    const file = doc || load(p)
+    const file = doc && !doc.deferred ? doc : load(p)
     if (file.pages) {
       skipped++
       return
@@ -109,8 +109,8 @@ function visit(p, relative) {
       found.push({
         path: p,
         relative,
-        hash: hash(doc ? text : file.bytes),
-        open: !!doc,
+        hash: hash(file === doc ? text : file.bytes),
+        open: file === doc,
         matches,
       })
   } catch {

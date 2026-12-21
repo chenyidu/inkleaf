@@ -335,7 +335,7 @@ function aiTools(builtins, target, changed) {
   function documents(filter = '') {
     const chars = Array.from(filter.toLowerCase())
     return tabs.filter((t) => {
-      if (!hasDocument(t) || t.pages || t.loading) return false
+      if ((!hasDocument(t) && !t.lazy) || t.pages || t.loading) return false
       const file = name(t).toLowerCase()
       let i = 0
       return chars.every((c) => {
@@ -388,6 +388,29 @@ function aiTools(builtins, target, changed) {
       }
     }
     for (const tab of tabs) {
+      if (tab.lazy) {
+        const row = el('div', items, 'aiReference')
+        const load = el('button', row, 'aiFile', name(tab) + ' · 读取内容')
+        load.onclick = async () => {
+          const snapshot = await referenceSnapshot(tab)
+          if (!snapshot || !row.isConnected) return
+          row.replaceChildren()
+          option(row, name(tab), name(tab), snapshot.text, false, tab)
+          if (!snapshot.language && snapshot.text.length <= 1000000)
+            for (const h of aiChapters(snapshot.text))
+              option(
+                row,
+                name(tab) + ' · ' + h.label,
+                h.label,
+                snapshot.text.slice(h.from, h.to),
+                false,
+                tab,
+                h.label,
+              )
+          if (!row.children.length) el('small', row, '', '文档内容为空')
+        }
+        continue
+      }
       if (!hasDocument(tab) || tab.pages || tab.loading) continue
       const file = name(tab),
         text = documentValue(tab)
@@ -507,10 +530,12 @@ function aiTools(builtins, target, changed) {
       el('strong', popup, '', ref.label)
       const body = el('pre', popup, '', ref.text)
       if (ref.tab)
-        el('button', popup, '', '刷新引用').onclick = () => {
+        el('button', popup, '', '刷新引用').onclick = async () => {
           if (!tabs.includes(ref.tab) || ref.tab.pages)
             return notice('原文档不可用')
-          let text = documentValue(ref.tab)
+          const snapshot = await referenceSnapshot(ref.tab)
+          if (!snapshot) return
+          let text = snapshot.text
           if (ref.chapter) {
             const chapters = aiChapters(text).filter(
               (h) => h.label === ref.chapter,

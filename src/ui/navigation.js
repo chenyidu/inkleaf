@@ -295,7 +295,11 @@ function fileBrowser(revision) {
     } else {
       const docs = new Map()
       for (const tab of tabs) {
-        if (!hasDocument(tab) || (scope === 'current' && tab !== t)) continue
+        if (
+          (!hasDocument(tab) && !tab.lazy) ||
+          (scope === 'current' && tab !== t)
+        )
+          continue
         const path = tab.path || 'draft:' + crypto.randomUUID()
         docs.set(path.toLowerCase(), { tab, path, label: name(tab) })
       }
@@ -796,16 +800,7 @@ async function init() {
   home()
   updateBindings()
   studio.backupPolicy(await call('versionOptions'))
-  if (cfg.restore && data.session?.length) {
-    await openFiles(data.session, true)
-    const last = tabs.find((t) => t.path === data.active)
-    if (last) activate(last)
-  }
-  for (const draft of data.drafts || []) {
-    sequence++
-    await create({ ...draft, draft: draft.text })
-  }
-  await openFiles(paths)
+  await restoreSession(data, paths)
   loaded = true
   studio.recover().catch(notice)
   configureUpdates()

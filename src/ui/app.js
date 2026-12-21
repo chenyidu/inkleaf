@@ -361,36 +361,9 @@ function persist() {
     recent,
     stars,
     active: current?.path,
-    drafts: tabs
-      .filter((t) => !t.path && t.draft != null)
-      .map((t) => ({
-        name: t.name,
-        mode: t.mode,
-        text: t.draft,
-        targetEol: t.targetEol,
-        targetEncoding: t.targetEncoding,
-        indent: t.indent,
-        tabSize: t.tabSize,
-        language: t.language,
-      })),
-    session: tabs
-      .filter((t) => t.path)
-      .map((t) => ({
-        path: t.path,
-        indent: t.indent,
-        tabSize: t.tabSize,
-        page: t.page,
-        caret: t.caret,
-        pinned: t.pinned,
-        mode:
-          t.reviewOrigin?.mode ??
-          (t.languageOverride && !t.reading
-            ? t.fileLanguage
-              ? 'source'
-              : 'edit'
-            : t.mode),
-        top: t.restoreTop || t.scroll?.scrollTop || 0,
-      })),
+    activeDraft: current?.draft != null ? tabs.indexOf(current) : undefined,
+    drafts: tabs.filter((t) => !t.path && t.draft != null).map(draftState),
+    session: tabs.filter((t) => t.path).map(sessionState),
   })
 }
 function schedule() {
@@ -456,7 +429,7 @@ function drawTabs() {
   $('.selected')?.scrollIntoView({ inline: 'nearest' })
   drawTitle()
   statusTips()
-  $('#compare').disabled = !current.path
+  $('#compare').disabled = !current.path || !!current.lazy
   $('#star').disabled = !current.path
   $('#star').classList.toggle('on', stars.includes(current.path))
   showSaveState()
@@ -542,6 +515,7 @@ window.addEventListener('blur', () => {
   if (!quitting) flushAuto(current)
 })
 function activate(t) {
+  if (!tabs.includes(t)) return
   if (current !== t) {
     current?.inline?.finish()
     rememberCaret(current)
@@ -561,6 +535,8 @@ function activate(t) {
   schedule()
   restoreScroll(t)
   syncReview(t)
+  if (t.lazy) return loadTab(t)
+  return t.opening
 }
 function home() {
   const t = { home: true }
@@ -578,7 +554,9 @@ function count() {
   $('#count').textContent = current.editor
     ? '字数 ' +
       characterCount(
-        usesSource(current) ? current.sourceView.text() : current.body.innerText,
+        usesSource(current)
+          ? current.sourceView.text()
+          : current.body.innerText,
       )
     : ''
 }
@@ -653,20 +631,21 @@ function updateImages(t) {
 function extensionFor(language) {
   return language === 'plain' ? 'txt' : language || 'md'
 }
-async function create(data = {}, top = 0) {
-  const t = {
+async function create(data = {}, top = 0, existing) {
+  const t = Object.assign(existing || {}, {
     ...data,
     name:
       data.name || '未命名 ' + ++sequence + '.' + extensionFor(data.language),
     ...indentSettings(data),
     fileLanguage: data.language,
     dirty: false,
-  }
+  })
   if (!t.path && t.syntaxMode) {
     Object.assign(t, draftFormat(t, t.syntaxMode))
   }
-  if (current?.home) tabs.splice(tabs.indexOf(current), 1)
-  tabs.push(t)
+  if (!existing && current?.home && tabs.includes(current))
+    tabs.splice(tabs.indexOf(current), 1)
+  if (!existing) tabs.push(t)
   const initialMode = t.mode || (t.reading ? 'reading' : 'edit')
   t.mode = 'edit'
   t.reading = false
@@ -676,7 +655,7 @@ async function create(data = {}, top = 0) {
     t.restoreTop = top
     activate(t)
     restoreCaret(t)
-    if (!t.text) t.sourceView.focus()
+    if (!t.text && t === current) t.sourceView.focus()
     return
   }
   activate(t)
@@ -846,7 +825,7 @@ function openFiles(paths, restore = false) {
             (t) => t.path && t.path.toLowerCase() === p.toLowerCase(),
           )
           if (!restore && existing) touch(p)
-          if (existing) activate(existing)
+          if (existing) await activate(existing)
           else {
             const data = await call('read', p, item.page, restore)
             if (!data) continue
@@ -864,7 +843,12 @@ function openFiles(paths, restore = false) {
               item.top,
             )
           }
-          if (typeof item.anchor === 'string' && item.anchor && current.editor)
+          if (
+            typeof item.anchor === 'string' &&
+            item.anchor &&
+            current.editor &&
+            current.path?.toLowerCase() === p.toLowerCase()
+          )
             jumpTo(current, item.anchor)
         } catch (e) {
           notice('打开失败 ' + p + ' · ' + e.message)
@@ -1031,6 +1015,8 @@ function openTabMenu(event, t) {
     button.onclick = async () => {
       tabMenu.hidePopover()
       if (!tabs.includes(t)) return
+      // Close the active tab last so batch close never opens each neighbour.
+      group.sort((a, b) => Number(a === current) - Number(b === current))
       for (const item of group) {
         if (!tabs.includes(item)) continue
         await closeTab(item)
@@ -1046,6 +1032,7 @@ function openTabMenu(event, t) {
   $('#deleteFile').onclick = async () => {
     tabMenu.hidePopover()
     if (t.saving) await t.saving
+    if (t.lazy) await activate(t)
     if (
       !tabs.includes(t) ||
       t.path !== path ||
@@ -1081,19 +1068,23 @@ async function closeTab(t) {
   if (t.closing || !tabs.includes(t)) return
   t.closing = true
   clearTimeout(t.timer)
-  if (!(await mayClose(t))) {
+  if (t.draft != null && !hasDocument(t)) {
+    const choice = await call('confirm', name(t))
+    if (choice !== 1) {
+      t.closing = false
+      if (choice === 0) {
+        await activate(t)
+        if (hasDocument(t) && (await save(t))) removeTab(t)
+      }
+      return
+    }
+  } else if (!(await mayClose(t))) {
     t.closing = false
     return
   }
   rememberCaret(t)
   if (t.path) {
-    recentlyClosed.unshift({
-      path: t.path,
-      caret: t.caret,
-      mode: t.mode,
-      top: t.scroll?.scrollTop,
-      page: t.page,
-    })
+    recentlyClosed.unshift(sessionState(t))
     recentlyClosed.splice(30)
   }
   removeTab(t)
@@ -1107,10 +1098,14 @@ function removeTab(t) {
   if (t === current) hideFind()
   releaseEditors(t)
   t.pane?.remove()
-  if (t.path) call('release', t.path)
-  if (t.draft != null) persist()?.catch(notice)
+  if (t.path && (!t.lazy || t.opening)) call('release', t.path)
   if (!tabs.length) home()
-  else activate(t === current ? tabs[Math.min(i, tabs.length - 1)] : current)
+  else if (t === current) activate(tabs[Math.min(i, tabs.length - 1)])
+  else {
+    drawTabs()
+    schedule()
+  }
+  if (t.draft != null) persist()?.catch(notice)
 }
 async function remount(t, data, text, mode) {
   releaseEditors(t)
@@ -1155,6 +1150,7 @@ async function requestQuit(restart) {
   try {
     for (const t of tabs) {
       clearTimeout(t.timer)
+      if (t.lazy || t.mounting) continue
       if (cfg.auto && hasDocument(t) && !t.path && modified(t)) {
         t.draft = documentValue(t)
 
@@ -1175,7 +1171,7 @@ async function requestQuit(restart) {
 desktop.onOpen(openFiles)
 desktop.onChange((path) => {
   const t = tabs.find((tab) => tab.path === path)
-  if (t) queueReload(t)
+  if (t && !t.lazy) queueReload(t)
 })
 function queueReload(t) {
   clearTimeout(t.reloadTimer)

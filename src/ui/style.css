@@ -1073,3 +1073,22 @@ section .outlineTop .batchHeadings {
 .fileResults button {
   scroll-margin-top: 83px;
 }
+
+.tabLoad {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.tabLoad button {
+  color: var(--accent);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--active);
+}
