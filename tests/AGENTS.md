@@ -18,6 +18,7 @@
 | 版本、工作区与导出 | `npm test -- git workspace` |
 | AI 助手或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
 
+- 阅读跳转专项使用 `npm run performance:jumps`。分别将 INK_145、INK_146、INK_BIN 指向三个解包程序，将 INK_ROUNDS 设为 3，轮换顺序取中位数。清空三个路径时可单测源码。保持测试窗口可见，串行执行。区分混排定位耗时与最终图表就绪耗时。
 - 单模块按[索引](../.agents/notes/README.md)选择受影响组。跨模块合并为一条命令。公共基础、测试运行器、风险不明确或用户要求全量时直接运行 `npm test`，避免先重复跑专项。文档变更仅做知识检查和差异检查。性能专项使用 `npm run performance`，长文、后台回收及连续滚动使用 `npm run performance:reading`，重启恢复使用 `npm run performance:startup`，将 INK_BASELINE 和 INK_BIN 分别指向旧版和新版打包程序交替测量，使用 1、10、30、50 个标签各三次的中位数。
 - 如需目视核对，追加 `--screenshots`，例如 `npm test -- modes productivity --screenshots`，截图位于 `dist/temp/`。不要依赖截图代替断言。
 - 源码测试自动执行知识检查，每次命令只准备一次资源。打包测试直接启动解包应用，不能用另一轮产物。以下流程适用于打包、依赖变动和正式发布。

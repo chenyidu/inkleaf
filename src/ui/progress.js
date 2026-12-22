@@ -119,14 +119,19 @@ function outlineProgress(t, section) {
       format(total - n) +
       ' 字'
     if (label.dataset.hint === hint) return
-    label.dataset.hint = hint
-    label.textContent = percent + '%'
-    label.style.setProperty('--progress', percent + '%')
-    label.setAttribute('aria-valuenow', percent)
-    label.setAttribute('aria-valuetext', hint)
+    return () => {
+      label.dataset.hint = hint
+      // Replacing the text node invalidates layout outside the progress label.
+      const value = percent + '%'
+      if (label.firstChild.data !== value) label.firstChild.data = value
+      label.style.setProperty('--progress', percent + '%')
+      label.setAttribute('aria-valuenow', percent)
+      label.setAttribute('aria-valuetext', hint)
+    }
   }
   function queue() {
-    frame ||= requestAnimationFrame(draw)
+    if (t.readLayout) return readingLayout.measure(t, 'progress', draw)
+    frame ||= requestAnimationFrame(() => draw()?.())
   }
   const resize = new ResizeObserver(queue)
   resize.observe(top)

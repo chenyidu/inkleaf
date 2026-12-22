@@ -120,16 +120,20 @@ function showMatches(scroll, error = '') {
     const selected = new Highlight(active.range)
     selected.priority = 2
     CSS.highlights.set('found', selected)
-    if (scroll) {
-      const rect = active.range.getBoundingClientRect(),
-        body = current.body
-      body.scrollTop +=
-        rect.top - body.getBoundingClientRect().top - body.clientHeight / 2
-      const table = active.range.startContainer.parentElement.closest('table')
-      if (table && table.scrollWidth > table.clientWidth)
-        table.scrollLeft +=
-          rect.left - table.getBoundingClientRect().left - table.clientWidth / 2
-    }
+    if (scroll)
+      readingLayout.jump(current, active.range, () => {
+        if (active !== results[pos] || findBar.hidden) return
+        const rect = active.range.getBoundingClientRect(),
+          body = current.body
+        body.scrollTop +=
+          rect.top - body.getBoundingClientRect().top - body.clientHeight / 2
+        const table = active.range.startContainer.parentElement.closest('table')
+        if (table && table.scrollWidth > table.clientWidth)
+          table.scrollLeft +=
+            rect.left -
+            table.getBoundingClientRect().left -
+            table.clientWidth / 2
+      })
   }
 }
 function find(scroll = true) {

@@ -140,8 +140,13 @@ function reflectMode(t) {
   $('#search').title = (t.reading ? '查找 ' : '查找替换 ') + actionKey('find')
 }
 function virtualReading(t) {
+  readingLayout.dispose(t)
   t.virtualReading = !!(t.reading && t.body?.childElementCount > 300)
-  t.readingCount = t.virtualReading ? characterCount(t.body.innerText) : null
+  const start = performance.now()
+  const text = t.virtualReading ? t.body.innerText : ''
+  t.readingCount = t.virtualReading ? characterCount(text) : null
+  if (t.virtualReading)
+    readingLayout.mount(t, text.length, performance.now() - start)
   t.body?.classList.toggle('virtualReading', t.virtualReading)
 }
 function setMode(t, mode, focus = true) {

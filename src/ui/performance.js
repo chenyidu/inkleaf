@@ -2,11 +2,27 @@
 ;(() => {
   const jobs = new WeakMap(),
     costs = new WeakMap()
+  const delayed = new WeakMap()
   const observer = new IntersectionObserver(
     (entries) => {
       for (const { target, isIntersecting } of entries) {
+        clearTimeout(delayed.get(target))
         if (!target.isConnected) observer.unobserve(target)
-        else if (isIntersecting) show(target)
+        else if (isIntersecting) {
+          if (
+            target.closest('.virtualReading') &&
+            current?.body?.contains(target) &&
+            current.body.scrollTop > 0
+          ) {
+            delayed.set(
+              target,
+              setTimeout(() => {
+                if (target.isConnected && current?.body?.contains(target))
+                  show(target)
+              }, 90),
+            )
+          } else show(target)
+        }
       }
     },
     { rootMargin: '1000px' },
@@ -104,6 +120,7 @@
     return true
   }
   window.inkIdle = (t) => {
+    readingLayout.pause(t)
     if (!t?.pane) return
     if (t.scroll) t.idleTop = pageScrollTop(t)
     clearTimeout(t.idleTimer)
@@ -128,6 +145,7 @@
     }, 180000)
   }
   window.inkResume = (t) => {
+    readingLayout.resume(t)
     delete t.idleTop
     clearTimeout(t.idleTimer)
     if (t.suspended && t.body && t.mode !== 'source')
@@ -138,6 +156,7 @@
     })
   }
   window.inkRelease = (t) => {
+    readingLayout.dispose(t)
     clearTimeout(t.idleTimer)
     t.pane
       ?.querySelectorAll('.vditor-wysiwyg__preview')

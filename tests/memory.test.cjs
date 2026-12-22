@@ -8,9 +8,10 @@ const md = path.join(root, 'long.md'),
   log = path.join(root, 'large.log')
 const text =
   '# 一\n\n' +
-  Array.from({ length: 650 }, (_, i) => '段落 **第' + i + '段** 结束\n\n').join(
-    '',
-  ) +
+  Array.from(
+    { length: 2600 },
+    (_, i) => '段落 **第' + i + '段** 结束\n\n',
+  ).join('') +
   '## 第二节\n\n最后一段'
 fs.writeFileSync(md, text)
 fs.writeFileSync(txt, 'safe')
@@ -32,11 +33,41 @@ async function run() {
   await p.waitForFunction(
     () =>
       current.virtualReading &&
+      current.readLayout?.strategy === 'window' &&
       !current.body
         .querySelectorAll('strong')[600]
         .checkVisibility({ contentVisibilityAuto: true }),
   )
   assert.equal(await p.evaluate(() => documentValue(current)), text)
+  await p.waitForFunction(
+    () =>
+      current.body.querySelector('h1').style.anchorName &&
+      !current.body.querySelector('h2').style.anchorName,
+  )
+  await p.evaluate(() => current.rows.at(-1)[1].click())
+  await p.waitForFunction(
+    () =>
+      current.body.querySelector('h2').style.anchorName &&
+      !current.body.querySelector('h1').style.anchorName &&
+      document.querySelector('#readingProgress').textContent === '100%',
+  )
+  await p.evaluate(() => current.rows[0][1].click())
+  await p.waitForFunction(
+    () =>
+      current.body.scrollTop < 100 &&
+      current.body.querySelector('h1').style.anchorName,
+  )
+  assert.deepEqual(
+    await p.evaluate(async () => {
+      const actions = []
+      const t = current
+      for (const i of [2, 500, 600])
+        readingLayout.jump(t, t.body.children[i], () => actions.push(i))
+      await new Promise(requestAnimationFrame)
+      return actions
+    }),
+    [600],
+  )
   await p.evaluate(() => {
     queryBox.value = '第600段'
     openFind()
@@ -44,7 +75,15 @@ async function run() {
   await p.waitForFunction(() => current.scroll.scrollTop > 5000)
   await p.evaluate(() => {
     hideFind()
+    readingLayout.jump(current, current.body.firstElementChild, () => {
+      throw Error('stale reading jump')
+    })
     setMode(current, 'source')
+    if (
+      current.readLayout ||
+      current.body.querySelector('[data-ink-height],[data-ink-warm]')
+    )
+      throw Error('stale reading metadata')
   })
   assert.equal(await p.evaluate(() => documentValue(current)), text)
   await p.evaluate(() => setMode(current, 'reading'))

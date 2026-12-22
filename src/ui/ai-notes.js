@@ -543,7 +543,7 @@ function aiNotes(render, quote, insert) {
     const scroll = section.scrollTop
     section.replaceChildren()
     const check = bulkControls(section, t, items, items, checked)
-    for (const [i, { item, locate, jump }] of markers.entries()) {
+    for (const [i, { item, locate, jump, anchor }] of markers.entries()) {
       const wrapper = el('div', section, 'noteRow')
       check(wrapper, item, i)
       const row = el('button', wrapper, 'noteEntry')
@@ -562,11 +562,12 @@ function aiNotes(render, quote, insert) {
       )
       if (item.text) el('span', row, '', item.visible || item.text)
       if (item.answer) el('div', row, '', item.answer)
-      row.onclick = () => {
-        jump?.()
-        close()
-        show(item, t, items)
-      }
+      row.onclick = () =>
+        readingLayout.jump(t, anchor, () => {
+          jump?.()
+          close()
+          show(item, t, items)
+        })
     }
     section.scrollTop = scroll
   }
@@ -599,6 +600,7 @@ function aiNotes(render, quote, insert) {
     const groups = new Map()
     for (const item of items) {
       let locate,
+        anchor,
         jump,
         key = item
       if (item.text && source) {
@@ -621,6 +623,7 @@ function aiNotes(render, quote, insert) {
           if (item.manual) marks.add(range)
           if (!locate || t.mode === 'split') {
             key = 'body:' + at + ':' + needle.length
+            anchor = range
             locate = () => range.getClientRects()[0]
             jump = () => {
               if (!locate()) expandChapters(t)
@@ -637,7 +640,7 @@ function aiNotes(render, quote, insert) {
       // Group by resolved range, never by the quote alone.
       const group = groups.get(key) || []
       groups.set(key, group)
-      const marker = { item, locate, jump, key, group, exact: group }
+      const marker = { item, locate, jump, anchor, key, group, exact: group }
       markers.push(marker)
       group.push(marker)
       if (group.length > 1) continue
@@ -665,7 +668,9 @@ function aiNotes(render, quote, insert) {
     layout()
   }
   function layout() {
-    preview.hidden = true
+    readingLayout.measure(current, 'notes', measureNotes)
+  }
+  function measureNotes() {
     if (!markers.length) return
     const body =
       current.language || current.mode === 'source'
@@ -675,42 +680,55 @@ function aiNotes(render, quote, insert) {
     const box = $('#work').getBoundingClientRect()
     const viewport = body.getBoundingClientRect()
     // The instant editor's toolbar lives inside #work. Other toolbars sit above it.
-    rail.style.top = viewport.top - box.top + 'px'
-    rail.style.left = annotationLeft(box, viewport) + 'px'
+    const left = annotationLeft(box, viewport)
+    const hidden = []
     // Keep exact ranges independent. Only combine their badges while the
     // lines are too close to display two buttons without overlap.
     const visible = []
     for (const m of markers) {
       m.group = m.exact
       if (!m.button) continue
-      const rect = m.locate?.()
+      const outer =
+        current.readLayout &&
+        m.anchor &&
+        readingLayout.block(current, m.anchor)?.getBoundingClientRect()
+      const rect =
+        outer && (outer.bottom < viewport.top || outer.top > viewport.bottom)
+          ? null
+          : m.locate?.()
       const y = rect?.top - viewport.top
-      if (!rect || y < 34 || y > viewport.height - 24) m.button.hidden = true
+      if (!rect || y < 34 || y > viewport.height - 24) hidden.push(m.button)
       else visible.push({ m, y })
     }
-    visible.sort((a, b) => a.y - b.y)
-    for (let i = 0; i < visible.length; ) {
-      const { m, y } = visible[i++]
-      const group = [...m.exact]
-      while (i < visible.length && visible[i].y - y < 24) {
-        const next = visible[i++].m
-        next.button.hidden = true
-        group.push(...next.exact)
+    return () => {
+      preview.hidden = true
+      rail.style.top = viewport.top - box.top + 'px'
+      rail.style.left = left + 'px'
+      for (const b of hidden) b.hidden = true
+      visible.sort((a, b) => a.y - b.y)
+      for (let i = 0; i < visible.length; ) {
+        const { m, y } = visible[i++]
+        const group = [...m.exact]
+        while (i < visible.length && visible[i].y - y < 24) {
+          const next = visible[i++].m
+          next.button.hidden = true
+          group.push(...next.exact)
+        }
+        for (const entry of group) entry.group = group
+        const button = m.button
+        button.hidden = false
+        button.style.top = y + 'px'
+        if (button.textContent !== String(group.length)) {
+          button.textContent = String(group.length)
+          button.setAttribute('aria-label', '此处 ' + group.length + ' 条批注')
+        }
+        button.classList.toggle(
+          'manual',
+          group.some((entry) => entry.item.manual),
+        )
       }
-      for (const entry of group) entry.group = group
-      const button = m.button
-      button.hidden = false
-      button.style.top = y + 'px'
-      if (button.textContent !== String(group.length)) {
-        button.textContent = String(group.length)
-        button.setAttribute('aria-label', '此处 ' + group.length + ' 条批注')
-      }
-      button.classList.toggle(
-        'manual',
-        group.some((entry) => entry.item.manual),
-      )
+      if (opened) place()
     }
-    if (opened) place()
   }
   function schedule() {
     cancelAnimationFrame(frame)

@@ -13,6 +13,48 @@ function expandChapters(t) {
 }
 function chapterButtons(body, layer) {
   const buttons = new Map()
+  // Anchor positioning of every offscreen button otherwise forces layout
+  // across the entire chapter list whenever a paragraph enters the viewport.
+  let observer
+  const nearby = new Set()
+  function place(heading, button) {
+    const enabled =
+      (!observer || nearby.has(heading)) &&
+      !heading.classList.contains('chapterHidden')
+    button.hidden = !enabled
+    const anchor = enabled ? button.style.positionAnchor : ''
+    if (heading.style.anchorName !== anchor) heading.style.anchorName = anchor
+  }
+  function limitAnchors(active) {
+    observer?.disconnect()
+    nearby.clear()
+    observer = active
+      ? new IntersectionObserver(
+          (entries, owner) => {
+            if (owner !== observer) return
+            for (const { target, isIntersecting } of entries) {
+              const button = buttons.get(target)
+              if (!button) continue
+              if (isIntersecting) nearby.add(target)
+              else nearby.delete(target)
+              place(target, button)
+            }
+          },
+          { root: body, rootMargin: '700px 0px' },
+        )
+      : null
+    for (const [heading, button] of buttons) {
+      observer?.observe(heading)
+      place(heading, button)
+    }
+  }
+  function remove(heading) {
+    observer?.unobserve(heading)
+    nearby.delete(heading)
+    buttons.get(heading)?.remove()
+    buttons.delete(heading)
+    heading.style.anchorName = ''
+  }
   function layout() {
     let depth = 7
     for (const node of body.children) {
@@ -23,18 +65,17 @@ function chapterButtons(body, layer) {
       const folded = node.classList.contains('chapterFold')
       const button = buttons.get(node)
       if (button) {
-        button.hidden = depth < 7
+        place(node, button)
         button.title = folded ? '展开章节' : '折叠章节'
         button.setAttribute('aria-expanded', String(!folded))
       }
       if (depth === 7 && folded) depth = level
     }
   }
-  return () => {
-    for (const [heading, button] of buttons) {
+  function sync() {
+    for (const heading of buttons.keys()) {
       if (heading.parentNode === body) continue
-      button.remove()
-      buttons.delete(heading)
+      remove(heading)
     }
     for (const h of body.children) {
       if (!/^H[1-6]$/.test(h.tagName)) continue
@@ -43,8 +84,7 @@ function chapterButtons(body, layer) {
         !next ||
         (/^H[1-6]$/.test(next.tagName) && next.tagName[1] <= h.tagName[1])
       ) {
-        buttons.get(h)?.remove()
-        buttons.delete(h)
+        if (buttons.has(h)) remove(h)
         h.classList.remove('chapterFold')
         continue
       }
@@ -52,6 +92,7 @@ function chapterButtons(body, layer) {
       if (!button) {
         button = el('button', layer, 'chapterAction')
         buttons.set(h, button)
+        observer?.observe(h)
         button.style.positionAnchor = '--ink-heading-' + ++blockAnchor
         button.append(lucide.createElement(lucide.icons.ChevronDown))
         button.onmousedown = (e) => e.preventDefault()
@@ -62,14 +103,14 @@ function chapterButtons(body, layer) {
           highlight()
         }
       }
-      h.style.anchorName = button.style.positionAnchor
     }
     layout()
   }
+  return { sync, limitAnchors }
 }
 function blockPanes(body) {
   const layer = el('div', body.parentElement, 'blockTools')
-  const syncHeadings = chapterButtons(body, layer)
+  const headings = chapterButtons(body, layer)
   const dialog = $('#blockHeight')
   const input = dialog.querySelector('input')
   const panes = new Map()
@@ -180,8 +221,8 @@ function blockPanes(body) {
 
   // A split preview rebuild replaces the DOM. Transfer only matching blocks,
   // in document order, so an insertion cannot fold unrelated content.
-  return () => {
-    syncHeadings()
+  function syncBlocks() {
+    headings.sync()
     const removed = new Map()
     for (const [block, pane] of panes) {
       if (body.contains(block)) continue
@@ -217,4 +258,6 @@ function blockPanes(body) {
       pane.key = key
     }
   }
+  syncBlocks.limitAnchors = headings.limitAnchors
+  return syncBlocks
 }

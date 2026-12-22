@@ -1095,8 +1095,11 @@ section .outlineTop .batchHeadings {
 
 /* Chromium keeps text ranges, anchors and selections in the document while
    skipping layout and paint of distant blocks. Remember measured heights. */
-#work .virtualReading > :is(p, ul, ol, blockquote, pre):not(:has(img, .vditor-wysiwyg__preview)) {
+#work .virtualReading[data-windowed] > [data-ink-height]:not([data-ink-warm]) {
   content-visibility: auto;
+  contain-intrinsic-block-size: auto attr(data-ink-height px, 2lh);
+}
+#work .virtualReading[data-windowed="reflow"] > [data-ink-height]:not([data-ink-warm]) {
   contain-intrinsic-block-size: auto 2lh;
 }
 @media print {

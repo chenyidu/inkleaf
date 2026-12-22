@@ -15,28 +15,46 @@ for (const [i, [title, id]] of [
   }
 }
 function highlight() {
+  if (panel || !current.body || cfg.noFollow) return
+  readingLayout.measure(current, 'outline', measureHeading)
+}
+function measureHeading() {
   if (panel || !current.body) return
+  const top = current.scroll.getBoundingClientRect().top + 70
   const line = usesSource(current) ? current.sourceView.position() : 0
   let selected
-  for (const [heading, btn] of current.rows || []) {
-    if (heading.classList?.contains('chapterHidden')) continue
-    if (
-      (line
-        ? heading.line <= line
-        : heading.getBoundingClientRect().top <=
-          current.scroll.getBoundingClientRect().top + 70) ||
-      !selected
+  if (current.readLayout && !line && !current.review) {
+    const rows = (current.rows || []).filter(
+      ([h]) => !h.classList.contains('chapterHidden'),
     )
-      selected = btn
-  }
+    let lo = 0,
+      hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid][0].getBoundingClientRect().top <= top) lo = mid + 1
+      else hi = mid
+    }
+    selected = rows[Math.max(0, lo - 1)]?.[1]
+  } else
+    for (const [heading, btn] of current.rows || []) {
+      if (heading.classList?.contains('chapterHidden')) continue
+      if (
+        (line
+          ? heading.line <= line
+          : heading.getBoundingClientRect().top <= top) ||
+        !selected
+      )
+        selected = btn
+    }
   if (cfg.noFollow || !selected || selected.classList.contains('on')) return
-  section.querySelector(':scope > button.on')?.classList.remove('on')
-  selected.classList.add('on')
-  if (
+  const outside =
     selected.offsetTop < section.scrollTop + 35 ||
     selected.offsetTop > section.scrollTop + section.clientHeight
-  )
-    selected.scrollIntoView({ block: 'nearest' })
+  return () => {
+    section.querySelector(':scope > button.on')?.classList.remove('on')
+    selected.classList.add('on')
+    if (outside) selected.scrollIntoView({ block: 'nearest' })
+  }
 }
 function historyBucket(time) {
   if (!time) return '更早'
@@ -169,12 +187,13 @@ function outline() {
       btn.style.paddingLeft = (level - base) * 14 + 5 + 'px'
       el('span', btn, 'label', h.textContent)
       btn.title = h.textContent
-      btn.onclick = () => {
-        if (h.classList?.contains('chapterHidden')) expandChapters(t)
-        h.scrollIntoView({ block: 'start' })
-        section.querySelector(':scope > button.on')?.classList.remove('on')
-        btn.classList.add('on')
-      }
+      btn.onclick = () =>
+        readingLayout.jump(t, h, () => {
+          if (h.classList?.contains('chapterHidden')) expandChapters(t)
+          h.scrollIntoView({ block: 'start' })
+          section.querySelector(':scope > button.on')?.classList.remove('on')
+          btn.classList.add('on')
+        })
       t.rows.push([h, btn])
     })
     if (!t.rows.length) el('p', section, '', '没有匹配的标题')

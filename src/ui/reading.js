@@ -34,7 +34,10 @@ function jumpTo(t, anchor) {
     },
   )
   const target = t.body.querySelector('#' + CSS.escape(anchor)) || heading
-  if (target) target.scrollIntoView({ block: 'start' })
+  if (target)
+    readingLayout.jump(t, target, () =>
+      target.scrollIntoView({ block: 'start' }),
+    )
   else notice('没有找到章节：' + anchor)
 }
 async function followLink(t, href) {
