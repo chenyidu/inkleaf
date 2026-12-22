@@ -19,7 +19,7 @@
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
 | [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`text.test.cjs` |
 | 标题、粘贴图片、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs`、`productivity.test.cjs` |
-| [启动性能](../../docs/architecture/session-startup.md)、[阅读性能](../../docs/architecture/reading-performance.md)、[跨段跳转](../../docs/architecture/reading-jumps.md)、延迟渲染与包体 | `performance.js`、`reading-layout.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`npm run performance:reading`、`npm run performance:jumps`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
+| [启动性能](../../docs/architecture/session-startup.md)、[内存实测与原始数据](../../docs/architecture/reading-memory.md)、[阅读性能](../../docs/architecture/reading-performance.md)、[跨段跳转](../../docs/architecture/reading-jumps.md)、延迟渲染与包体 | `performance.js`、`reading-layout.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`npm run performance:reading`、`npm run performance:jumps`、`npm run performance:memory`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
 | 查找、替换和匹配 | `src/ui/find.js`、`matching.js`、`workspace.js` | `find.test.cjs`、`workspace.test.cjs` |
 
 表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。

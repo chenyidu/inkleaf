@@ -497,6 +497,10 @@ function start() {
     save,
     checkDisk,
     finishReload,
+    memoryPressure: () => {
+      const os = require('node:os')
+      return os.freemem() < Math.min(os.totalmem() * 0.1, 1.5 * 1024 ** 3)
+    },
     release: (p, idle = false) => {
       const entry = originals.get(p)
       if (idle && entry) sessionPaths.add(p)

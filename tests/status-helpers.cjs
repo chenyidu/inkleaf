@@ -13,15 +13,16 @@ async function toggleMarkers(app, page, selector, enabled) {
   await page.waitForFunction((expected) => cfg.invisibles === expected, enabled)
 }
 
-async function tabWidth(page, width) {
+async function spacingSettings(page, values) {
   await page.selectOption('#whitespace', 'more')
-  await page.fill('#tabSize', String(width))
-  await page.click('#tabWidthForm button')
-  assert.ok(await page.isHidden('#spaces'))
-  assert.ok(
-    (await page.textContent('#whitespace option:checked')).endsWith(
-      ':' + width,
-    ),
+  for (const [key, n] of Object.entries(values))
+    await page.fill('#' + key, String(n))
+  await page.waitForFunction(
+    (expected) =>
+      Object.entries(expected).every(([key, n]) => current[key] === n),
+    values,
   )
+  await page.keyboard.press('Escape')
+  assert.ok(await page.isHidden('#spaces'))
 }
-module.exports = { toggleMarkers, tabWidth }
+module.exports = { toggleMarkers, spacingSettings }

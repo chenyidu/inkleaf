@@ -220,7 +220,7 @@ function updateBindings() {
     '#side': ['侧栏', 'sidebar'],
     '#compare': ['版本对比', 'compare'],
     '#diffClose': ['结束对比', 'compare'],
-    '#search': [current?.reading ? '查找' : '查找替换', 'find'],
+    '#search': [!canStartEdit(current) ? '查找' : '查找替换', 'find'],
     '#location': ['跳转到行', 'jump'],
     '#settings': ['设置', 'settings'],
     '#full': ['全屏', 'full'],
@@ -387,6 +387,7 @@ $('#confirmDefaults').onclose = async function () {
   studio.backupPolicy(prefs)
   for (const k of ['bindings', 'noFollow', 'flatFiles']) delete cfg[k]
   Object.assign(cfg, structuredClone(defaultPreferences))
+  configureEnergySaving()
   setAuto(cfg.auto)
   for (const tab of tabs) if (tab.body) syncCodeLines(tab, true)
   apply()

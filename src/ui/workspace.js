@@ -26,7 +26,7 @@ function setFindScope(value) {
   const multi = multiFileFind()
   findBar.classList.toggle('global', multi)
   findFilter.hidden = globalPanel.hidden = !multi
-  replaceBox.disabled = !multi && !!current?.reading
+  replaceBox.disabled = !multi && !canStartEdit(current)
   if (!multi) {
     stopGlobal?.()
     stopGlobal = queueGlobal = moveGlobal = null

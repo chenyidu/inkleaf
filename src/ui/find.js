@@ -261,7 +261,13 @@ function replace(all) {
     find()
   }
 }
+replaceBox.addEventListener('focus', () => {
+  if (!multiFileFind() && current.reading && startEditing(current)) {
+    replaceBox.focus({ preventScroll: true })
+  }
+})
 function openFind(replaceFocus = false, scroll = true) {
+  if (replaceFocus && current.reading) startEditing(current)
   isolatePage(current)
   if (!hasDocument(current)) return
   setFindScope('current')

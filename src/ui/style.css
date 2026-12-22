@@ -236,6 +236,12 @@ main {
   border: 1px solid transparent;
   border-right-color: var(--line);
 }
+.tab .sleepLeaf {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: light-dark(#247843, #80ce94);
+}
 .tab.selected {
   background: var(--bg);
   border-color: var(--line);
@@ -321,23 +327,17 @@ main {
 #encoding {
   anchor-name: --encoding;
 }
-#whitespace {
-  anchor-name: --indent;
-}
 #encodingReason {
   margin-bottom: 8px;
 }
 #encodingDialog {
+  position-area: top span-left;
   position-anchor: --encoding;
-}
-#spaces {
-  position-anchor: --indent;
 }
 #encodingDialog,
 #spaces {
   position: fixed;
   inset: auto;
-  position-area: top span-left;
   justify-self: end;
   align-self: end;
   margin: 0 0 4px;
@@ -352,14 +352,12 @@ main {
   background: transparent;
 }
 #encodingForm,
-#spaces form,
 #spaces > div {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-#encodingForm,
-#spaces form {
+#encodingForm {
   justify-content: space-between;
 }
 #spaces > div {
@@ -369,14 +367,23 @@ main {
 }
 #encodingForm select,
 #spaces select,
-#tabSize {
+#spaces input {
   padding: 2px 4px;
   height: 26px;
 }
-#tabSize {
-  width: 54px;
+#spaces .indentFields {
+  display: grid;
+  grid-template-columns: repeat(3, 90px);
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+#spaces .indentFields input {
+  width: 90px;
 }
 #spaces label {
+  display: grid;
+  grid-template-columns: 90px;
   min-height: 0;
   gap: 6px;
 }
@@ -385,7 +392,6 @@ main {
   height: 26px;
   padding: 0 7px;
 }
-#spaces button[type='submit'],
 #encodingForm button[type='submit'] {
   color: var(--accent);
   background: var(--active);
@@ -753,6 +759,7 @@ select {
   background: var(--active);
 }
 #autosave {
+  min-width: 7em;
   font-size: 12px;
   height: 21px;
 }
@@ -968,8 +975,7 @@ section .outlineTop .batchHeadings {
   overflow-wrap: anywhere;
 }
 
-.reading #find:not(.global) #replacement {
-  pointer-events: none;
+#find #replacement:disabled {
   opacity: 0.6;
 }
 #find button:disabled {

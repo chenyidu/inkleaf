@@ -131,7 +131,13 @@ async function stop() {
     assert.equal(await p.getAttribute('#wholeWord', 'aria-pressed'), 'true')
     await expected('1 / 1')
     assert.ok(await p.isVisible('#replacement'))
-    assert.equal(await p.isDisabled('#replacement'), id === 'mode')
+    assert.ok(await p.isEnabled('#replacement'))
+    if (id === 'mode') {
+      assert.equal(await p.evaluate(() => current.mode), 'reading')
+      await p.click('#replacement')
+      assert.equal(await p.evaluate(() => current.mode), 'edit')
+      assert.ok(await p.evaluate(() => document.activeElement === replaceBox))
+    }
   }
   assert(!errors.length)
   console.log('PASS find and replace')

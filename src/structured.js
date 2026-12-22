@@ -158,7 +158,7 @@ export async function beautify(language, text, compact, unit = '  ') {
   return format(text, {
     parser: 'yaml',
     plugins: [yamlPlugin],
-    tabWidth: unit === '\t' ? 2 : unit.length,
+    tabWidth: unit.startsWith('\t') ? 2 : unit.length,
     embeddedLanguageFormatting: 'off',
   })
 }

@@ -347,7 +347,7 @@ function aiNotes(render, quote, insert) {
         quote('AI 批注', [item.text, item.answer].join('\n'))
       }
       const write = el('button', actions, '', '插入正文')
-      write.disabled = t.reading
+      write.disabled = !canStartEdit(t)
       write.onclick = () => {
         close()
         insert({ answer: item.answer })

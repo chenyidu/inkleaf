@@ -1,4 +1,4 @@
-const { toggleMarkers, tabWidth } = require('./status-helpers.cjs')
+const { toggleMarkers, spacingSettings } = require('./status-helpers.cjs')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -120,7 +120,11 @@ async function checkStatusMenus(page) {
       await dialog.waitFor()
       const bounds = await dialog.boundingBox()
       assert.ok(bounds.y + bounds.height < box.y && bounds.x >= 0)
-      assert.ok(bounds.width <= 320 && bounds.height <= 110)
+      assert.ok(
+        bounds.width <= 320 &&
+          bounds.height <= (id === 'whitespace' ? 165 : 110),
+        JSON.stringify(bounds),
+      )
     }
     await page.keyboard.press('Escape')
     await page.waitForSelector('footer select:open, dialog[open]', {
@@ -243,8 +247,7 @@ async function checkTypography() {
   await p.fill('#query', '8080')
   assert.equal(await p.innerText('#matches'), '1 / 1')
   assert.ok(await p.isVisible('#replacement'))
-  assert.ok(await p.isDisabled('#replacement'))
-  await p.keyboard.press('Control+e')
+  assert.equal(await p.evaluate(() => current.mode), 'source')
   await p.fill('#replacement', '9000')
   await p.click('#all')
   await p.keyboard.press('Escape')
@@ -414,6 +417,8 @@ async function checkTypography() {
   await p.press('#pageNumber', 'Enter')
   await p.waitForFunction(() => current.page === current.pages - 1)
   assert.ok(await p.isDisabled('#nextPage'))
+  for (const control of ['#whitespace', '#eol', '#replacement', '#format'])
+    assert.ok(await p.isDisabled(control))
   assert.equal(await p.evaluate(() => save()), false)
   assert.equal(fs.statSync(large).size, log.size)
   fs.appendFileSync(large, 'latest entry')
@@ -544,9 +549,9 @@ async function checkTypography() {
       assert.deepEqual(fs.readFileSync(converted), Buffer.from(original))
     }
   }
-  await tabWidth(p, 3)
+  await spacingSettings(p, { spaceCount: 3, tabSize: 3 })
   await p.selectOption('#whitespace', 'tab')
-  assert.equal(await p.textContent('#whitespace option:checked'), 'tab:3')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Tab:1')
   assert.equal(
     await content().evaluate((el) => getComputedStyle(el).tabSize),
     '3',
@@ -556,7 +561,7 @@ async function checkTypography() {
   await p.keyboard.press('Tab')
   assert.ok((await text()).startsWith('   中文'))
   await p.keyboard.press('Control+z')
-  await tabWidth(p, 2)
+  await spacingSettings(p, { spaceCount: 2 })
   await p.keyboard.press('Control+Home')
   await p.keyboard.press('Tab')
   assert.ok((await text()).startsWith('  中文'))
@@ -565,11 +570,78 @@ async function checkTypography() {
   assert.ok((await text()).startsWith('    中文\n  正文'))
   await p.keyboard.press('Shift+Tab')
   assert.ok((await text()).startsWith('  中文\n正文'))
+  // The restored Tab setting can differ from the document's actual indentation.
+  const alignment = 'root\n    a  b\n        c  d\n'
+  fs.writeFileSync(file('alignment.txt'), alignment)
+  await p.evaluate(
+    (path) => openFiles([{ path, indent: 'space', tabSize: 2 }]),
+    file('alignment.txt'),
+  )
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Space:2')
+  await spacingSettings(p, { spaceCount: 4 })
+  assert.equal(await text(), alignment)
+  assert.ok(await p.evaluate(() => !current.dirty))
+  const beforeAlignment =
+    'root\n  a  b  \n    c  d\n      e\n        f\n  \n  \tkeep\n'
+  fs.writeFileSync(file('two-spaces.txt'), beforeAlignment)
+  await open('two-spaces.txt')
+  await p.click('#mode')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Space:2')
+  await spacingSettings(p, { spaceCount: 4 })
+  assert.equal(
+    await text(),
+    'root\n    a  b  \n    c  d\n        e\n        f\n  \n  \tkeep\n',
+  )
+  await p.keyboard.press('Control+z')
+  assert.equal(await text(), beforeAlignment)
+  fs.writeFileSync(file('units.txt'), '\ta    b\n\tc    d')
+  await open('units.txt')
+  await spacingSettings(p, { spaceCount: 2, tabSize: 6 })
+  assert.ok(
+    await p.evaluate(() => !current.dirty && indentString(current) === '\t'),
+  )
+  await p.selectOption('#whitespace', 'more')
+  await p.fill('#tabSize', '8')
+  assert.equal(
+    await content().evaluate((el) => getComputedStyle(el).tabSize),
+    '8',
+  )
+  assert.equal(await text(), '\ta    b\n\tc    d')
+  await p.fill('#tabCount', '')
+  await p.keyboard.type('12')
+  await p.waitForFunction(() => current.tabCount === 12)
+  assert.ok((await text()).startsWith('\t'.repeat(12) + 'a'))
+  await p.fill('#tabCount', '2')
+  await p.waitForFunction(() => current.tabCount === 2)
+  await p.keyboard.press('Escape')
+  assert.equal(await text(), '\t\ta    b\n\t\tc    d')
+  await p.keyboard.press('Control+Home')
+  await p.keyboard.press('Tab')
+  assert.ok((await text()).startsWith('\t\t\t\ta'))
+  await p.keyboard.press('Control+z')
+  await p.selectOption('#whitespace', 'space')
+  assert.equal(await text(), '  a    b\n  c    d')
+  await p.keyboard.press('Control+Home')
+  await p.keyboard.press('Shift+End')
+  await p.click('#whitespace')
+  await p.click('#whitespace option[value=more]')
+  await p.selectOption('#spaceScope', 'selection')
+  await p.click('[data-space=tabs]')
+  assert.equal(await text(), '\t\ta\t\t\t\tb\n  c    d')
+  assert.equal(await p.inputValue('#whitespace'), 'space')
+  await p.keyboard.press('Control+z')
+  await p.selectOption('#whitespace', 'more')
+  await p.selectOption('#spaceScope', 'all')
+  await p.click('[data-space=tabs]')
+  assert.equal(await text(), '\t\ta\t\t\t\tb\n\t\tc\t\t\t\td')
+  await p.selectOption('#whitespace', 'more')
+  await p.click('[data-space=spaces]')
+  assert.equal(await text(), '  a\t\t\t\tb\n  c\t\t\t\td')
   const spacing = file('spacing.txt')
   fs.writeFileSync(spacing, '\ufeff    a  b\r\n  c\nd\r')
   await open('spacing.txt')
   const spacingBytes = fs.readFileSync(spacing)
-  assert.equal(await p.textContent('#whitespace option:checked'), 'space:2')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Space:2')
   assert.equal(await p.inputValue('#eol'), '混合换行')
   await toggleMarkers(app, p, '.textFile:visible .cm-content', true)
   await p.waitForSelector('.textFile:visible .cm-highlightSpace')
@@ -578,7 +650,7 @@ async function checkTypography() {
   await toggleMarkers(app, p, '.textFile:visible .cm-content', false)
   await toggleMarkers(app, p, '.textFile:visible .cm-content', true)
   for (const control of ['#whitespace', '#eol'])
-    assert.ok(await p.isDisabled(control))
+    assert.ok(await p.isEnabled(control))
   assert.ok(await p.isHidden('#textToolbar'))
   await p.click('#sourceMode')
   assert.ok(await p.evaluate(() => !current.dirty))
@@ -586,14 +658,20 @@ async function checkTypography() {
   assert.deepEqual(fs.readFileSync(spacing), spacingBytes)
   await p.selectOption('#whitespace', 'tab')
   assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
-  assert.equal(await p.textContent('#whitespace option:checked'), 'tab:2')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Tab:1')
   await p.waitForSelector('.textFile:visible .cm-highlightTab')
   await toggleMarkers(app, p, '.textFile:visible .cm-content', false)
   assert.equal(
     await p.locator('.cm-highlightTab,.cm-highlightSpace').count(),
     0,
   )
-  await tabWidth(p, 4)
+  await spacingSettings(p, { spaceCount: 4 })
+  assert.equal(await text(), '\t\ta  b\n\tc\nd\n')
+  assert.equal(await p.inputValue('#whitespace'), 'tab')
+  assert.equal(
+    await p.textContent('#whitespace option[value=space]'),
+    'Space:4',
+  )
   await p.selectOption('#whitespace', 'space')
   assert.equal(await text(), '        a  b\n    c\nd\n')
   await p.click('[data-action="undo"]')

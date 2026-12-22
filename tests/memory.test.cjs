@@ -90,16 +90,80 @@ async function run() {
   await p.evaluate(() => (current.body.scrollTop = 2800))
   await p.waitForFunction(() => current.body.scrollTop > 1000)
   await p.evaluate((file) => openFiles([file]), txt)
-  assert.equal(await p.evaluate(() => releaseIdleDocument(tabs[0])), true)
+  await p.evaluate(() => settings())
+  const saver = p.locator('#opt-energySaving')
+  assert.ok(await saver.isChecked())
+  await saver.uncheck()
+  assert.equal(
+    await p.evaluate(async () => {
+      await persist()
+      return (await call('init')).data.cfg.energySaving
+    }),
+    false,
+  )
+  assert.ok(
+    await p.evaluate(
+      () =>
+        !tabs[0].idleTimer &&
+        !releaseIdleDocument(tabs[0]) &&
+        !releaseUnderPressure(Infinity),
+    ),
+  )
+  await saver.check()
+  assert.equal(
+    await p.evaluate(async () => typeof (await call('memoryPressure'))),
+    'boolean',
+  )
+  await p.evaluate(() => document.querySelector('#prefs').close())
+  assert.ok(
+    await p.evaluate(
+      () =>
+        tabs[0].idleTimer && !releaseUnderPressure(tabs[0].idleSince + 59999),
+    ),
+  )
+  assert.equal(
+    await p.evaluate(() => releaseUnderPressure(tabs[0].idleSince + 60000)),
+    true,
+  )
+  await p.waitForSelector('.tab .sleepLeaf')
   assert.ok(
     await p.evaluate(
       () => tabs[0].lazy && !tabs[0].editor && !releaseIdleDocument(current),
     ),
   )
+  // Run the real idle callbacks without waiting three minutes. A transient
+  // blocker must leave a retry armed, and waking the document must cancel it.
+  await p.evaluate(async () => {
+    const foreground = current
+    await activate(tabs[0])
+    const original = window.setTimeout
+    const callbacks = new Map()
+    window.setTimeout = (fn, ms, ...args) => {
+      if (fn.name === 'checkIdle') callbacks.set(ms, fn)
+      return original(fn, ms, ...args)
+    }
+    try {
+      await activate(foreground)
+      const t = tabs[0]
+      t.saving = true
+      clearTimeout(t.idleTimer)
+      callbacks.get(180000)()
+      if (tabs[0] !== t || !t.retryIdle)
+        throw Error('no retry after blocked release')
+      t.saving = false
+      clearTimeout(t.idleTimer)
+      callbacks.get(30000)()
+      if (!tabs[0].lazy || t.idleTimer) throw Error('retry failed to release')
+    } finally {
+      window.setTimeout = original
+    }
+  })
+  await p.waitForSelector('.tab .sleepLeaf')
   await p.evaluate(() => {
     studio.edit(current, documentValue(current), 'unsaved')
   })
   await p.evaluate(() => activate(tabs[0]))
+  assert.equal(await p.locator('.tab .sleepLeaf').count(), 0)
   assert.equal(await p.evaluate(() => releaseIdleDocument(tabs[1])), false)
   await p.waitForFunction(() => current.scroll.scrollTop > 1000)
   assert.equal(await p.evaluate(() => documentValue(current)), text)
@@ -185,6 +249,41 @@ async function run() {
   await p.evaluate(() => activate(tabs[0]))
   assert.equal(await p.evaluate(() => releaseIdleDocument(tabs[1])), false)
   assert.equal(fs.readFileSync(md, 'utf8'), text)
+  const mixed = path.join(root, 'mixed.md')
+  const sample =
+    '段落\n\n'.repeat(410) +
+    '\n```js\nconst lateCode = 42\n```\n\n$$\nx^2\n$$\n\n```mermaid\ngraph LR\n A-->B\n```\n'
+  fs.writeFileSync(mixed, sample)
+  await p.evaluate(
+    (file) => openFiles([{ path: file, mode: 'reading' }]),
+    mixed,
+  )
+  const preview = '.vditor-wysiwyg__preview'
+  await p.waitForFunction(
+    () => current.body.querySelectorAll('.vditor-wysiwyg__preview').length >= 3,
+  )
+  assert.equal(
+    await p.evaluate(
+      () =>
+        current.body.querySelectorAll('.hljs,.katex,.language-mermaid svg')
+          .length,
+    ),
+    0,
+  )
+  await p.evaluate(
+    (selector) =>
+      current.body.querySelector(selector).scrollIntoView({ block: 'center' }),
+    preview,
+  )
+  await p.waitForFunction(
+    () =>
+      ['.hljs', '.katex', '.language-mermaid svg'].every((k) =>
+        current.body.querySelector(k),
+      ),
+    null,
+    { timeout: 15000 },
+  )
+  assert.equal(await p.evaluate(() => documentValue(current)), sample)
   assert.deepEqual(errors, [])
   console.log(
     'PASS virtual reading, idle release, protected edits and bidirectional sliding pages',

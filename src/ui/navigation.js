@@ -594,11 +594,13 @@ $('#grip').onpointerdown = (e) => {
   }
 }
 $('#format').onclick = () => {
+  const opening = current.reading
+  if (!startEditing(current)) return
   if (current.language) {
-    cfg.textTools = !cfg.textTools
+    cfg.textTools = opening || !cfg.textTools
     reflectMode(current)
   } else {
-    cfg.tools = !cfg.tools
+    cfg.tools = opening || !cfg.tools
     apply()
   }
   schedule()

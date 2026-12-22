@@ -199,6 +199,45 @@ function placePosition(t, pane, position) {
   alignedTops.set(pane, pane.scrollTop)
 }
 
+// After re-rendering, a list can become one scrollable indented code block.
+// The outer document anchor alone cannot reveal lines inside its scroller.
+function restorePreviewPosition(t, position) {
+  placePosition(t, t.body, position)
+  if (!Number.isFinite(position)) return
+  const i = t.landmarks.findLastIndex((point) => point.line <= position)
+  const start = t.landmarks[i],
+    end = t.landmarks[i + 1]
+  if (!end || start?.node.dataset.type !== 'code-block') return
+  const fraction = (position - start.line) / (end.line - start.line)
+  const block = start.node
+  function revealLine() {
+    const code = block.querySelector('.vditor-wysiwyg__preview > code')
+    if (!code?.clientHeight || code.scrollHeight <= code.clientHeight) return
+    const clipped =
+      t.body.getBoundingClientRect().top - code.getBoundingClientRect().top
+    code.scrollTop = fraction * code.scrollHeight - Math.max(0, clipped)
+  }
+  revealLine()
+  // Highlighting can replace the code node and change line wrapping.
+  if (!block.querySelector('.hljs')) {
+    const observer = new MutationObserver(() => {
+      if (current !== t || !block.isConnected || t.position !== position)
+        return observer.disconnect()
+      if (block.querySelector('.hljs')) {
+        observer.disconnect()
+        revealLine()
+      }
+    })
+    observer.observe(block, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+    setTimeout(() => observer.disconnect(), 1000)
+  }
+}
+
 function alignPosition(t) {
   if (current !== t || t.position == null || !t.pane.isConnected) return
   if (usesSource(t)) placePosition(t, t.sourceView.scroll, t.position)

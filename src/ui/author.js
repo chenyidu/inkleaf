@@ -42,7 +42,7 @@ const author = (() => {
         parent,
         '批量调整标题层级',
         () => {
-          if (t.reading) setMode(t, 'edit', false)
+          if (!startEditing(t)) return
           const text = documentValue(t)
           adjusting = { tab: t, text, selection: selection(t, text) }
           outline()

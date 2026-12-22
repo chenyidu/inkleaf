@@ -159,24 +159,49 @@ const indentBox = $('#whitespace')
 const spaces = $('#spaces')
 let spacingTab
 
-function indentSettings({ text = '', language, indent, tabSize }) {
-  const width = Number(tabSize ?? indent)
-  if (Number.isInteger(width) && width >= 1 && width <= 32)
-    return { indent: indent === 'tab' ? 'tab' : 'space', tabSize: width }
-  const tabs = indent === 'tab' || /^\t/m.test(text)
-  const fallback = !tabs && ['json', 'xml', 'yaml'].includes(language) ? 2 : 4
-  let min = Infinity
-  for (const match of text.matchAll(/^( {1,32})[^ \t\r\n]/gm)) {
-    min = Math.min(min, match[1].length)
-    if (min === 1) break
+let spacingSelection
+function indentState({ indent, spaceCount, tabCount, tabSize, indentChosen }) {
+  return { indent, spaceCount, tabCount, tabSize, indentChosen }
+}
+function indentSettings({
+  text = '',
+  language,
+  indent,
+  tabSize,
+  spaceCount,
+  tabCount,
+  indentChosen,
+}) {
+  const valid = (n) => Number.isInteger(n) && n >= 1 && n <= 32
+  // Older sessions stored both the space count and tab display width in tabSize.
+  const legacy = Number(tabSize ?? indent)
+  const tabs =
+    indent === 'tab' ||
+    (indent !== 'space' && !valid(legacy) && /^\t/m.test(text))
+  let count = valid(spaceCount) ? spaceCount : legacy
+  if (!valid(count)) {
+    let min = Infinity
+    for (const match of text.matchAll(/^( {1,32})[^ \t\r\n]/gm)) {
+      min = Math.min(min, match[1].length)
+      if (min === 1) break
+    }
+    count =
+      min !== Infinity
+        ? min
+        : ['json', 'xml', 'yaml'].includes(language)
+          ? 2
+          : 4
   }
   return {
     indent: tabs ? 'tab' : 'space',
-    tabSize: min === Infinity ? fallback : min,
+    spaceCount: count,
+    tabCount: valid(tabCount) ? tabCount : 1,
+    tabSize: valid(legacy) ? legacy : 4,
+    indentChosen: !!indentChosen,
   }
 }
 function indentString(t) {
-  return t.indent === 'tab' ? '\t' : ' '.repeat(t.tabSize)
+  return t.indent === 'tab' ? '\t'.repeat(t.tabCount) : ' '.repeat(t.spaceCount)
 }
 function applyIndent(t) {
   const unit = indentString(t)
@@ -188,9 +213,9 @@ function reflectEncoding(t) {
   const locked = !t.path || !!t.pages || t.dirty
   for (const option of encodingBox.querySelectorAll('[value^="open:"]'))
     option.disabled =
-      locked && (t.reading || !!t.pages || option.value === 'open:auto')
-  encodingBox.querySelector('[value="more"]').disabled = !!t.reading
-  encodingBox.disabled = !!t.reading && locked
+      locked && (!canStartEdit(t) || option.value === 'open:auto')
+  encodingBox.querySelector('[value="more"]').disabled = !canStartEdit(t)
+  encodingBox.disabled = !canStartEdit(t)
   encodingBox.options[0].textContent = t.targetEncoding || t.encoding || 'UTF-8'
   encodingBox.selectedIndex = 0
 }
@@ -225,21 +250,28 @@ function eolMarker(t) {
 function reflectFileOptions(t) {
   for (const control of [encodingBox, eolBox, indentBox]) {
     control.hidden = !hasDocument(t)
-    control.disabled = !!t.reading
+    control.disabled = !canStartEdit(t)
   }
   if (!hasDocument(t)) return
   reflectEncoding(t)
   $('#mixedEol').hidden = t.eol !== '混合换行'
   eolBox.value = t.targetEol || t.eol || 'LF'
   t.pane.style.setProperty('--eol-marker', JSON.stringify(eolMarker(t)))
-  indentBox.options[0].textContent = t.indent + ':' + t.tabSize
-  indentBox.value = 'current'
+  indentBox.options[0].textContent = 'Tab:' + t.tabCount
+  indentBox.options[1].textContent = 'Space:' + t.spaceCount
+  indentBox.value = t.indent
 }
 // Let the picker finish handling the option click before enabling light dismiss.
 function showStatusDialog(dialog, t) {
   requestAnimationFrame(() => {
-    if (t === current && hasDocument(t) && !t.reading && !dialog.open) {
+    if (
+      t === current &&
+      hasDocument(t) &&
+      (dialog === spaces || !t.reading) &&
+      !dialog.open
+    ) {
       if (dialog === encodingDialog) encodingTab = t
+      if (dialog === spaces) positionSpacing()
       dialog.showModal()
     }
   })
@@ -248,16 +280,15 @@ function changeFileOption(event) {
   const t = current
   const control = event.target
   const value = control.value
-  if (!hasDocument(t) || t.pages || t.composing || t.saving)
-    return reflectFileOptions(t)
+  if (!canStartEdit(t) || t.composing || t.saving) return reflectFileOptions(t)
   if (control === encodingBox) {
     reflectEncoding(t)
     const reopen = value.startsWith('open:') && value.slice(5)
     if (reopen && t.path && !modified(t)) {
       reloadDisk(t, reopen)
     } else if (
-      !t.reading &&
-      (value === 'more' || (reopen && reopen !== 'auto'))
+      (value === 'more' || (reopen && reopen !== 'auto')) &&
+      startEditing(t)
     ) {
       const reason = $('#encodingReason')
       reason.hidden = !reopen
@@ -271,19 +302,14 @@ function changeFileOption(event) {
     }
     return
   }
-  if (t.reading) return reflectFileOptions(t)
   if (control === indentBox) {
-    if (value === 'more') {
-      indentBox.value = 'current'
-      spacingTab = t
-      $('#spaceScope').value = 'indent'
-      $('#tabSize').value = t.tabSize
-      showStatusDialog(spaces, t)
-      return
-    }
-    if (value === 'tab' || value === 'space') setIndent(t, value, t.tabSize)
+    indentBox.value = t.indent
+    if (value === 'more') openSpacing(t)
+    else if (value === 'tab' || value === 'space')
+      setIndent(t, { ...indentState(t), indent: value })
     return
   }
+  if (!startEditing(t)) return reflectFileOptions(t)
   t.targetEol = value === (t.eol || 'LF') ? undefined : value
   dirty(t)
   reflectFileOptions(t)
@@ -294,69 +320,198 @@ function changeFileOption(event) {
 for (const control of [encodingBox, eolBox, indentBox])
   control.onchange = changeFileOption
 
-$('#tabWidthForm').onsubmit = (event) => {
-  event.preventDefault()
-  finishSpacing()
+const indentFields = ['spaceCount', 'tabCount', 'tabSize']
+function openSpacing(t) {
+  spacingTab = t
+  const text = documentValue(t)
+  const sel = author.selection(t, text)
+  spacingSelection =
+    sel.from >= 0 &&
+    sel.to > sel.from &&
+    text.slice(sel.from, sel.to) === sel.selected
+      ? sel
+      : null
+  $('#spaceScope').options[1].disabled = !spacingSelection
+  $('#spaceScope').value = 'indent'
+  for (const key of indentFields) $('#' + key).value = t[key]
+  showStatusDialog(spaces, t)
 }
-spaces.onclick = (event) => {
-  const space = event.target.closest('[data-space]')?.dataset.space
-  if (space) finishSpacing(space === 'tabs' ? 'tab' : 'space')
+// The save indicator and cursor coordinates resize as we edit. Sample the
+// anchor only on open and window resize so the spinner stays under the pointer.
+function positionSpacing() {
+  const rect = indentBox.getBoundingClientRect()
+  spaces.style.right =
+    Math.max(4, Math.min(innerWidth - 320, innerWidth - rect.right)) + 'px'
+  spaces.style.bottom = innerHeight - rect.top + 'px'
 }
-function finishSpacing(indent) {
-  if (!$('#tabSize').reportValidity()) return
-  const t = current
-  spaces.close()
-  if (
-    spacingTab !== t ||
-    !hasDocument(t) ||
-    t.reading ||
-    t.composing ||
-    t.saving
-  )
-    return
-  setIndent(t, indent || t.indent, $('#tabSize').valueAsNumber, !!indent)
-}
-function setIndent(t, indent, width, explicit = false) {
-  const unit = ' '.repeat(width)
-  if (explicit) {
-    const range = $('#spaceScope').value === 'indent' ? /^[ \t]+/gm : /[ \t]+/g
-    convertWhitespace(t, range, (run) =>
-      indent === 'tab'
-        ? run.replaceAll(unit, '\t')
-        : run.replaceAll('\t', unit),
-    )
-  } else if (
-    t.language !== 'tsv' &&
-    (indent !== t.indent || (indent === 'space' && width !== t.tabSize))
-  ) {
-    // A leading tab can be an empty TSV field. Only explicit conversion may change it.
-    const old = ' '.repeat(t.tabSize)
-    convertWhitespace(t, /^[ \t]+/gm, (run) => {
-      if (indent === 'tab') return run.replaceAll(old, '\t')
-      if (t.indent === 'tab') return run.replaceAll('\t', unit)
-      return run.replaceAll(old, unit)
-    })
+window.addEventListener('resize', () => {
+  if (spaces.open) positionSpacing()
+})
+const spacingTimers = new WeakMap()
+function applySpacingField(field) {
+  clearTimeout(spacingTimers.get(field))
+  const t = spacingTab
+  if (!t || t !== current || !canStartEdit(t) || !field.validity.valid) return
+  const key = field.id
+  const value = field.valueAsNumber
+  if (value === t[key]) return
+  if (t.composing || t.switchingLanguage || t.saving) {
+    field.value = t[key]
+    return notice('请在编辑或保存完成后调整缩进')
   }
-  t.indentChosen = true
-  t.indent = indent
-  t.tabSize = width
-  applyIndent(t)
+  setIndent(t, { ...indentState(t), [key]: value })
+}
+const spacingForm = $('#tabWidthForm')
+spacingForm.oninput = ({ target }) => {
+  clearTimeout(spacingTimers.get(target))
+  // Native number spinners fire change for every step, even while held.
+  // Let the control paint now and apply only the last value of a burst.
+  if (target.id === spacingTab.indent + 'Count')
+    spacingTimers.set(
+      target,
+      setTimeout(() => applySpacingField(target), 160),
+    )
+  else applySpacingField(target)
+}
+spacingForm.onfocusout = ({ target }) => {
+  if (spaces.open) applySpacingField(target)
+}
+function flushSpacing() {
+  for (const key of indentFields) applySpacingField($('#' + key))
+}
+spaces.onclose = () => {
+  if (spaces.open) return
+  flushSpacing()
+  spacingSelection = spacingTab = null
+}
+function closeSpacing(event) {
+  event.preventDefault()
+  flushSpacing()
+  spaces.close()
+  if (spacingTab === current && canStartEdit(current)) focusSpacing(current)
+}
+spaces.oncancel = closeSpacing
+spacingForm.onsubmit = closeSpacing
+spaces.onclick = (event) => {
+  const action = event.target.closest('[data-space]')?.dataset.space
+  if (action) finishSpacing(action)
+}
+function finishSpacing(action) {
+  if (!spacingForm.reportValidity()) return
+  flushSpacing()
+  const t = current
+  const scope = $('#spaceScope').value
+  const selection = spacingSelection
+  spaces.close()
+  if (t !== spacingTab || !canStartEdit(t) || t.composing || t.saving) return
+  const text = documentValue(t)
+  if (
+    scope === 'selection' &&
+    (!selection ||
+      text.slice(selection.from, selection.to) !== selection.selected)
+  )
+    return notice('选区已变化，请重新选择')
+  if (!startEditing(t)) return
+  const blank = ' '.repeat(t.spaceCount)
+  const tabs = '\t'.repeat(t.tabCount)
+  const convert = (run) =>
+    action === 'tabs'
+      ? run.replaceAll(blank, tabs)
+      : run.replaceAll(tabs, blank)
+  const result =
+    scope === 'selection'
+      ? text.slice(0, selection.from) +
+        convert(selection.selected) +
+        text.slice(selection.to)
+      : scope === 'all'
+        ? convert(text)
+        : text.replace(/^[ \t]+/gm, convert)
+  if (result === text) notice('没有可转换的空白符')
+  else {
+    replaceSpacing(t, text, result)
+    if (action === 'tabs' && t.language === 'yaml')
+      notice('YAML 缩进应使用空格，请检查转换结果')
+  }
+  focusSpacing(t)
+}
+function setIndent(t, next) {
+  const old = indentString(t)
+  const unit = indentString(next)
+  if (old !== unit && t.language !== 'tsv') {
+    if (!startEditing(t)) return reflectFileOptions(t)
+    const text = documentValue(t)
+    const align =
+      t.indent === 'space' &&
+      next.indent === 'space' &&
+      unit.length > old.length
+    const range = align ? /^ +(?=[^ \t\r\n])/gm : /^[ \t]+(?=[^ \t\r\n])/gm
+    const convert = align
+      ? (run) => run.padEnd(Math.ceil(run.length / unit.length) * unit.length)
+      : (run) => run.replaceAll(old, unit)
+    if (usesSource(t)) {
+      // Keep unchanged line contents in CodeMirror's height map and history.
+      const changes = []
+      for (const { 0: run, index: from } of text.matchAll(range)) {
+        const insert = convert(run)
+        if (insert !== run)
+          changes.push({ from, to: from + run.length, insert })
+      }
+      if (changes.length) t.sourceView.replaceIndent(changes)
+    } else {
+      const result = text.replace(range, convert)
+      if (text !== result) replaceSpacing(t, text, result)
+    }
+  }
+  if (next.indent === 'tab' && t.language === 'yaml' && old !== unit)
+    notice('YAML 缩进应使用空格，请检查转换结果')
+  const refresh = old !== unit || t.tabSize !== next.tabSize
+  Object.assign(t, next, { indentChosen: true })
+  if (refresh) {
+    applyIndent(t)
+    // Flush CodeMirror's pending layout before the next paint. Otherwise
+    // the old pixel offset is visible for a frame before the anchor settles.
+    if (usesSource(t)) t.sourceView.lineAtTop()
+  }
   reflectFileOptions(t)
   schedule()
+  focusSpacing(t)
+}
+function focusSpacing(t) {
+  if (t.reading || spaces.open) return
   if (usesSource(t)) t.sourceView.focus()
   else t.editor.focus()
 }
-function convertWhitespace(t, range, convert) {
-  const text = documentValue(t)
-  const result = text.replace(range, convert)
-  if (text === result) return
+// Re-indenting a list can replace its entire DOM with a code block. Bound
+// diff refinement for this snapshot only. A coarse patch is still reversible.
+function snapshotSpacing(v) {
+  const diff = v.undo.dmp
+  const timeout = diff.Diff_Timeout
+  try {
+    diff.Diff_Timeout = 0.016
+    v.undo.addToUndoStack(v)
+  } finally {
+    diff.Diff_Timeout = timeout
+  }
+}
+function replaceSpacing(t, text, result) {
   if (usesSource(t)) {
     t.sourceView.replaceMatches({ from: 0, to: text.length, insert: result })
-    t.sourceView.focus()
   } else {
-    const top = t.scroll.scrollTop
+    t.inline?.finish()
+    if (t.body.scrollTop > 0) indexPreview(t, text, false)
+    const anchor = readPosition(t, t.body)
+    const v = t.editor.vditor
+    snapshotSpacing(v)
+    const rendered = t.editor.getValue()
     project(t, result, false)
-    t.scroll.scrollTop = top
+    // We snapshot synchronously. The delayed snapshot would record syntax
+    // highlighting as a second undo step, with another expensive HTML diff.
+    clearTimeout(v.wysiwyg.afterRenderTimeoutId)
+    t.undoProjection = { rendered, text }
+    snapshotSpacing(v)
+    t.position = anchor
+    indexPreview(t, result)
+    restorePreviewPosition(t, anchor)
     dirty(t)
   }
 }
@@ -371,7 +526,7 @@ function updateSyntax(t) {
   $('#textToolbar').hidden = !t.language || !cfg.textTools || t.reading
   $('#compact').hidden = !active || syntaxOf(t) !== 'json'
   $('#validate').hidden = pretty.hidden = syntaxStatus.hidden = !active
-  pretty.disabled = t.reading
+  pretty.disabled = !canStartEdit(t)
   if (!active) return
   syntaxStatus.textContent = '检查语法'
   syntaxStatus.title = '检查语法'
@@ -413,7 +568,7 @@ async function formatDocument(compact) {
   const t = current,
     view = t.sourceView,
     language = syntaxOf(t)
-  if (!view || t.reading || t.composing || !checkSyntax(t, true)) return
+  if (!view || !startEditing(t) || !checkSyntax(t, true)) return
   const text = view.text()
   if (!text.trim()) return
   try {

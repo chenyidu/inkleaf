@@ -42,6 +42,7 @@ async function run() {
     caret: { anchor: 1, head: 3 },
     indent: 'tab',
     tabSize: 6,
+    ...(i === 2 ? { tabCount: 2, spaceCount: 3, indentChosen: true } : {}),
   }))
   const draft = { index: 1, name: '草稿.md', mode: 'edit', text: '临时内容' }
   const initial = {
@@ -56,6 +57,16 @@ async function run() {
     p.evaluate(() => tabs.filter(hasDocument).map((t) => t.path || t.name))
   assert.deepEqual(await opened(), [files[1]])
   assert.equal(await p.locator('.tab').count(), 7)
+  assert.equal(await p.locator('.tab .sleepLeaf').count(), 5)
+  assert.equal(await p.locator('.tab.selected .sleepLeaf').count(), 0)
+  await p.evaluate(() => settings())
+  const saver = p.locator('#opt-energySaving')
+  await saver.uncheck()
+  assert.equal(await p.locator('.tab .sleepLeaf').count(), 0)
+  await saver.check()
+  assert.equal(await p.locator('.tab .sleepLeaf').count(), 5)
+  await p.evaluate(() => $('#prefs').close())
+  assert.deepEqual(await opened(), [files[1]])
   await p.waitForFunction(() => current.scroll?.scrollTop > 100)
   await p.evaluate(() => persist())
   const saved = JSON.parse(fs.readFileSync(state))
@@ -102,9 +113,11 @@ async function run() {
       current.path,
       documentValue(current),
       current.tabSize,
+      indentString(current),
+      sessionState(current).spaceCount,
       current.sourceView.selection().to,
     ]),
-    [files[2], '磁盘已更新', 6, 3],
+    [files[2], '磁盘已更新', 6, '\t\t', 3, 3],
   )
   assert.deepEqual(await opened(), [files[1], files[2]])
   assert.ok(

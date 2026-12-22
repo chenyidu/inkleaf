@@ -1,4 +1,4 @@
-const { toggleMarkers, tabWidth } = require('./status-helpers.cjs')
+const { toggleMarkers, spacingSettings } = require('./status-helpers.cjs')
 const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
@@ -129,9 +129,9 @@ async function stop() {
   await p.locator('#templateList button').first().click()
   await p.waitForSelector('.vditor:visible .katex')
   await p.click('#mode')
-  assert(await p.isDisabled('#format'))
   assert(!(await toolbar.isVisible()))
-  await p.click('#editMode')
+  await p.click('#format')
+  assert.equal(await p.evaluate(() => current.mode), 'edit')
   assert(await p.isVisible('.vditor:visible .vditor-toolbar'))
   await checkLeft(p.locator('.vditor:visible .vditor-toolbar'))
   assert(!(await toolbar.isVisible()))
@@ -190,6 +190,31 @@ async function stop() {
   assert.ok(await p.evaluate(() => !current.body.isContentEditable))
   assert.equal(await value(), beforeMarkers)
   await p.click('#sourceMode')
+  await p.click('#mode')
+  await p.selectOption('#whitespace', 'more')
+  await p.waitForSelector('#spaces')
+  assert.equal(await p.evaluate(() => current.mode), 'reading')
+  await p.fill('#tabSize', '6')
+  await p.waitForFunction(() => current.tabSize === 6)
+  assert.equal(await p.locator('#tabWidthForm button').count(), 0)
+  await p.keyboard.press('Escape')
+  assert.equal(await p.evaluate(() => current.mode), 'reading')
+  await p.click('#editMode')
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Space:4')
+  await p.click('#mode')
+  await p.selectOption('#eol', 'LF')
+  assert.ok(
+    await p.evaluate(
+      () =>
+        current.mode === 'edit' && (current.targetEol || current.eol) === 'LF',
+    ),
+  )
+  await p.click('#mode')
+  await p.selectOption('#encoding', 'more')
+  await p.waitForSelector('#encodingDialog')
+  assert.equal(await p.evaluate(() => current.mode), 'edit')
+  await p.click('#cancelEncoding')
+  await p.click('#sourceMode')
   await p.click('#add')
   await p.click('#create')
   await p.waitForSelector('footer #language')
@@ -202,7 +227,7 @@ async function stop() {
   assert.equal((await value()).trimEnd(), 'left    right')
   for (const mode of ['source', 'split']) {
     await p.click('#' + mode + 'Mode')
-    if (mode === 'source') await tabWidth(p, 2)
+    if (mode === 'source') await spacingSettings(p, { spaceCount: 2 })
     else await p.selectOption('#whitespace', 'tab')
     await p.keyboard.press('Control+Home')
     await p.keyboard.press('Tab')
@@ -269,6 +294,74 @@ async function stop() {
   await p.keyboard.press('Control+Tab')
   assert.ok(await p.isHidden('#textToolbar'))
   assert.ok(await toolbar.locator('[data-type="bold"]').isVisible())
+  const readingFile = path.join(temp, '阅读缩进.md')
+  fs.writeFileSync(readingFile, '# 示例\n\n  first\n    second\n')
+  await p.evaluate(
+    (path) => openFiles([{ path, mode: 'reading' }]),
+    readingFile,
+  )
+  assert.equal(await p.textContent('#whitespace option:checked'), 'Space:2')
+  await spacingSettings(p, { spaceCount: 4 })
+  assert.ok(
+    await p.evaluate(
+      () => current.mode === 'edit' && current.body.isContentEditable,
+    ),
+  )
+  assert.equal(await value(), '# 示例\n\n    first\n    second\n')
+  await p.keyboard.press('Control+z')
+  assert.equal(await value(), '# 示例\n\n  first\n    second\n')
+  const long = path.join(temp, '长列表.md')
+  fs.writeFileSync(
+    long,
+    Array.from(
+      { length: 350 },
+      (_, i) => '  - item ' + i + ' abc '.repeat(12),
+    ).join('\n'),
+  )
+  await p.evaluate((path) => openFiles([{ path, mode: 'split' }]), long)
+  await p.waitForFunction(
+    () => !current.settling && current.scroll.scrollHeight > 6000,
+  )
+  await p.evaluate(() => {
+    current.scroll.scrollTop = 5300
+  })
+  await p.waitForFunction(() => current.body.scrollTop > 1000)
+  await p.selectOption('#whitespace', 'more')
+  await p.waitForSelector('#spaceCount')
+  await p.evaluate(() => {
+    const t = current
+    window.linesDuringIndent = []
+    window.spacingPositions = new Set()
+    function record() {
+      if (spaces.open) {
+        const { x, y } = spaces.getBoundingClientRect()
+        spacingPositions.add(x + ',' + y)
+      }
+      linesDuringIndent.push(t.sourceView.lineAtTop())
+      if (spaces.open) requestAnimationFrame(record)
+    }
+    record()
+  })
+  await p.evaluate(() => setAuto(true))
+  await p.focus('#spaceCount')
+  await p.keyboard.press('ArrowUp')
+  await p.keyboard.press('ArrowUp')
+  await p.waitForFunction(
+    () => current.body.querySelector('code.hljs')?.scrollTop > 100,
+  )
+  await p.waitForFunction(
+    () => current.spaceCount === 4 && current.saved && !current.saving,
+  )
+  assert.equal(await p.evaluate(() => spacingPositions.size), 1)
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'spaceCount')
+  const lines = await p.evaluate(() => linesDuringIndent)
+  assert.ok(
+    lines.length > 1 && lines.every((n) => Math.abs(n - lines[0]) < 0.1),
+    JSON.stringify(lines),
+  )
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Control+z')
+  assert.ok((await value()).startsWith('  - item 0'))
   assert(!errors.length)
   console.log('PASS source and split toolbar')
 })()

@@ -718,6 +718,7 @@
   }
   function insertMessage(turn) {
     if (busy || loading || !turn || review.active) return
+    if (!startEditing(current)) return notice('请先打开可编辑的文档。')
     const snap = target()
     if (
       !snap.t ||

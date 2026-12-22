@@ -121,7 +121,7 @@ async function stop() {
     0,
   )
   await p.keyboard.press('Control+Shift+m')
-  assert(await p.isDisabled('#insertTemplate'))
+  assert(await p.isEnabled('#insertTemplate'))
   await app.evaluate(({ clipboard }) => {
     clipboard.writeText = (value) => (global.copied = value)
   })
@@ -133,8 +133,9 @@ async function stop() {
     await app.evaluate(() => global.copied),
     await p.locator('#templateCode').textContent(),
   )
-  await p.keyboard.press('Escape')
-  await p.click('#editMode')
+  assert.equal(await p.evaluate(() => current.mode), 'reading')
+  await p.click('#insertTemplate')
+  assert.equal(await p.evaluate(() => current.mode), 'edit')
   await p.locator('.vditor-wysiwyg p').first().click()
   await p.keyboard.press('End')
   await p.click(chartButton)

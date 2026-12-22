@@ -32,6 +32,7 @@ let cfg = {
   pasteFolder: 'assets/{name}',
   fullPath: true,
   restore: true,
+  energySaving: true,
   checkUpdates: true,
   downloadUpdates: true,
   installUpdates: true,
@@ -73,7 +74,9 @@ function apply() {
   document.body.classList.toggle('tools', cfg.tools)
   $('#format').classList.toggle(
     'on',
-    (current?.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
+    !current?.reading &&
+      (current?.language ? cfg.textTools : cfg.tools) &&
+      !$('#format').disabled,
   )
   document.body.classList.toggle('noLine', !cfg.activeLine)
   queueWhitespace()
@@ -153,6 +156,7 @@ function settings(target) {
     ['lines', '显示代码行号'],
     ['auto', '自动保存文件和本地草稿'],
     ['restore', '启动时恢复标签页'],
+    ['energySaving', '标签页节能（自动释放空闲标签页）'],
     ['checkUpdates', '自动检查更新'],
     ['downloadUpdates', '自动下载更新'],
     ['installUpdates', '退出时自动安装'],
@@ -166,7 +170,14 @@ function settings(target) {
               key,
             )
           ? $('#codeOptions')
-          : ['tips', 'side', 'fullPath', 'auto', 'restore'].includes(key)
+          : [
+                'tips',
+                'side',
+                'fullPath',
+                'auto',
+                'restore',
+                'energySaving',
+              ].includes(key)
             ? $('#options')
             : $('#readingOptions')
     const row = el('label', holder, '', title),
@@ -219,6 +230,11 @@ function settings(target) {
       if (key === 'tips' || key === 'fullPath') {
         if (key === 'fullPath') drawTitle()
         else statusTips()
+        schedule()
+        return
+      }
+      if (key === 'energySaving') {
+        configureEnergySaving()
         schedule()
         return
       }
@@ -393,6 +409,14 @@ function drawTabs() {
     const tab = el('div', list, 'tab' + (t === current ? ' selected' : ''))
     tab.title = t.path || name(t)
     tab.classList.toggle('pinned', !!t.pinned)
+    if (cfg.energySaving && t.path && t.lazy && !t.failure && t !== current) {
+      const leaf = lucide.createElement(lucide.icons.Leaf)
+      leaf.classList.add('sleepLeaf')
+      leaf.setAttribute('role', 'img')
+      leaf.setAttribute('aria-label', '节能中')
+      tab.append(leaf)
+      tab.title += '\n节能中，切换时自动加载'
+    }
     tab.draggable = true
     el('span', tab, '', name(t))
     const x = el('button', tab, '', t.dirty ? '●' : '×')
@@ -544,7 +568,11 @@ function home() {
   activate(t)
 }
 function characterCount(text) {
-  return text.replace(/\s/g, '').length
+  // Count UTF-16 units as before, without constructing a second document.
+  const whitespace = /\s/g
+  let count = text.length
+  while (whitespace.test(text)) count--
+  return count
 }
 function count() {
   if (current.language) {
@@ -755,7 +783,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.syncBlocks = blockPanes(t.body)
           t.syncBlocks()
           t.scroll = t.body
-          t.raw = normalizeText(t.text)
+          t.raw = t.text = normalizeText(t.text)
           t.savedText = t.draft ? '' : t.raw
           t.undoProjection = null
           if (restoreParagraphGaps(t.body, t.raw)) v.clearStack()
@@ -844,8 +872,7 @@ function openFiles(paths, restore = false) {
                 mode: item.mode,
                 pinned: item.pinned,
                 caret: item.caret || cfg.carets?.[p],
-                indent: item.indent,
-                tabSize: item.tabSize,
+                ...indentState(item),
                 reading: !!item.reading,
               },
               item.top,
@@ -1149,6 +1176,7 @@ function releaseEditors(t) {
   t.pane?.classList.remove('textFile')
   if (t.pane) delete t.pane.dataset.mode
   t.editor = t.node = t.body = t.sourceBox = t.sourceView = t.scroll = null
+  t.rows = t.landmarks = t.indexBlocks = t.indexText = null
   t.releaseTableToolbar = t.positionObserver = t.observer = null
   t.alignFrame = 0
 }
@@ -1269,7 +1297,7 @@ async function applyDisk(t, data) {
     saved: false,
     targetEol: undefined,
     targetEncoding: undefined,
-    ...indentSettings(data),
+    ...(t.indentChosen ? indentState(t) : indentSettings(data)),
     dirty: false,
     saveError: false,
     position: null,
@@ -1280,7 +1308,7 @@ async function applyDisk(t, data) {
     mountText(t, t.mode)
     t.sourceView.setReadonly(t.reading)
   } else {
-    const text = normalizeText(data.text)
+    const text = (t.text = normalizeText(data.text))
     project(t, text)
     virtualReading(t)
     t.previewTimer = 0

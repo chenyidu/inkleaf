@@ -406,6 +406,15 @@ export function mount(
       })
       view.focus()
     },
+    replaceIndent(changes) {
+      if (view.state.readOnly) return
+      const set = view.state.changes(changes)
+      view.dispatch({
+        changes: set,
+        effects: view.scrollSnapshot().map(set),
+        userEvent: 'input.replace',
+      })
+    },
     replaceMatches(changes) {
       if (!view.state.readOnly)
         view.dispatch({ changes, userEvent: 'input.replace' })

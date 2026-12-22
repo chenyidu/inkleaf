@@ -5,8 +5,7 @@ function sessionState(t) {
   if (position) return { ...position, pinned: t.pinned }
   return {
     path: t.path,
-    indent: t.indent,
-    tabSize: t.tabSize,
+    ...indentState(t),
     page: t.page,
     caret: t.caret,
     pinned: t.pinned,
@@ -114,8 +113,7 @@ function loadTab(t) {
           mode: meta.mode,
           pinned: t.pinned,
           caret: meta.caret || cfg.carets?.[t.path],
-          indent: meta.indent,
-          tabSize: meta.tabSize,
+          ...indentState(meta),
           reading: !!meta.reading,
         },
         meta.top,

@@ -31,13 +31,16 @@ function visibleReadingText(node, virtual) {
 }
 function renderedProgress(body) {
   const virtual = body.classList.contains('virtualReading')
-  const runs = []
+  // Parallel arrays avoid a per-text-node wrapper for long documents.
+  const nodes = [],
+    starts = []
   let count = 0
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
   for (let node; (node = walker.nextNode()); ) {
     const size = characterCount(node.data)
     if (!size || !visibleReadingText(node.parentElement, virtual)) continue
-    runs.push({ node, start: count })
+    nodes.push(node)
+    starts.push(count)
     count += size
   }
   // Search text runs first, then the wrapped line within a long paragraph.
@@ -72,12 +75,13 @@ function renderedProgress(body) {
       ? count
       : characterCount(body.innerText),
     before({ bottom }) {
-      const index = firstBelow(runs.length, (i) => {
-        const { node } = runs[i]
+      const index = firstBelow(nodes.length, (i) => {
+        const node = nodes[i]
         return visible(node, node.length - 1, bottom)
       })
-      if (index === runs.length) return count
-      const { node, start } = runs[index]
+      if (index === nodes.length) return count
+      const node = nodes[index],
+        start = starts[index]
       const end = firstBelow(node.length, (i) => visible(node, i, bottom))
       return start + characterCount(node.data.slice(0, end))
     },

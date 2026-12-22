@@ -68,7 +68,7 @@ function ensureSource(t, text) {
           t.position = readPosition(t, t.sourceView.scroll)
           project(t, text)
           indexPreview(t, text)
-          if (t === current) placePosition(t, t.body, t.position)
+          if (t === current) restorePreviewPosition(t, t.position)
         }, 150)
     },
     () => {
@@ -112,6 +112,17 @@ function ensureSource(t, text) {
     }
   })
 }
+// Explicit edit commands may leave reading mode. Ordinary selection, typing
+// and navigation stay read-only. Never leave a comparison implicitly.
+function canStartEdit(t) {
+  return hasDocument(t) && !t.pages && !t.review
+}
+function startEditing(t) {
+  if (t !== current || !canStartEdit(t) || t.composing || t.switchingLanguage)
+    return false
+  if (t.reading) setMode(t, t.language ? 'source' : 'edit', false)
+  return !t.reading
+}
 function reflectMode(t) {
   window.dispatchEvent(new Event('document-mode'))
   queueWhitespace()
@@ -125,19 +136,22 @@ function reflectMode(t) {
     button.setAttribute('aria-pressed', String(i === index))
   })
   document.body.classList.toggle('reading', !!t.reading)
-  $('#replacement').disabled = !!t.reading && !multiFileFind()
+  $('#replacement').disabled = !canStartEdit(t) && !multiFileFind()
   document.body.classList.toggle('sourceActive', usesSource(t))
   document.body.classList.toggle('splitActive', t.mode === 'split')
   reflectText(t)
   toggleHeadingMenu()
   if (usesSource(t) && t.editor) setupSourceToolbar(t)
   if (t.language) sourceToolbar.replaceChildren()
-  $('#format').disabled = !hasDocument(t) || t.reading
+  $('#format').disabled = !canStartEdit(t)
   $('#format').classList.toggle(
     'on',
-    (t.language ? cfg.textTools : cfg.tools) && !$('#format').disabled,
+    !t.reading &&
+      (t.language ? cfg.textTools : cfg.tools) &&
+      !$('#format').disabled,
   )
-  $('#search').title = (t.reading ? '查找 ' : '查找替换 ') + actionKey('find')
+  $('#search').title =
+    (!canStartEdit(t) ? '查找 ' : '查找替换 ') + actionKey('find')
 }
 function virtualReading(t) {
   readingLayout.dispose(t)

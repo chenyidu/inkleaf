@@ -258,7 +258,6 @@
           aria-label="缩进"
           hidden
         >
-          <option value="current" hidden></option>
           <option value="tab">Tab</option>
           <option value="space">Space</option>
           <option value="more">更多操作…</option>
@@ -684,24 +683,16 @@
     </dialog>
     <dialog id="spaces" closedby="any" aria-label="空白符操作">
       <form id="tabWidthForm">
-        <label
-          >1 Tab =
-          <input
-            id="tabSize"
-            aria-label="Tab 宽度"
-            type="number"
-            min="1"
-            max="32"
-            step="1"
-            required
-          />
-          空格</label
-        >
-        <button type="submit">应用</button>
+        <div class="indentFields">
+          <label>Space 缩进数量<input id="spaceCount" type="number" min="1" max="32" required /></label>
+          <label>Tab 缩进数量<input id="tabCount" type="number" min="1" max="32" required /></label>
+          <label>Tab 显示宽度<input id="tabSize" type="number" min="1" max="32" required /></label>
+        </div>
       </form>
       <div>
         <select id="spaceScope" aria-label="转换范围">
           <option value="indent">仅行首缩进</option>
+          <option value="selection">选中文本</option>
           <option value="all">全文（含正文）</option>
         </select>
         <button data-space="tabs">空格转 Tab</button>

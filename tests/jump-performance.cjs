@@ -245,7 +245,9 @@ async function measure([build, bin]) {
     ['145', process.env.INK_145],
     ['146', process.env.INK_146],
   ].filter((x) => x[1])
-  if (!bins.length || process.env.INK_BIN)
+  if (process.env.INK_BASELINE)
+    bins.push(['baseline', process.env.INK_BASELINE])
+  if (!bins.length || process.env.INK_BIN || process.env.INK_BASELINE)
     bins.push(['candidate', process.env.INK_BIN])
   for (let i = 0; i < Number(process.env.INK_ROUNDS || 1); i++) {
     for (const bin of bins) await measure(bin)
