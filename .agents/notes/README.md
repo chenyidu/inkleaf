@@ -19,7 +19,7 @@
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
 | [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`text.test.cjs` |
 | 标题、粘贴图片、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs`、`productivity.test.cjs` |
-| [启动性能](../../docs/architecture/session-startup.md)、延迟渲染与包体 | `performance.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`templates.test.cjs`、`mermaid.test.cjs` |
+| [启动性能](../../docs/architecture/session-startup.md)、[阅读性能](../../docs/architecture/reading-performance.md)、延迟渲染与包体 | `performance.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`npm run performance:reading`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
 | 查找、替换和匹配 | `src/ui/find.js`、`matching.js`、`workspace.js` | `find.test.cjs`、`workspace.test.cjs` |
 
 表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。
@@ -40,4 +40,5 @@
 - **[页签操作](tab-menu.md)**。右键菜单以命中的页签为目标，定位和复制文件时保留当前文档。批量关闭复用保存确认，取消后停止。删除文件须在主进程核实路径和当前打开的文件标识，确认后移到回收站。测试用临时文件和回收站替身。
 - **备份清理**。自动清理仅作用于自动备份。用户在设置中可按筛选结果显式选择自动或手动备份，确认后仅删除选中项，排除恢复草稿。确认框和系统文件选择框的临时失焦不能关闭设置。
 - **Git 批注**。Markdown 按阅读块定位，通用文本使用 CodeMirror 逻辑行，分页时随页刷新。默认查看当前正文（含未保存内容），对比默认为无。过滤只用于匹配，恢复用原始源码范围。差异位置条、批注和宽度拖动柄的点击区域不能重叠。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
+- **构建依赖**。`app-builder-lib@26.18.1` 的覆盖规则将间接依赖 `plist` 固定到 5.0.1。升级打包工具时用 `npm ls plist` 核对是否仍需覆盖，复查 `npm audit` 与 Windows 构建结果。
 - **进程边界**。将打开的文档视为不可信输入。保留沙箱、上下文隔离、关闭 Node 集成、内容安全策略和 Mermaid 严格模式。文件系统、外部链接和 Git 操作放在主进程，通过现有 `desktop` 桥接调用，主进程校验参数和路径。

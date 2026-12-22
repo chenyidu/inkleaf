@@ -100,7 +100,9 @@ function goLine() {
 $('#location').onclick = goLine
 $('#count').onclick = () => {
   if (!hasDocument(current)) return
-  const text = current.review?.viewText ?? documentValue(current)
+  const text =
+    current.review?.viewText ??
+    (current.pages ? normalizeText(current.text) : documentValue(current))
   const panel = studio.panel(current.pages ? '当前页统计' : '文档统计')
   const words = (
     text.match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu) || []

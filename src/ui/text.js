@@ -463,6 +463,8 @@ function mountText(t, mode) {
   const text = normalizeText(t.text)
   t.savedText = t.draft ? '' : text
   t.dirty = t.draft != null
+  t.windowPages = t.pages ? [{ index: t.page, text }] : null
+  t.lastScrollTop = 0
   ensureSource(t, text)
   t.scroll = t.sourceView.scroll
 }
@@ -479,6 +481,122 @@ function textMode(t, mode, focus) {
       notice(t.reading ? '阅读' : '源码')
   }
   schedule()
+}
+function pageScrollTop(t) {
+  const top = t.scroll?.scrollTop || 0
+  if (!t.pages || !t.windowPages?.length) return top
+  let offset = 0
+  for (const p of t.windowPages) {
+    if (p.index === t.page) break
+    offset += p.text.length
+  }
+  return Math.max(0, top - (offset ? t.sourceView.heightAt(offset) : 0))
+}
+// Search and historical comparisons use one exact disk page.
+function isolatePage(t) {
+  if (!t?.pages || !t.windowPages) return
+  const pages = t.windowPages
+  if (pages.length === 1) {
+    t.windowPages = pages.slice()
+    return
+  }
+  const top = pageScrollTop(t)
+  t.text = pages.find((p) => p.index === t.page).text
+  mountText(t, 'reading')
+  t.restoreTop = top
+  restoreScroll(t)
+  count()
+}
+function scrollLargeFile(t, direction = 0) {
+  if (
+    t !== current ||
+    !t.pages ||
+    t.review ||
+    t.external ||
+    !findBar.hidden ||
+    !t.windowPages
+  )
+    return
+  const scroller = t.scroll
+  const dir = direction || Math.sign(scroller.scrollTop - t.lastScrollTop)
+  t.lastScrollTop = scroller.scrollTop
+  if (t.loadingPage || t.reloading || !dir) return
+  const pages = t.windowPages,
+    source = t.sourceView
+  let pos = source.visibleOffset()
+  if (
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1 &&
+    pages.at(-1).index === t.pages - 1
+  )
+    pos = source.text().length
+  for (const page of pages) {
+    if (pos < page.text.length || page === pages.at(-1)) {
+      if (page.index !== t.page) {
+        t.page = page.index
+        t.text = page.text
+        if (document.activeElement !== $('#pageNumber'))
+          $('#pageNumber').value = t.page + 1
+        $('#prevPage').disabled = !t.page
+        $('#nextPage').disabled = t.page === t.pages - 1
+        schedule()
+      }
+      break
+    }
+    pos -= page.text.length
+  }
+  const forward = dir > 0
+  const gap = forward
+    ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+    : scroller.scrollTop
+  if (gap > scroller.clientHeight * 2) return
+  const index = forward ? pages.at(-1).index + 1 : pages[0].index - 1
+  if (index < 0 || index >= t.pages) return
+  const selected = source.selection()
+  if (
+    pages.length === 3 &&
+    !selected.empty &&
+    (forward
+      ? selected.from < pages[0].text.length
+      : selected.to > source.text().length - pages.at(-1).text.length)
+  )
+    return
+  t.loadingPage = true
+  call('readPage', t.path, index)
+    .then((raw) => {
+      if (
+        t !== current ||
+        t.windowPages !== pages ||
+        source !== t.sourceView ||
+        t.reloading ||
+        t.review ||
+        t.external ||
+        !findBar.hidden
+      )
+        return
+      const text = normalizeText(raw),
+        end = source.text().length
+      const changes = []
+      if (forward) {
+        if (pages.length === 3)
+          changes.push({ from: 0, to: pages[0].text.length })
+        changes.push({ from: end, to: end, insert: text })
+      } else {
+        changes.push({ from: 0, to: 0, insert: text })
+        if (pages.length === 3)
+          changes.push({ from: end - pages.at(-1).text.length, to: end })
+      }
+      source.shiftWindow(changes)
+      t.windowPages = forward
+        ? [...pages.slice(-2), { index, text }]
+        : [{ index, text }, ...pages.slice(0, 2)]
+      count()
+    })
+    .catch((error) => {
+      if (current === t) notice(error.message)
+    })
+    .finally(() => {
+      t.loadingPage = false
+    })
 }
 async function turnPage(step) {
   const t = current,

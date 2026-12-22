@@ -1092,3 +1092,13 @@ section .outlineTop .batchHeadings {
   border-radius: 6px;
   background: var(--active);
 }
+
+/* Chromium keeps text ranges, anchors and selections in the document while
+   skipping layout and paint of distant blocks. Remember measured heights. */
+#work .virtualReading > :is(p, ul, ol, blockquote, pre):not(:has(img, .vditor-wysiwyg__preview)) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2lh;
+}
+@media print {
+  #work .virtualReading > * { content-visibility: visible !important; }
+}

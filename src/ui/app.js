@@ -551,6 +551,10 @@ function count() {
     $('#count').textContent = current.sourceView.lines() + ' 行'
     return
   }
+  if (current.virtualReading && current.reading) {
+    $('#count').textContent = '字数 ' + current.readingCount
+    return
+  }
   $('#count').textContent = current.editor
     ? '字数 ' +
       characterCount(
@@ -755,7 +759,11 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.savedText = t.draft ? '' : t.raw
           t.undoProjection = null
           if (restoreParagraphGaps(t.body, t.raw)) v.clearStack()
-          t.baseline = v.getValue()
+          // A long read-only document already has a verbatim source. Defer
+          // the round trip through Lute until editing actually begins.
+          t.pristineReading =
+            initialMode === 'reading' && t.body.childElementCount > 300
+          t.baseline = t.pristineReading ? null : v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
           if (t.draft != null) {
@@ -1123,6 +1131,8 @@ async function remount(t, data, text, mode) {
 }
 function releaseEditors(t) {
   t.inline?.finish()
+  t.pristineReading = t.virtualReading = false
+  t.readingCount = null
   inkRelease(t)
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)
@@ -1245,8 +1255,8 @@ async function applyDisk(t, data) {
   if (data.noteIdentity !== t.noteIdentity) t.noteEpoch = (t.noteEpoch || 0) + 1
   const searching = t === current && !findBar.hidden
   const focused = t === current && t.sourceBox?.contains(document.activeElement)
-  const selection = usesSource(t) && t.sourceView.selection()
-  const top = t.restoreTop || t.scroll.scrollTop
+  const selection = !t.pages && usesSource(t) && t.sourceView.selection()
+  const top = t.restoreTop || pageScrollTop(t)
   if (searching) hideFind()
   clearTimeout(t.timer)
   clearTimeout(t.backupTimer)
@@ -1272,6 +1282,7 @@ async function applyDisk(t, data) {
   } else {
     const text = normalizeText(data.text)
     project(t, text)
+    virtualReading(t)
     t.previewTimer = 0
     t.savedText = text
     if (usesSource(t)) {

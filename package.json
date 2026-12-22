@@ -1,13 +1,14 @@
 {
   "name": "inkleaf-md",
   "productName": "InkLeaf",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "license": "Apache-2.0",
   "main": "src/main.cjs",
   "description": "InkLeaf Markdown and Text Editor",
   "author": "InkLeaf",
   "scripts": {
     "performance": "node tests/performance.cjs",
+    "performance:reading": "node tests/reading-performance.cjs",
     "performance:startup": "node tests/startup.cjs",
     "start": "electron .",
     "dist": "electron-builder --config scripts/dist/electron-builder.cjs --win nsis --x64 --publish never",
@@ -59,6 +60,7 @@
     "semver@~7.7.3": "7.8.6",
     "app-builder-lib@26.18.1": {
       "@electron/universal": "3.0.6",
+      "plist": "5.0.1",
       "semver": "7.8.6"
     },
     "@electron/asar": "4.3.4",

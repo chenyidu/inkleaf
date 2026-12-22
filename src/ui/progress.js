@@ -17,17 +17,26 @@ function sourceProgress(source) {
   }
 }
 
+// Avoid forcing synchronous layout of every skipped block.
+function visibleReadingText(node, virtual) {
+  if (
+    virtual &&
+    node.closest('.virtualReading > :is(p,ul,ol,blockquote,pre)') &&
+    !node.closest(
+      '[hidden],.chapterHidden,.virtualReading [style],.vditor-wysiwyg__block,.katex,svg',
+    )
+  )
+    return true
+  return node.checkVisibility({ visibilityProperty: true })
+}
 function renderedProgress(body) {
+  const virtual = body.classList.contains('virtualReading')
   const runs = []
   let count = 0
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
   for (let node; (node = walker.nextNode()); ) {
     const size = characterCount(node.data)
-    if (
-      !size ||
-      !node.parentElement.checkVisibility({ visibilityProperty: true })
-    )
-      continue
+    if (!size || !visibleReadingText(node.parentElement, virtual)) continue
     runs.push({ node, start: count })
     count += size
   }
@@ -35,6 +44,14 @@ function renderedProgress(body) {
   // A tall image or a gap between paragraphs contributes no characters.
   const range = document.createRange()
   function visible(node, i, bottom) {
+    if (virtual) {
+      let block = node.parentElement
+      while (block.parentElement && block.parentElement !== body)
+        block = block.parentElement
+      const box = block.getBoundingClientRect()
+      if (box.top > bottom) return false
+      if (box.bottom <= bottom) return true
+    }
     range.setStart(node, i)
     range.setEnd(node, i + 1)
     const rect = range.getBoundingClientRect()
@@ -51,7 +68,9 @@ function renderedProgress(body) {
     return lo
   }
   return {
-    total: characterCount(body.innerText),
+    total: body.classList.contains('virtualReading')
+      ? count
+      : characterCount(body.innerText),
     before({ bottom }) {
       const index = firstBelow(runs.length, (i) => {
         const { node } = runs[i]

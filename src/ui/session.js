@@ -17,7 +17,7 @@ function sessionState(t) {
           ? 'source'
           : 'edit'
         : t.mode),
-    top: t.restoreTop || t.scroll?.scrollTop || 0,
+    top: t.restoreTop || (t.idleTop ?? pageScrollTop(t)),
   }
 }
 function draftState(t) {

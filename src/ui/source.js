@@ -10,6 +10,7 @@ const normalizeText = (text) => (text ?? '').replace(/\r\n?/g, '\n')
 // A rendered document is a projection. Do not reserialize verbatim source
 // unless the user actually changed the rich-text document.
 function documentValue(t) {
+  if (t.pristineReading) return t.raw
   if (t.inline) return t.inline.source()
   if (usesSource(t) && t.sourceView) return t.sourceView.text()
   const rendered = t.editor.getValue()
@@ -26,6 +27,7 @@ function documentValue(t) {
 function project(t, text, clearStack = true) {
   t.inline?.finish()
   clearTimeout(t.previewTimer)
+  t.pristineReading = false
   if (text === t.raw && t.editor.getValue() === t.baseline) return
   t.undoProjection = null
   t.editor.setValue(text, clearStack)
@@ -55,6 +57,7 @@ function ensureSource(t, text) {
     t.sourceBox,
     text,
     () => {
+      if (t.pages) return
       dirty(t)
       t.position = null
       clearTimeout(t.previewTimer)
@@ -78,7 +81,30 @@ function ensureSource(t, text) {
     indentString(t),
     t.tabSize,
   )
-  t.sourceView.scroll.addEventListener('scroll', () => {
+  const scroller = t.sourceView.scroll
+  scroller.addEventListener('keydown', (e) => {
+    if (
+      t.pages &&
+      scroller === t.scroll &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.shiftKey
+    ) {
+      if (['PageUp', 'ArrowUp'].includes(e.key)) scrollLargeFile(t, -1)
+      if (['PageDown', 'ArrowDown'].includes(e.key)) scrollLargeFile(t, 1)
+    }
+  })
+  scroller.addEventListener(
+    'wheel',
+    (e) => {
+      if (t.pages && !e.ctrlKey && scroller === t.scroll)
+        scrollLargeFile(t, Math.sign(e.deltaY))
+    },
+    { passive: true },
+  )
+  scroller.addEventListener('scroll', () => {
+    if (scroller !== t.sourceView?.scroll) return
+    if (t.pages) scrollLargeFile(t)
     if (t === current && usesSource(t)) {
       paneScrolled(t, t.sourceView.scroll)
       schedule()
@@ -113,6 +139,11 @@ function reflectMode(t) {
   )
   $('#search').title = (t.reading ? '查找 ' : '查找替换 ') + actionKey('find')
 }
+function virtualReading(t) {
+  t.virtualReading = !!(t.reading && t.body?.childElementCount > 300)
+  t.readingCount = t.virtualReading ? characterCount(t.body.innerText) : null
+  t.body?.classList.toggle('virtualReading', t.virtualReading)
+}
 function setMode(t, mode, focus = true) {
   if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
   t.inline?.finish()
@@ -122,12 +153,16 @@ function setMode(t, mode, focus = true) {
   const keepFind = t === current && !findBar.hidden
   if (keepFind) hideFind()
   const text = documentValue(t)
+  if (t.pristineReading && mode !== 'reading') {
+    t.pristineReading = false
+    t.baseline = t.editor.getValue()
+  }
   const wasSource = usesSource(t)
   // Retain the exact anchor even when the shorter pane had to clamp its
   // scroll offset, or a tall diagram maps to only a few source pixels.
   let position = t.position
   if (position == null || alignedTops.get(t.scroll) !== t.scroll.scrollTop) {
-    if (!wasSource) indexPreview(t, text, false)
+    if (!wasSource && t.scroll.scrollTop > 0) indexPreview(t, text, false)
     position = readPosition(t, t.scroll)
   }
   t.positionObserver?.disconnect()
@@ -138,6 +173,7 @@ function setMode(t, mode, focus = true) {
   t.mode = mode
   t.reading = mode === 'reading'
   t.pane.dataset.mode = mode
+  virtualReading(t)
   t.scroll = usesSource(t) ? t.sourceView.scroll : t.body
   const readonly = mode !== 'edit'
   if (readonly) {
@@ -158,7 +194,8 @@ function setMode(t, mode, focus = true) {
         notice(modeNames[modes.indexOf(mode)])
     }
   }
-  if (mode !== 'source') indexPreview(t, text)
+  if (mode !== 'source' && !(t.virtualReading && position === 'start'))
+    indexPreview(t, text)
   else t.landmarks = null
   t.position = position
   if (usesSource(t)) t.sourceView.refresh()

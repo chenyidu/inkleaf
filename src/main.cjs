@@ -170,6 +170,7 @@ function info(p, file, id = randomUUID()) {
     dir,
     id,
     noteIdentity: file.identity,
+    encodingOverride: !!file.override,
     text: file.text,
     language: file.pages ? language(p) || 'plain' : language(p),
     encoding: file.encoding + (file.bom === 3 ? ' BOM' : ''),
@@ -496,7 +497,10 @@ function start() {
     save,
     checkDisk,
     finishReload,
-    release: (p) => {
+    release: (p, idle = false) => {
+      const entry = originals.get(p)
+      if (idle && entry) sessionPaths.add(p)
+      if (entry) images.delete(entry.id)
       if (originals.delete(p)) fs.unwatchFile(p)
     },
     list: (dir) => {

@@ -15,6 +15,7 @@ import {
   EditorState,
   StateEffect,
   StateField,
+  Transaction,
 } from '@codemirror/state'
 import { javascript } from '@codemirror/lang-javascript'
 import { html } from '@codemirror/lang-html'
@@ -232,6 +233,37 @@ export function mount(
   })
   return {
     scroll: view.scrollDOM,
+    visibleOffset() {
+      const r = view.scrollDOM.getBoundingClientRect()
+      return (
+        view.posAtCoords({ x: r.left + 8, y: r.top + 2 }, false) ??
+        view.viewport.from
+      )
+    },
+    heightAt(offset) {
+      return view.lineBlockAt(Math.min(offset, view.state.doc.length)).top
+    },
+    // Slide the read-only buffer without losing selection or recording history.
+    shiftWindow(changes) {
+      if (!view.state.readOnly) throw Error('仅分页只读文件可切换缓冲区')
+      const set = view.state.changes(changes)
+      const insert = changes[0]
+      const first =
+        insert.from === 0 &&
+        insert.to === 0 &&
+        view.scrollDOM.scrollTop <= view.documentPadding.top
+      const effect = first
+        ? EditorView.scrollIntoView(insert.insert.length, {
+            y: 'start',
+            yMargin: 0,
+          })
+        : view.scrollSnapshot().map(set)
+      view.dispatch({
+        changes: set,
+        effects: effect,
+        annotations: Transaction.addToHistory.of(false),
+      })
+    },
     setWhitespace(enabled) {
       view.dispatch({
         effects: spaces.reconfigure(enabled ? highlightWhitespace() : []),

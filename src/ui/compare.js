@@ -1042,6 +1042,7 @@ async function endReview(t, mode) {
 }
 function compare(revision) {
   const t = current
+  isolatePage(t)
   if (t.review) {
     endReview(t)
     return

@@ -68,7 +68,7 @@ function textBlocks(root) {
       node.matches(
         'br,img,input,style,script,svg,.vditor-wysiwyg__preview,[contenteditable=false]',
       ) ||
-      !node.checkVisibility()
+      !visibleReadingText(node, root.classList.contains('virtualReading'))
     ) {
       block = null
       return
@@ -258,6 +258,7 @@ function replace(all) {
   }
 }
 function openFind(replaceFocus = false, scroll = true) {
+  isolatePage(current)
   if (!hasDocument(current)) return
   setFindScope('current')
   findBar.hidden = false

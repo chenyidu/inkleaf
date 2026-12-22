@@ -11,14 +11,14 @@
 | 文件读写、类型、页签 | `npm test -- text general tabs` |
 | 即时模式行内编辑 | `npm test -- inline reading` |
 | 人工批注、高亮和 AI 批注 | `npm test -- notes ai` |
-| 外观、阅读与滚动 | `npm test -- modes reading` |
+| 外观、阅读与滚动 | `npm test -- modes reading memory` |
 | 工具栏、表格、查找 | `npm test -- toolbar table find` |
 | 图表、缩放和公式 | `npm test -- templates mermaid` |
 | 编辑效率、设置、操作指引 | `npm test -- productivity` |
 | 版本、工作区与导出 | `npm test -- git workspace` |
 | AI 助手或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
 
-- 单模块按[索引](../.agents/notes/README.md)选择受影响组。跨模块合并为一条命令。公共基础、测试运行器、风险不明确或用户要求全量时直接运行 `npm test`，避免先重复跑专项。文档变更仅做知识检查和差异检查。性能专项使用 `npm run performance`，重启恢复使用 `npm run performance:startup`，将 INK_BASELINE 和 INK_BIN 分别指向旧版和新版打包程序交替测量，使用 1、10、30、50 个标签各三次的中位数。
+- 单模块按[索引](../.agents/notes/README.md)选择受影响组。跨模块合并为一条命令。公共基础、测试运行器、风险不明确或用户要求全量时直接运行 `npm test`，避免先重复跑专项。文档变更仅做知识检查和差异检查。性能专项使用 `npm run performance`，长文、后台回收及连续滚动使用 `npm run performance:reading`，重启恢复使用 `npm run performance:startup`，将 INK_BASELINE 和 INK_BIN 分别指向旧版和新版打包程序交替测量，使用 1、10、30、50 个标签各三次的中位数。
 - 如需目视核对，追加 `--screenshots`，例如 `npm test -- modes productivity --screenshots`，截图位于 `dist/temp/`。不要依赖截图代替断言。
 - 源码测试自动执行知识检查，每次命令只准备一次资源。打包测试直接启动解包应用，不能用另一轮产物。以下流程适用于打包、依赖变动和正式发布。
 

@@ -121,7 +121,7 @@ function outline() {
       section,
       '',
       t.pages
-        ? '大文件分页只读 · 查找仅限当前页'
+        ? '大文件连续滚动 · 只读 · 查找仅限当前页'
         : '文本文件没有 Markdown 标题',
     )
     return
