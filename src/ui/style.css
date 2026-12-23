@@ -371,6 +371,11 @@ main {
   padding: 2px 4px;
   height: 26px;
 }
+#normalizeIndent {
+  width: 100%;
+  background: var(--active);
+  color: var(--accent);
+}
 #spaces .indentFields {
   display: grid;
   grid-template-columns: repeat(3, 90px);

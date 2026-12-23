@@ -434,36 +434,145 @@ function finishSpacing(action) {
   }
   focusSpacing(t)
 }
+// The document owns the unit. Parsers only infer nesting, never preferences.
+function fileIndentation(t, text, unit, explicit) {
+  const old = indentString(t)
+  const align = old[0] === ' ' && unit[0] === ' ' && unit.length > old.length
+  const ordinary = (line) => {
+    if (explicit) return line
+    return line.replace(align ? /^ +(?=[^ \t])/ : /^[ \t]+(?=[^ \t])/, (run) =>
+      align
+        ? run.padEnd(Math.ceil(run.length / unit.length) * unit.length)
+        : run.replaceAll(old, unit),
+    )
+  }
+  if (t.language && t.language !== 'mdx') {
+    if (['tsv', 'csv'].includes(t.language)) return text
+    if (
+      ['python', 'yaml', 'json', 'javascript', 'typescript', 'css'].includes(
+        t.language,
+      )
+    )
+      return SourceEditor.normalizeCodeIndent(text, t.language, unit) ?? text
+    if (explicit) {
+      if (t.language !== 'plain') return text
+      const stack = [0]
+      return text
+        .split('\n')
+        .map((line) => {
+          if (!line.trim()) return line
+          const prefix = line.match(/^[ \t]*/)[0]
+          const width = prefix.replaceAll('\t', ' '.repeat(t.tabSize)).length
+          while (stack.at(-1) > width) stack.pop()
+          if (width > stack.at(-1)) stack.push(width)
+          if (stack.length > 129) return line
+          return unit.repeat(stack.length - 1) + line.slice(prefix.length)
+        })
+        .join('\n')
+    }
+    return text.split('\n').map(ordinary).join('\n')
+  }
+  const lines = text.split('\n')
+  function tokensOf(value) {
+    const tokens = []
+    positionParser.block.parse(value, positionParser, {}, tokens)
+    return tokens
+  }
+  const tokens = tokensOf(text)
+  const lists = []
+  for (const token of tokens) {
+    if (!token.map || token.level !== 0) continue
+    const [start, end] = token.map
+    if (token.type === 'fence') {
+      const language = token.info.trim().split(/\s/)[0].toLowerCase()
+      // Only complete, unindented fences. Leave container indentation intact.
+      if (
+        !lines[start].startsWith(token.markup) ||
+        end <= start + 1 ||
+        !lines[end - 1].startsWith(token.markup)
+      )
+        continue
+      const source = lines.slice(start + 1, end - 1).join('\n')
+      const normalized = SourceEditor.normalizeCodeIndent(
+        source,
+        language,
+        unit,
+      )
+      if (normalized != null && normalized !== source)
+        normalized
+          .split('\n')
+          .forEach((line, i) => (lines[start + 1 + i] = line))
+    } else if (
+      token.type === 'bullet_list_open' ||
+      token.type === 'ordered_list_open'
+    ) {
+      lists.push([start, end])
+    } else if (!explicit && token.type === 'paragraph_open') {
+      for (let i = start; i < end; i++) lines[i] = ordinary(lines[i])
+    }
+  }
+  // A marker offset can change the Markdown parse (especially wide units).
+  // Accept it only if items, continuations and nested blocks stay identical.
+  for (const [start, end] of lists) {
+    const before = lines.slice(start, end)
+    const after = before.slice()
+    const items = tokensOf(before.join('\n'))
+    for (const item of items) {
+      if (item.type !== 'list_item_open') continue
+      const i = item.map[0]
+      if (item.level > 255 || item.level % 2 === 0) continue
+      after[i] = after[i].replace(/^[ \t]*/, unit.repeat((item.level - 1) / 2))
+    }
+    const shape = (nodes) =>
+      JSON.stringify(nodes.map((n) => [n.type, n.map, n.content]))
+    if (shape(items) === shape(tokensOf(after.join('\n'))))
+      after.forEach((line, i) => (lines[start + i] = line))
+  }
+  return lines.join('\n')
+}
+function applyFileIndent(t, unit, explicit = false) {
+  const text = documentValue(t)
+  const result = fileIndentation(t, text, unit, explicit)
+  if (result === text) return false
+  if (!startEditing(t) || documentValue(t) !== text) return false
+  if (usesSource(t)) {
+    const changes = []
+    const after = result.split('\n')
+    let from = 0
+    text.split('\n').forEach((line, i) => {
+      if (line !== after[i]) {
+        const length = line.match(/^[ \t]*/)[0].length
+        changes.push({
+          from,
+          to: from + length,
+          insert: after[i].match(/^[ \t]*/)[0],
+        })
+      }
+      from += line.length + 1
+    })
+    t.sourceView.replaceIndent(changes)
+    t.sourceView.lineAtTop()
+  } else replaceSpacing(t, text, result)
+  return true
+}
+$('#normalizeIndent').onclick = () => {
+  if (!spacingForm.reportValidity()) return
+  flushSpacing()
+  const t = current
+  spaces.close()
+  if (t !== spacingTab || !canStartEdit(t) || t.saving || t.composing) return
+  if (!applyFileIndent(t, indentString(t), true)) notice('没有可安全调整的缩进')
+  focusSpacing(t)
+}
 function setIndent(t, next) {
   const old = indentString(t)
   const unit = indentString(next)
   if (old !== unit && t.language !== 'tsv') {
     if (!startEditing(t)) return reflectFileOptions(t)
-    const text = documentValue(t)
-    const align =
-      t.indent === 'space' &&
-      next.indent === 'space' &&
-      unit.length > old.length
-    const range = align ? /^ +(?=[^ \t\r\n])/gm : /^[ \t]+(?=[^ \t\r\n])/gm
-    const convert = align
-      ? (run) => run.padEnd(Math.ceil(run.length / unit.length) * unit.length)
-      : (run) => run.replaceAll(old, unit)
-    if (usesSource(t)) {
-      // Keep unchanged line contents in CodeMirror's height map and history.
-      const changes = []
-      for (const { 0: run, index: from } of text.matchAll(range)) {
-        const insert = convert(run)
-        if (insert !== run)
-          changes.push({ from, to: from + run.length, insert })
-      }
-      if (changes.length) t.sourceView.replaceIndent(changes)
-    } else {
-      const result = text.replace(range, convert)
-      if (text !== result) replaceSpacing(t, text, result)
-    }
+    applyFileIndent(t, unit)
   }
   if (next.indent === 'tab' && t.language === 'yaml' && old !== unit)
-    notice('YAML 缩进应使用空格，请检查转换结果')
+    notice('YAML 不支持 Tab 缩进，已保留原文')
   const refresh = old !== unit || t.tabSize !== next.tabSize
   Object.assign(t, next, { indentChosen: true })
   if (refresh) {

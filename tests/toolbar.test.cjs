@@ -310,13 +310,107 @@ async function stop() {
   assert.equal(await value(), '# 示例\n\n    first\n    second\n')
   await p.keyboard.press('Control+z')
   assert.equal(await value(), '# 示例\n\n  first\n    second\n')
+  await p.evaluate(() => {
+    const cases = [
+      [
+        'python',
+        'if ok:\n        value = """first\n  keep\nlast"""',
+        'if ok:\n    value = """first\n  keep\nlast"""',
+      ],
+      [
+        'python',
+        'if ok:\n        x = [\n            1,\n        ]',
+        'if ok:\n    x = [\n        1,\n    ]',
+      ],
+      ['json', '{\n        "bad":\n}', null],
+      ['yaml', 'key:\n        val: |\n            literal', null],
+      ['unknown', '        literal', null],
+    ]
+    for (const [kind, input, expected] of cases) {
+      if (SourceEditor.normalizeCodeIndent(input, kind, '    ') !== expected)
+        throw Error('缩进保护 ' + kind)
+    }
+  })
+  const mixedFile = path.join(temp, '混合缩进.md')
+  const sample = [
+    '# 说明',
+    '',
+    '- 外层',
+    '  - 内层',
+    '',
+    '```json',
+    '{',
+    '    "a": [{',
+    '        "x": "  keep  "',
+    '    }]',
+    '}',
+    '```',
+    '',
+    '~~~python',
+    'class A:',
+    '        def run(self):',
+    '            if True:',
+    '                return "  value"  ',
+    '~~~',
+    '',
+    '```yaml',
+    'key:',
+    '        nested:',
+    '            value: true',
+    '```',
+    '',
+    '```unknown',
+    '        literal',
+    '```',
+    '',
+  ].join('\n')
+  fs.writeFileSync(mixedFile, sample)
+  await p.evaluate(
+    (path) =>
+      openFiles([{ path, mode: 'reading', indent: 'space', spaceCount: 4 }]),
+    mixedFile,
+  )
+  const normalize = async () => {
+    await p.selectOption('#whitespace', 'more')
+    await p.click('#normalizeIndent')
+  }
+  await normalize()
+  const normalized = sample
+    .replace('  - 内层', '    - 内层')
+    .replace(
+      /^    (?=    (?:def|    if|        return|nested|    value))/gm,
+      '',
+    )
+  assert.equal(await value(), normalized)
+  assert.equal(await p.evaluate(() => current.mode), 'edit')
+  await normalize()
+  assert.equal(await value(), normalized)
+  await p.keyboard.press('Control+z')
+  assert.equal(await value(), sample)
+  await p.click('#sourceMode')
+  await spacingSettings(p, { spaceCount: 2 })
+  assert.ok(
+    (await value()).includes(
+      'class A:\n  def run(self):\n    if True:\n      return',
+    ),
+  )
+  await spacingSettings(p, { spaceCount: 4 })
+  assert.equal(await value(), normalized)
+  await p.selectOption('#whitespace', 'tab')
+  assert.ok(
+    (await value()).includes(
+      'class A:\n\tdef run(self):\n\t\tif True:\n\t\t\treturn',
+    ),
+  )
+  assert.ok((await value()).includes('key:\n    nested:\n        value: true'))
   const long = path.join(temp, '长列表.md')
   fs.writeFileSync(
     long,
-    Array.from(
-      { length: 350 },
-      (_, i) => '  - item ' + i + ' abc '.repeat(12),
-    ).join('\n'),
+    '- parent\n' +
+      Array.from(
+        { length: 350 },
+        (_, i) => '  - item ' + i + ' abc '.repeat(12),
+      ).join('\n'),
   )
   await p.evaluate((path) => openFiles([{ path, mode: 'split' }]), long)
   await p.waitForFunction(
@@ -347,11 +441,15 @@ async function stop() {
   await p.keyboard.press('ArrowUp')
   await p.keyboard.press('ArrowUp')
   await p.waitForFunction(
-    () => current.body.querySelector('code.hljs')?.scrollTop > 100,
+    () =>
+      current.body.scrollTop > 100 &&
+      !current.previewTimer &&
+      current.spaceCount === 4,
   )
   await p.waitForFunction(
     () => current.spaceCount === 4 && current.saved && !current.saving,
   )
+  assert.ok((await value()).startsWith('- parent\n    - item 0'))
   assert.equal(await p.evaluate(() => spacingPositions.size), 1)
   assert.equal(await p.evaluate(() => document.activeElement.id), 'spaceCount')
   const lines = await p.evaluate(() => linesDuringIndent)
@@ -361,7 +459,7 @@ async function stop() {
   )
   await p.keyboard.press('Escape')
   await p.keyboard.press('Control+z')
-  assert.ok((await value()).startsWith('  - item 0'))
+  assert.ok((await value()).startsWith('- parent\n  - item 0'))
   assert(!errors.length)
   console.log('PASS source and split toolbar')
 })()

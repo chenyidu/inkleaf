@@ -10,7 +10,7 @@
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航、阅读进度、阅读批注、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`ai-notes.js`、`src/notes.cjs`、`src/ui/note-settings.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs`、`notes.test.cjs` |
 | 四种模式、外观、阅读排版、[代码行号](../notes/code-line-numbers.md)、滚动定位 | `src/ui/index.html`、`app.js`、`appearance.js`、`source.js`、`source.css`、`position.js` | `modes.test.cjs`、`text.test.cjs` |
-| [格式工具栏](../notes/format-toolbars.md)、选区格式操作、状态栏格式切换 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
+| [格式工具栏](../notes/format-toolbars.md)、选区格式操作、状态栏格式切换 | `src/ui/style.css`、`src/ui/source-tools.js`、`src/ui/text.js`、`src/indent.js`、`src/ui/whitespace.js`、`src/source-format.js` | `toolbar.test.cjs` |
 | [编辑与导航回归](../skills/inkleaf-verify-productivity/SKILL.md)、设置搜索与改键 | `src/ui/productivity.js`、`navigation.js`、`extras.css`、`src/source-entry.js` | `productivity.test.cjs`、`modes.test.cjs`、`tabs.test.cjs` |
 | [TIP、操作指引与快捷键分层](../notes/operation-guidance.md)、中文右键菜单 | `src/ui/tips.js`、`guide.js`、`guide.css`、`productivity.js`、`navigation.js`、`src/main.cjs` | `productivity.test.cjs`、`modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
 | [即时模式行内源码](readonly-preview.md) | `src/ui/inline.js`、`source.js`、`author.js`、`position.js` | `inline.test.cjs`、`reading.test.cjs` |

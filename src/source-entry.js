@@ -7,6 +7,7 @@ import {
   redo,
 } from '@codemirror/commands'
 export { validate, beautify } from './structured.js'
+export { normalizeCodeIndent } from './indent.js'
 import { formatSource, insertMarkdown } from './source-format.js'
 import { selectNextOccurrence } from '@codemirror/search'
 import { basicSetup, EditorView } from 'codemirror'
