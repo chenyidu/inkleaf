@@ -60,15 +60,16 @@
     <script defer src="guide.js"></script>
     <script defer src="tips.js"></script>
     <script defer src="progress.js"></script>
+    <script defer src="discussions.js"></script>
     <script defer src="navigation.js"></script>
     <link rel="stylesheet" href="ai.css" />
     <link rel="stylesheet" href="studio.css" />
-    <script defer src="ai-tools.js"></script>
-    <script defer src="ai-composer.js"></script>
-    <script defer src="ai-review.js"></script>
     <script defer src="ai-context.js"></script>
-    <script defer src="ai-messages.js"></script>
+    <script defer src="note-review.js"></script>
     <script defer src="ai-notes.js"></script>
+    <link rel="stylesheet" href="../vendor/xterm.css" />
+    <link rel="stylesheet" href="claude.css" />
+    <script defer src="claude.js"></script>
     <script defer src="ai.js"></script>
     <script defer src="note-settings.js"></script>
   </head>
@@ -326,249 +327,105 @@
             placeholder="文件过滤，如 *.md, *.yaml"
             hidden
           />
+          <button
+            id="toggleRules"
+            aria-controls="findRules"
+            aria-expanded="false"
+          >
+            排除规则
+          </button>
+        </div>
+        <div id="findRules" class="searchRules" hidden>
+          <textarea
+            id="ignorePatterns"
+            rows="3"
+            aria-label="搜索排除规则"
+            placeholder="每行一条，支持 .gitignore 语法，如 *.log 或 build/"
+            spellcheck="false"
+          ></textarea>
+          <small
+            >适用于目录与 Git 仓库搜索、快速打开。<span
+              id="rulesStatus"
+              role="status"
+            ></span
+          ></small>
         </div>
         <article id="globalPanel" hidden></article>
       </div>
     </main>
-    <div
-      id="aiReview"
-      role="region"
-      aria-label="AI 修改建议"
-      tabindex="-1"
-      hidden
-    >
+    <div id="claudePanel" hidden aria-label="AI 终端">
+      <div id="claudeGrip" title="拖动调整宽度"></div>
       <div class="aiRow">
-        <strong id="aiReviewTitle"></strong>
-        <span id="aiVersions" hidden
-          ><button title="上一版" id="aiPrevVersion">‹</button><span></span
-          ><button title="下一版" id="aiNextVersion">›</button></span
-        >
-        <button id="aiDiff" hidden>看差异</button>
-        <button id="aiDiscard">放弃 <kbd>Esc</kbd></button>
-        <button id="aiAccept" class="aiPrimary">接受 <kbd>Tab</kbd></button>
-      </div>
-      <div id="aiBefore" aria-label="原文"></div>
-      <div id="aiAfter" aria-label="建议稿"></div>
-      <div id="aiChanges" aria-label="逐段选择修改" hidden></div>
-      <form id="aiRefine" hidden>
-        <input
-          id="aiRefineText"
-          aria-label="继续修改"
-          placeholder="继续修改，例如「再精简一点」"
-          autocomplete="off"
-          required
-        />
-        <button title="按 Enter 继续修改">继续修改</button>
-      </form>
-    </div>
-    <div
-      id="aiInline"
-      class="aiComposer"
-      role="group"
-      aria-label="选区提问"
-      hidden
-    >
-      <textarea
-        id="aiInlinePrompt"
-        rows="2"
-        aria-label="针对选区输入问题"
-        placeholder="问问 AI，或输入 @ 选择指令"
-      ></textarea>
-      <div class="aiRow">
-        <button
-          id="aiInlineAttach"
-          title="引用打开的文档"
-          aria-label="引用打开的文档"
-        >
-          <i data-lucide="paperclip"></i>
-        </button>
-        <button
-          id="aiInlineCommands"
-          class="aiMention"
-          title="快捷指令"
-          aria-label="选区快捷指令"
-        >
-          @
-        </button>
-        <select id="aiInlineSource" aria-label="切换 AI 来源或模型"></select>
-        <span id="aiInlineSize"></span>
-        <button id="aiInlineExpand">展开</button>
-        <button id="aiInlineRun" class="aiPrimary">发送</button>
-      </div>
-    </div>
-    <div
-      id="aiQuick"
-      popover="manual"
-      role="listbox"
-      aria-label="快捷指令"
-    ></div>
-    <div id="aiPanel" hidden aria-label="AI 助手">
-      <div id="aiGrip" title="拖动调整宽度，双击复位"></div>
-      <div class="aiRow">
-        <strong>AI</strong>
-        <select id="aiProvider" aria-label="AI 来源">
-          <option value="yuanbao">腾讯元宝 · 网页</option>
-          <option value="qianwen">千问 · 网页</option>
-          <option value="deepseek">DeepSeek · 网页</option>
-          <option value="doubao">豆包 · 网页</option>
-          <option value="api">自定义 API</option>
+        <button id="ccBack" title="返回" hidden>‹</button>
+        <select id="ccHarness" aria-label="选择 Harness">
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
         </select>
-        <div id="aiSessions" hidden>
-          <button id="aiHistoryToggle" title="会话历史" aria-expanded="false">
-            <i data-lucide="history"></i>
-          </button>
-          <button id="aiNew" title="新建会话">
-            <i data-lucide="square-pen"></i>
-          </button>
+        <span id="ccTools" hidden
+          ><button id="ccMinus" title="减小终端字号">A−</button
+          ><button id="ccPlus" title="增大终端字号">A+</button
+          ><button id="ccExpand" title="最大化或还原终端">⛶</button></span
+        ><span id="ccLive" hidden></span
+        ><button id="ccStop" hidden>结束</button>
+        <button id="ccHide" title="收起，保留会话">×</button>
+      </div>
+      <div id="ccHome">
+        <button id="ccNew">＋　新建会话</button
+        ><button id="ccResume">↶　恢复会话</button>
+      </div>
+      <div id="ccLaunch" hidden>
+        <h3 id="ccTitle"></h3>
+        <div id="ccHistory" hidden>
+          <div class="aiRow">
+            <span>搜索范围</span
+            ><select id="ccScope" aria-label="会话范围">
+              <option value="project">指定目录</option>
+              <option value="all">所有目录</option></select
+            ><button id="ccRefresh">刷新</button>
+          </div>
+          <button id="ccSearchDir" title="更换搜索目录"></button
+          ><input
+            type="search"
+            id="ccQuery"
+            aria-label="搜索历史会话"
+            placeholder="搜索会话标题、目录或 ID"
+          />
+          <div id="ccList" role="listbox" aria-label="历史会话"></div>
         </div>
-        <button id="aiManage" title="自定义指令">
-          <i data-lucide="sliders-horizontal"></i>
-        </button>
-        <button id="aiConfig" title="AI 设置">
-          <i data-lucide="settings"></i>
-        </button>
-        <button id="aiClose" title="关闭 AI 助手">×</button>
-      </div>
-      <div id="aiHistoryRow" class="aiRow" hidden>
-        <select id="aiHistory" aria-label="会话历史"></select>
-        <button id="manageChats">管理</button
-        ><button id="aiDelete" title="删除当前会话">删除</button>
-      </div>
-      <div id="aiWebTools" class="aiRow">
-        <button id="aiLoad">重新加载</button>
-        <button id="aiBrowser">浏览器打开 ↗</button>
-      </div>
-      <div id="aiWeb"></div>
-      <div id="aiThread" hidden aria-label="对话内容">
-        <div id="aiPast"></div>
-        <div id="aiQuestion"></div>
-        <div id="aiAnswer"></div>
-        <details id="aiOriginal" hidden>
-          <summary>对照原选区</summary>
-          <pre></pre>
-        </details>
-        <div class="aiRow aiMessageTools" id="aiActions" hidden>
-          <button id="aiRetry">重新生成</button>
-          <button id="aiCopy">复制</button>
-          <button id="aiInsert">插入</button>
-          <button id="aiReplace">替换选中</button>
-          <button id="aiToCursor" hidden>插入光标处</button>
+        <label id="ccDir"
+          ><span id="ccDirText">工作目录</span>
+          <button id="ccFolder" title="选择工作目录"></button
+        ></label>
+        <div id="ccOptions">
+          <label id="ccLinkLabel" hidden
+            ><input type="checkbox" id="ccLink" /> <span></span
+          ></label>
+          <label id="ccServiceLabel" hidden
+            ><input type="checkbox" id="ccService" checked />
+            仅本次开启协作服务</label
+          >
+          <small id="ccNote"></small><button id="ccSetup">前往设置</button>
+          <div id="ccAccess" hidden>
+            <small>开启协作后可读取待审正文及讨论稿。</small>
+          </div>
         </div>
-      </div>
-      <div id="aiSelectionTools" popover="manual">
-        <button>复制</button><button>插入正文</button><button>引用追问</button>
-      </div>
-      <div id="aiEditing" hidden>
-        编辑后将新建会话 <button>取消编辑</button>
-      </div>
-      <div id="aiStatus" role="status"></div>
-      <div id="aiComposer" class="aiComposer">
-        <button id="aiSelectionSize" hidden title="移除选区引用"></button>
-        <textarea
-          id="aiPrompt"
-          rows="2"
-          aria-label="指令"
-          placeholder="输入问题，@ 指令，# 引用文档"
-        ></textarea>
         <div class="aiRow">
-          <button
-            id="aiAttach"
-            title="引用打开的文档"
-            aria-label="引用打开的文档"
-          >
-            <i data-lucide="paperclip"></i>
-          </button>
-          <button
-            id="aiCommands"
-            class="aiMention"
-            title="快捷指令"
-            aria-label="快捷指令"
-          >
-            @
-          </button>
-          <select id="aiProfiles" aria-label="切换 API 模型" hidden></select>
-          <button id="aiExpand">展开</button>
-          <button id="aiRun" class="aiPrimary">发送</button>
+          <button id="ccNative" hidden>原生列表</button
+          ><button id="ccCancel">取消</button
+          ><button id="ccGo" class="primary">启动会话</button>
         </div>
+      </div>
+      <div id="ccTerminal" hidden></div>
+      <div id="ccStatus" role="status"></div>
+      <div id="ccCopies" hidden class="aiRow">
+        <span>复制</span>
+        <button id="ccFile">文件路径</button>
+        <button id="ccSelection">选中文字</button>
+        <button id="ccLines" title="复制源文件路径和选区行号">行号范围</button>
+        <button id="ccReview">审阅指令</button>
+        <button id="ccWriting">起草指令</button>
       </div>
     </div>
-    <dialog id="aiCommandDialog" aria-label="自定义指令" closedby="any">
-      <form id="aiCommandForm">
-        <h2>自定义指令</h2>
-        <select id="aiCommandList" aria-label="选择自定义指令"></select>
-        <label
-          >指令名称<input
-            id="aiCommandName"
-            maxlength="24"
-            required
-            placeholder="例如 技术评审"
-        /></label>
-        <label
-          >输出位置<select id="aiCommandMode">
-            <option value="chat">侧栏回答</option>
-            <option value="replace">原位替换</option>
-            <option value="insert">光标插入</option>
-          </select></label
-        >
-        <textarea
-          id="aiCommandText"
-          required
-          maxlength="10000"
-          rows="6"
-          placeholder="输入给模型的提示词，提问内容和引用材料会在发送时自动追加。"
-          aria-label="提示词"
-        ></textarea>
-        <label
-          >分组<input id="cmdGroup" maxlength="24" placeholder="可选"
-        /></label>
-        <div class="aiRow">
-          <button type="button" id="cmdUp">上移</button
-          ><button type="button" id="cmdDown">下移</button
-          ><button type="button" id="cmdImport">导入指令</button
-          ><button type="button" id="cmdExport">导出指令</button
-          ><input type="file" hidden id="cmdFile" accept=".json" />
-        </div>
-        <p id="aiCommandError" role="status"></p>
-        <div class="aiRow">
-          <button type="button" id="aiCommandDelete">删除</button>
-          <button type="button" id="aiCommandCancel">取消</button>
-          <button class="aiPrimary" id="aiCommandSave">保存</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="aiReferences" aria-label="引用打开的文档" closedby="any">
-      <h2>引用打开的文档</h2>
-      <p>引用当前内容的快照，发送时附上文件名和所选内容。</p>
-      <div id="aiFiles"></div>
-      <div class="aiRow"><button id="aiFilesClose">关闭</button></div>
-    </dialog>
-    <dialog id="aiDeleteDialog" aria-label="删除会话">
-      <form method="dialog">
-        <h2>删除当前会话？</h2>
-        <p>本机会话记录和已提交的材料将一并删除，无法恢复。</p>
-        <div class="aiRow">
-          <button value="cancel" autofocus>取消</button>
-          <button value="delete" class="aiPrimary">删除会话</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="chatsDialog" closedby="any">
-      <h2>会话管理</h2>
-      <input
-        type="search"
-        id="chatQuery"
-        placeholder="搜索会话标题和对话内容"
-      />
-      <div id="chatResults"></div>
-      <button id="deleteChats">删除所选</button
-      ><button id="closeChats">完成</button>
-    </dialog>
-    <dialog id="aiPreviewPrompt" aria-label="提示词预览" closedby="any">
-      <form method="dialog">
-        <button aria-label="关闭">×</button>
-        <pre></pre>
-      </form>
-    </dialog>
     <dialog id="operationGuide" closedby="any" aria-labelledby="guideTitle">
       <div class="guideTop">
         <h2 id="guideTitle">操作指引</h2>
@@ -684,12 +541,39 @@
     <dialog id="spaces" closedby="any" aria-label="空白符操作">
       <form id="tabWidthForm">
         <div class="indentFields">
-          <label>Space 缩进数量<input id="spaceCount" type="number" min="1" max="32" required /></label>
-          <label>Tab 缩进数量<input id="tabCount" type="number" min="1" max="32" required /></label>
-          <label>Tab 显示宽度<input id="tabSize" type="number" min="1" max="32" required /></label>
+          <label
+            >Space 缩进数量<input
+              id="spaceCount"
+              type="number"
+              min="1"
+              max="32"
+              required
+          /></label>
+          <label
+            >Tab 缩进数量<input
+              id="tabCount"
+              type="number"
+              min="1"
+              max="32"
+              required
+          /></label>
+          <label
+            >Tab 显示宽度<input
+              id="tabSize"
+              type="number"
+              min="1"
+              max="32"
+              required
+          /></label>
         </div>
       </form>
-      <button id="normalizeIndent" type="button" title="按当前文件的缩进单位整理可识别的层级">统一缩进</button>
+      <button
+        id="normalizeIndent"
+        type="button"
+        title="按当前文件的缩进单位整理可识别的层级"
+      >
+        统一缩进
+      </button>
       <div>
         <select id="spaceScope" aria-label="转换范围">
           <option value="indent">仅行首缩进</option>
@@ -712,8 +596,7 @@
       <form method="dialog">
         <h3>恢复全部偏好设置？</h3>
         <p>
-          将重置外观、编辑、搜索、备份策略和快捷键。保留文档、历史、关注分组和
-          AI 账号配置。
+          将重置外观、编辑、搜索、备份策略和快捷键。保留文档、历史、关注分组。
         </p>
         <button value="cancel" autofocus>取消</button
         ><button value="reset">恢复默认值</button>
@@ -738,11 +621,31 @@
         </div>
         <div id="settingsScroll">
           <p id="noSettings" hidden>没有匹配的设置</p>
-          <div id="appearance" data-category="外观主题">
+          <div
+            id="windowOptions"
+            data-section="常规"
+            data-category="启动与窗口"
+            data-keywords="文件与窗口"
+          ></div>
+          <div
+            id="options"
+            data-section="常规"
+            data-category="文件与保存"
+            data-keywords="文件与窗口"
+          ></div>
+          <div
+            id="appearance"
+            data-section="外观与阅读"
+            data-category="外观主题"
+          >
             <div id="themeChoice"></div>
             <div id="swatches"></div>
           </div>
-          <div data-category="阅读排版">
+          <div
+            data-section="外观与阅读"
+            id="readingSettings"
+            data-category="阅读排版"
+          >
             <div id="readingOptions"></div>
             <div id="typeSample">
               <b>山海之间 · InkLeaf</b>风过松林，月照山川。<br />Read, write
@@ -753,10 +656,16 @@
               >
             </div>
           </div>
-          <div id="codeOptions" data-category="代码显示"></div>
-          <div id="options" data-category="文件与窗口"></div>
-          <div id="searchOptions" data-category="搜索"></div>
-          <div id="shortcutSettings" data-category="快捷键">
+          <div
+            id="codeOptions"
+            data-section="外观与阅读"
+            data-category="代码显示"
+          ></div>
+          <div
+            id="shortcutSettings"
+            data-section="编辑与管理"
+            data-category="快捷键"
+          >
             <input
               id="keySearch"
               type="search"
@@ -765,75 +674,34 @@
             />
             <div id="bindings"></div>
           </div>
-          <div id="versionSettings" data-category="本地备份">
+          <div
+            id="versionSettings"
+            data-section="编辑与管理"
+            data-category="本地备份"
+          >
             <div id="versionFields"></div>
           </div>
-          <div id="noteSettings" data-category="本地批注">
-            <div id="noteFields" aria-label="搜索批注 清理失效批注 关联旧版批注"></div>
+          <div
+            id="noteSettings"
+            data-section="编辑与管理"
+            data-category="本地批注"
+          >
+            <div
+              id="noteFields"
+              aria-label="搜索批注 清理失效批注 关联旧版批注"
+            ></div>
           </div>
-          <div id="diagnosticSettings" data-category="运行诊断">
-            <div id="diagnosticFields"></div>
+          <div
+            id="reviewSettings"
+            data-section="智能辅助"
+            data-category="Agent 协作"
+          >
+            <div
+              id="reviewFields"
+              aria-label="Claude Code Codex MCP Skill 版本 检测 安装 目录"
+            ></div>
           </div>
-          <div id="aiSettings" data-category="AI 设置">
-            <form id="aiForm">
-              <div class="aiRow">
-                <select id="aiProfile" aria-label="保存的模型"></select
-                ><button type="button" id="aiRemoveProfile">删除配置</button>
-              </div>
-              <p>
-                支持 OpenAI 兼容的 Chat Completions
-                接口。费用及用量由服务商决定。
-              </p>
-              <label
-                >API 地址<input required id="aiBase" placeholder="https://…/v1"
-              /></label>
-              <label id="aiHttpWarning" hidden
-                ><span
-                  ><input id="aiHttp" type="checkbox" />允许此地址使用
-                  HTTP。密钥、问题和文档内容将以明文传输，请仅在可信网络使用。</span
-                ></label
-              >
-              <label
-                >别名<input id="aiAlias" maxlength="48" placeholder="可选"
-              /></label>
-              <datalist id="modelNames"></datalist>
-              <div class="aiRow">
-                <button type="button" id="fetchModels">获取模型</button
-                ><button type="button" id="modelUp">上移</button
-                ><button type="button" id="modelDown">下移</button>
-              </div>
-              <label
-                >模型名称<input
-                  required
-                  id="aiModel"
-                  list="modelNames"
-                  placeholder="例如 qwen-plus"
-              /></label>
-              <label
-                >API Key<input type="password" autocomplete="off" id="aiKey"
-              /></label>
-              <label
-                ><span
-                  ><input type="checkbox" id="aiClear" />清除已保存的密钥</span
-                ></label
-              >
-              <label
-                ><span
-                  ><input type="checkbox" id="aiLocal" />仅允许本机
-                  API，禁用网页版</span
-                ></label
-              >
-              <p>密钥由系统加密保存。测试连接只发送测试问题，不发送文档。</p>
-              <p id="aiCheck" role="status"></p>
-              <div class="aiRow">
-                <button type="button" id="aiTest">测试连接</button
-                ><button type="button" id="aiCancel">取消</button
-                ><button class="aiPrimary" id="aiSave">保存并使用</button>
-              </div>
-            </form>
-          </div>
-
-          <div id="updates" data-category="版本与更新">
+          <div id="updates" data-section="系统" data-category="版本与更新">
             <div id="updateOptions"></div>
             <p id="updateStatus" role="status"></p>
             <div id="updateActions">
@@ -845,6 +713,13 @@
               <summary>本次更新</summary>
               <div id="updateNotes"></div>
             </details>
+          </div>
+          <div
+            id="diagnosticSettings"
+            data-section="系统"
+            data-category="运行诊断"
+          >
+            <div id="diagnosticFields"></div>
           </div>
         </div>
       </div>

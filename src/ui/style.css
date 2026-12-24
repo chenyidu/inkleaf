@@ -738,6 +738,7 @@ select {
   padding: 0;
   cursor: pointer;
 }
+#windowOptions label,
 #options label {
   margin: 2px 0;
 }
@@ -880,6 +881,23 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
 #find #findFilter {
   min-width: 0;
   font: inherit;
+}
+#find #findRules {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+#findRules textarea {
+  display: block;
+  box-sizing: border-box;
+  margin: 6px 0;
+  resize: vertical;
+  max-height: 140px;
+  font: 13px/1.4 var(--mono);
+}
+#find #toggleRules[aria-expanded="true"] {
+  background: var(--active);
+  color: var(--accent);
 }
 #find .findScope label {
   cursor: pointer;
@@ -1116,3 +1134,18 @@ section .outlineTop .batchHeadings {
 @media print {
   #work .virtualReading > * { content-visibility: visible !important; }
 }
+
+nav button {min-width:0;padding-inline:3px}
+.newDiscussion {color:var(--accent)}
+.discussionRow {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center}
+.discussionTitle {display:block;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.discussionMenu {justify-content:center;color:var(--muted)}
+.discussionActions {display:flex;grid-column:1 / -1}
+.discussionActions button {justify-content:center;font-size:12px;padding:0 3px}
+.discussionDialog {width:min(410px,92vw);padding:20px}
+.discussionDialog:has(textarea) {width:min(760px,92vw)}
+.discussionDialog :is(input,textarea){width:100%;box-sizing:border-box}
+.discussionDialog textarea {margin-top:10px;height:45vh;resize:vertical;line-height:1.6;background:var(--panel);color:inherit;border:1px solid var(--line);padding:12px}
+.discussionDialog .aiRow {justify-content:flex-end}
+.discussionDialog .issue {color:var(--accent)}
+.discussionDialog p {line-height:1.6;overflow-wrap:anywhere}

@@ -1359,6 +1359,7 @@ async function applyRestore(t, b, alreadySaved = false, changing = false) {
     studio.track(t, false)
     await call('finishReload', t.path, t.id, true)
     showSaveState()
+    call('restored', false).catch(() => {})
     return
   }
   if (t.external) t.preserveConflict = true
@@ -1370,6 +1371,7 @@ async function applyRestore(t, b, alreadySaved = false, changing = false) {
   delete t.batch
   if (!alreadySaved) dirty(t)
   else studio.scheduleBackup(t)
+  call('restored', false).catch(() => {})
 }
 async function restoreReview(r, patch) {
   const t = current

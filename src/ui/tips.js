@@ -9,8 +9,7 @@ const statusTips = (() => {
     compare: ['compare', '版本对比'],
     next: ['next', '加选下一个相同内容'],
     annotate: ['annotate', '添加批注或高亮'],
-    selected: ['ask', '基于选中内容提问'],
-    repeat: ['repeat', '复用上次 AI 指令'],
+    selected: ['ask', '复制选区到剪贴板并打开 AI'],
     cursors: [null, '添加光标', 'Alt+单击'],
     templates: ['templates', '插入图表或公式模板'],
     images: [null, '在设置中更改粘贴图片保存位置'],
@@ -29,10 +28,8 @@ const statusTips = (() => {
     if (
       !cfg.tips ||
       !hasDocument(t) ||
-      !$('#aiReview').hidden ||
-      !$('#aiInline').hidden ||
       !findBar.hidden ||
-      document.activeElement.closest('#aiPanel,aside,dialog,#globalPanel')
+      document.activeElement.closest('#claudePanel,aside,dialog,#globalPanel')
     )
       return []
     if (t.review)
@@ -41,7 +38,7 @@ const statusTips = (() => {
         t.review.options.some(([id]) => id.endsWith('.snap')) && 'backups',
       ]
     const edit = !t.reading && !t.pages,
-      ai = statusTips.aiReady?.()
+      ai = !t.pages
     const saved = !!t.path
     const preview =
       t.mode === 'split' && t.body?.contains(getSelection().anchorNode)
@@ -50,7 +47,6 @@ const statusTips = (() => {
         edit && !preview && 'next',
         !t.pages && 'annotate',
         ai && 'selected',
-        ai && statusTips.canRepeat?.() && 'repeat',
       ]
     if (t.pages) return [saved && 'compare']
     if (!edit)
@@ -124,13 +120,7 @@ const statusTips = (() => {
   const size = new ResizeObserver(scheduleTip)
   for (const n of [footer, ...footer.children]) size.observe(n)
   const state = new MutationObserver(scheduleTip)
-  for (const n of [
-    $('#aiReview'),
-    $('#aiInline'),
-    $('#find'),
-    $('#pretty'),
-    document.body,
-  ])
+  for (const n of [$('#find'), $('#pretty'), document.body])
     state.observe(n, { attributeFilter: ['hidden', 'disabled', 'class'] })
   for (const event of [
     'selectionchange',
@@ -175,24 +165,32 @@ const statusTips = (() => {
     if (!target || !message(target) || $('dialog[open]')) return
     anchor = target
     const { clientX: x, clientY: y } = e
-    timer = setTimeout(() => {
-      if (!target.isConnected || !target.matches(':hover') || !message(target))
-        return
-      hint.textContent = message(target)
-      hint.hidden = false
-      if (target.id === 'readingProgress') {
-        const rect = target.getBoundingClientRect()
-        hint.style.left = Math.max(6, rect.right - hint.offsetWidth) + 'px'
-        hint.style.top = rect.bottom + 6 + 'px'
-        return
-      }
-      hint.style.left =
-        Math.max(6, Math.min(x + 10, innerWidth - hint.offsetWidth - 6)) + 'px'
-      hint.style.top =
-        (y + 24 + hint.offsetHeight < innerHeight
-          ? y + 20
-          : y - hint.offsetHeight - 8) + 'px'
-    }, target.id === 'readingProgress' ? 400 : 500)
+    timer = setTimeout(
+      () => {
+        if (
+          !target.isConnected ||
+          !target.matches(':hover') ||
+          !message(target)
+        )
+          return
+        hint.textContent = message(target)
+        hint.hidden = false
+        if (target.id === 'readingProgress') {
+          const rect = target.getBoundingClientRect()
+          hint.style.left = Math.max(6, rect.right - hint.offsetWidth) + 'px'
+          hint.style.top = rect.bottom + 6 + 'px'
+          return
+        }
+        hint.style.left =
+          Math.max(6, Math.min(x + 10, innerWidth - hint.offsetWidth - 6)) +
+          'px'
+        hint.style.top =
+          (y + 24 + hint.offsetHeight < innerHeight
+            ? y + 20
+            : y - hint.offsetHeight - 8) + 'px'
+      },
+      target.id === 'readingProgress' ? 400 : 500,
+    )
   })
   document.addEventListener('pointerout', (e) => {
     if (anchor?.id === 'readingProgress' && !anchor.contains(e.relatedTarget))

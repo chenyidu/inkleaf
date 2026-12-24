@@ -140,7 +140,35 @@ const fs = require('node:fs'),
     )
     assert.equal(fs.readdirSync(path.join(root, 'assets', 'sample')).length, 1)
     await p.click('#settings')
+    assert.deepEqual(await p.locator('.settingsLabel').allTextContents(), [
+      '常规',
+      '外观与阅读',
+      '编辑与管理',
+      '智能辅助',
+      '系统',
+    ])
+    assert.equal(
+      await p.locator('#settingsNav button:has-text("搜索")').count(),
+      0,
+    )
+    assert.equal(await p.locator('#windowOptions #opt-restore').count(), 1)
+    assert.equal(await p.locator('#options #opt-auto').count(), 1)
+    await p.fill('#settingsSearch', '智能辅助')
+    assert.deepEqual(
+      await p.locator('#settingsNav button:visible').allTextContents(),
+      ['Agent 协作'],
+    )
+    await p.fill('#settingsSearch', 'AI 模型')
+    assert.deepEqual(await p.locator('#settingsNav button:visible').allTextContents(), [])
     await p.fill('#settingsSearch', '粘贴图片')
+    assert.deepEqual(
+      await p.locator('.settingsLabel:visible').allTextContents(),
+      ['常规'],
+    )
+    assert.equal(
+      await p.textContent('#settingsNav [aria-current=true]'),
+      '文件与保存',
+    )
     await p.fill('#pasteFolder', '图 片/{name}')
     await p.click('#done')
     await pasteImage()

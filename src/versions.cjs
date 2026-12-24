@@ -2,7 +2,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   { createHash, randomUUID } = require('node:crypto')
 const hash = (data) => createHash('sha256').update(data).digest('hex')
-function versions(dir, storage, onReplace) {
+function versions(dir, storage, onReplace, log = () => {}) {
   fs.mkdirSync(dir, { recursive: true })
   const config = path.join(dir, 'settings.json')
   const defaults = {
@@ -130,6 +130,7 @@ function versions(dir, storage, onReplace) {
   }
   const sorted = () => [...rows.values()].sort((a, b) => b.time - a.time)
   function cleanup() {
+    const before = rows.size
     let bytes = 0
     const counts = new Map(),
       buckets = new Set()
@@ -156,6 +157,8 @@ function versions(dir, storage, onReplace) {
         counts.set(r.key, n + 1)
       }
     }
+    if (rows.size < before)
+      log('INFO', '版本 · 自动清理', { count: before - rows.size })
   }
   function excluded(p) {
     return prefs.exclude.split(/\r?\n/).some((s) => {
@@ -215,7 +218,10 @@ function versions(dir, storage, onReplace) {
     write(path.join(dir, id), data)
     rows.set(id, { id, key: k, time, draft, manual, size: data.length })
     if (replace) drop(replace.id)
-    if (!draft) cleanup()
+    if (!draft) {
+      log('INFO', manual ? '版本 · 创建或更新手动版本' : '版本 · 自动备份')
+      cleanup()
+    } else log('DEBUG', '版本 · 写入恢复草稿')
     return id
   }
   function describe(id, description) {
@@ -240,6 +246,7 @@ function versions(dir, storage, onReplace) {
   return {
     identity,
     historyKey,
+    bindMoved: (p, history) => bind(p, identity(p), history),
     replace,
     detach,
     put,
@@ -256,11 +263,20 @@ function versions(dir, storage, onReplace) {
       prefs = { ...defaults }
       return prefs
     },
+    searchIgnore(value) {
+      if (typeof value === 'string' && value !== prefs.ignore) {
+        const next = { ...prefs, ignore: value }
+        write(config, JSON.stringify(next))
+        prefs = next
+      }
+      return prefs.ignore
+    },
     configure(next) {
       if (next) {
         for (const k of ['minutes', 'days', 'count', 'mb'])
           if (!Number.isInteger(next[k]) || next[k] < 1)
             throw Error('请输入正整数')
+        next = { ...next, ignore: next.ignore ?? prefs.ignore }
         write(config, JSON.stringify(next))
         prefs = next
         cleanup()

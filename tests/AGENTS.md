@@ -10,13 +10,13 @@
 | 基础交互、会话、保存 | `npm test -- smoke session` |
 | 文件读写、类型、页签 | `npm test -- text general tabs` |
 | 即时模式行内编辑 | `npm test -- inline reading` |
-| 人工批注、高亮和 AI 批注 | `npm test -- notes ai` |
+| 人工批注、高亮和 AI 批注 | `npm test -- notes ai agent-config collaboration` |
 | 外观、阅读与滚动 | `npm test -- modes reading memory` |
 | 工具栏、表格、查找 | `npm test -- toolbar table find` |
 | 图表、缩放和公式 | `npm test -- templates mermaid` |
-| 编辑效率、设置、操作指引 | `npm test -- productivity` |
+| 编辑效率、设置、操作指引、运行诊断 | `npm test -- productivity logs` |
 | 版本、工作区与导出 | `npm test -- git workspace` |
-| AI 助手或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
+| AI 终端或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
 
 - Windows 专用工作集测试用 `npm run performance:memory`，需要 x64 Python 3，参数和结果字段见[内存记录](../docs/architecture/reading-memory.md)。该测试独立于常规回归，保持窗口前台并串行执行。
 - 阅读跳转专项使用 `npm run performance:jumps`。分别将 INK_145、INK_146、INK_BIN 指向三个解包程序，将 INK_ROUNDS 设为 3，轮换顺序取中位数。清空三个路径时可单测源码。保持测试窗口可见，串行执行。区分混排定位耗时与最终图表就绪耗时。
@@ -39,7 +39,11 @@ git diff --check
 git status -sb
 ```
 
-打包专项覆盖启动和离线资源、模板、文本与通用文件、Git、工作线程、AI 隔离、更新配置。根据本轮变更在同一命令追加组名，如 `npm run test:packed -- productivity reading`。涉及 Electron、打包规则或要求双轮全量时将上面的打包专项**替换为** `npm run test:packed -- all`。不要连续跑两个打包命令。用 `npm run test:packed -- --list` 确认选择。
+打包专项覆盖启动和离线资源、模板、文本与通用文件、Git、工作线程、终端与历史筛选、更新配置。根据本轮变更在同一命令追加组名，如 `npm run test:packed -- productivity reading`。涉及 Electron、打包规则或要求双轮全量时将上面的打包专项**替换为** `npm run test:packed -- all`。不要连续跑两个打包命令。用 `npm run test:packed -- --list` 确认选择。
+
+## 终端专项
+
+在已安装 Claude Code 的 Windows x64 环境单独运行 `node tests/claude-terminal.cjs`，使用隔离的 Claude 配置、虚构文档和回环模型。设置 INK_BIN 可切到打包版。与其余 UI 组串行执行，线上模型需独立授权。
 
 ## 测试质量
 

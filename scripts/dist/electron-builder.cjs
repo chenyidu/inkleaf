@@ -27,6 +27,12 @@ module.exports = {
     runAfterFinish: false,
   },
   extraResources: [
+    { from: 'src/pty-host.cjs', to: 'pty-host.cjs' },
+    {
+      from: 'node_modules/node-pty',
+      to: 'pty',
+      filter: ['lib/**/*.js', 'prebuilds/win32-x64/conpty*.node', 'LICENSE'],
+    },
     'LICENSE',
     'THIRD_PARTY_NOTICES.md',
     'licenses/ADDITIONAL-NOTICES.txt',

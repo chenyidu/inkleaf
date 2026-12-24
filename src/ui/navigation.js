@@ -5,6 +5,7 @@ for (const [i, [title, id]] of [
   ['打开历史', 'history'],
   ['关注的文件', 'star'],
   ['批注', 'message-square-text'],
+  ['讨论稿', 'notebook-pen'],
 ].entries()) {
   const btn = el('button', $('nav'))
   btn.title = title
@@ -459,6 +460,7 @@ function renderNav() {
   stopProgress = null
   author.finishHeadings()
   section.replaceChildren()
+  if (panel === 5) return discussions.list()
   if (panel === 4) {
     section.scrollTop = 0
     readingNotes.list()
@@ -627,15 +629,9 @@ async function settingsAction(...args) {
     pendingSettingsAction--
   }
 }
-window.addEventListener('blur', () => {
-  if (
-    $('#prefs').open &&
-    !pendingSettingsAction &&
-    !$('#operationGuide').open &&
-    !$('#confirmRemoval').open &&
-    !$('#confirmDefaults').open
-  )
-    $('#prefs').close()
+// Native closedby="any" handles clicks on the backdrop, never window blur.
+$('#prefs').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.isComposing) e.preventDefault()
 })
 $('#done').onclick = () => $('#prefs').close()
 for (const a of ['max', 'min', 'full', 'pin', 'close'])
@@ -738,7 +734,7 @@ window.addEventListener(
   (e) => {
     if (
       !current ||
-      e.target.closest?.('#aiPanel, #aiInline, #aiReview') ||
+      e.target.closest?.('#claudePanel') ||
       $('dialog[open]') ||
       (e.key === 'Escape' && $('.inkMenu:popover-open')) ||
       tabMenu.matches(':popover-open') ||

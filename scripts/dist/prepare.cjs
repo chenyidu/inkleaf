@@ -11,6 +11,15 @@ fs.copyFileSync(
 )
 
 // Keep diagrams in strict mode, including when opening an untrusted document.
+for (const file of [
+  'xterm/lib/xterm.js',
+  'xterm/css/xterm.css',
+  'addon-fit/lib/addon-fit.js',
+])
+  fs.copyFileSync(
+    path.join('node_modules/@xterm', file),
+    path.join(vendor, path.basename(file)),
+  )
 const bundle = path.join(vendor, 'vditor/dist/index.min.js')
 const source = fs.readFileSync(bundle, 'utf8')
 // Measure with the same bundled font used in the final SVG. Load only

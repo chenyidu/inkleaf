@@ -306,6 +306,8 @@ async function launch(args) {
   await page.click('#settings')
   await page.check('#opt-wide')
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  assert(await page.isVisible('#prefs'))
+  await page.click('#done')
   await page.waitForSelector('#prefs', { state: 'hidden' })
   assert.equal(
     await page.evaluate(() => current.body.offsetWidth),

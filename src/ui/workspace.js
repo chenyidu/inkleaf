@@ -2,7 +2,57 @@ let queueGlobal, stopGlobal, moveGlobal, batchUndo
 const globalPanel = $('#globalPanel')
 const customDirectory = findScope.querySelector('[value=custom]')
 let scopeRequest = 0
+const rulesButton = $('#toggleRules'),
+  rulesBox = $('#findRules'),
+  patterns = $('#ignorePatterns'),
+  rulesStatus = $('#rulesStatus')
+let rulesRequest = 0,
+  rulesTimer
+function closeRules() {
+  rulesRequest++
+  rulesBox.hidden = true
+  rulesButton.setAttribute('aria-expanded', 'false')
+}
+rulesButton.onclick = studio.guard(async () => {
+  if (!rulesBox.hidden) return closeRules()
+  const id = ++rulesRequest
+  const value = await call('searchIgnore')
+  if (id !== rulesRequest || findBar.hidden) return
+  patterns.value = value
+  rulesStatus.textContent = ''
+  rulesBox.hidden = false
+  rulesButton.setAttribute('aria-expanded', 'true')
+  patterns.focus()
+})
+function saveRules() {
+  clearTimeout(rulesTimer)
+  rulesTimer = null
+  const value = patterns.value
+  call('searchIgnore', value)
+    .then(() => {
+      if (patterns.value !== value) return
+      rulesStatus.textContent = '已保存'
+      if (
+        !findBar.hidden &&
+        ['folder', 'git', 'custom'].includes(findScope.value)
+      )
+        queueGlobal?.()
+    })
+    .catch(() => {
+      rulesStatus.textContent = '保存失败'
+      notice('排除规则保存失败，请重试')
+    })
+}
+patterns.oninput = (event) => {
+  clearTimeout(rulesTimer)
+  rulesStatus.textContent = ''
+  if (!event.isComposing) rulesTimer = setTimeout(saveRules, 250)
+}
+patterns.onblur = () => {
+  if (rulesTimer) saveRules()
+}
 function resetFindScope() {
+  closeRules()
   setFindScope('current')
   findFilter.value = ''
   customDirectory.hidden = true

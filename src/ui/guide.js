@@ -114,7 +114,7 @@ const guide = (() => {
       2,
       'images',
       '设置粘贴图片的保存位置',
-      '先保存 Markdown 文档，再粘贴截图或复制的图片。默认位置为 assets/文档名/。在「文件与窗口」可指定相对目录或选择固定文件夹。相同图片会复用已有文件。\n同盘插入相对路径，跨盘使用绝对路径。更改位置不移动旧图片。拖入图片仍引用原文件。',
+      '先保存 Markdown 文档，再粘贴截图或复制的图片。默认位置为 assets/文档名/。在「文件与保存」可指定相对目录或选择固定文件夹。相同图片会复用已有文件。\n同盘插入相对路径，跨盘使用绝对路径。更改位置不移动旧图片。拖入图片仍引用原文件。',
       '粘贴 图片资源 截图 路径',
       'options',
     ],
@@ -159,9 +159,8 @@ const guide = (() => {
       4,
       'globalFind',
       '跨文件搜索与替换',
-      '按 {globalFind} 或 {globalReplace}，选择查找范围，展开文件核对上下文并勾选匹配项。\n确认替换前检查范围。已打开文档遵循自动保存设置，未打开的文件会直接写入磁盘。搜索排除规则支持 .gitignore 语法。',
+      '按 {globalFind} 或 {globalReplace}，选择查找范围，展开文件核对上下文并勾选匹配项。\n确认替换前检查范围。已打开文档遵循自动保存设置，未打开的文件会直接写入磁盘。在查找范围旁展开「排除规则」，每行一条，支持 .gitignore 语法。',
       '全局查找 全局替换 批量修改 排除',
-      'searchOptions',
     ],
     [
       5,
@@ -203,24 +202,17 @@ const guide = (() => {
     [
       6,
       'ask',
-      '对选区提问',
-      '选中文字后按 {ask}，在选区附近输入问题。使用 @ 选择快捷指令，使用 # 选择引用的文档或章节。点击「展开」核对发送内容。\n对选区用过指令后，换一段文字按 {repeat} 可复用上次指令。',
-      '唤起 AI 快速提问 复用 指令',
+      '在终端提问',
+      '点击 AI 选择客户端，新建会话时选择工作目录，恢复会话时按标题、路径或 ID 搜索。选中文字后按 {ask} 复制选区并打开终端，或点击文件路径、选中文字、行号范围复制材料。按 Ctrl+V 粘贴，核对后按 Enter 发送。',
+      '选区 AI 终端 Claude Code Codex Harness',
     ],
     [
       6,
-      'references',
-      '选择引用与改写内容',
-      '在输入框中键入 #，用上下键选择，右方向键进入章节、左方向键返回文档。引用按输入位置展开。\n使用扩写或润色等指令后，先核对原文和建议，再接受或放弃改写。',
-      'AI 输入 快捷指令 章节 选区',
-    ],
-    [
-      6,
-      'api',
-      '选择网页或自定义 API',
-      '在 AI 面板切换网页服务或 API 模型。网页服务可能要求登录。自定义 API 需填写接口地址、模型和密钥，测试连接后保存并使用。\n发送前请核对服务商及引用范围，避免将敏感内容发送到外部服务。',
-      '模型配置 千问 元宝 密钥',
-      'aiSettings',
+      'reviewAgent',
+      '在原会话审阅批注',
+      '在 Agent 协作中为对应客户端勾选 MCP 和审阅 Skill，Claude Code 也可仅本次加载。添加批注后保持目标文档为当前页签，复制审阅指令到原会话发送。核对修改建议后可逐条或整批接受。',
+      '批量审阅 MCP Skill',
+      'reviewSettings',
     ],
     [
       7,
@@ -270,10 +262,9 @@ const guide = (() => {
   const normalize = (s) => s.toLowerCase().replace(/\s/g, '')
   const labels = {
     readingOptions: '阅读排版',
-    searchOptions: '搜索',
     versionSettings: '本地备份',
-    options: '文件与窗口',
-    aiSettings: 'AI 设置',
+    options: '文件与保存',
+    reviewSettings: 'Agent 协作',
     updates: '版本与更新',
     diagnosticSettings: '运行诊断',
     shortcutSettings: '快捷键',
@@ -415,17 +406,15 @@ const guide = (() => {
         本地备份: 'backups',
         本地批注: 'annotate',
         运行诊断: 'diagnostics',
-        搜索: 'globalFind',
         快捷键: 'keys',
-        'AI 设置': 'api',
+        'Agent 协作': 'reviewAgent',
         版本与更新: 'update',
         阅读排版: 'width',
-        文件与窗口: 'save',
+        文件与保存: 'save',
       }[$('#settingsNav [aria-current=true]')?.textContent]
     }
     if (current?.review) return pendingRestore(current) ? 'restore' : 'compare'
-    if (document.activeElement.closest('#aiInline,#aiPanel,#aiReview'))
-      return 'references'
+    if (document.activeElement.closest('#claudePanel')) return 'ask'
     if (!findBar.hidden) return multiFileFind() ? 'globalFind' : 'find'
     if (!hasDocument(current)) return 'quick'
     if (hasSelection(current))

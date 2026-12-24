@@ -4,7 +4,11 @@
 
 | 修改目标 | 主要入口 | 测试入口（组名见 tests/AGENTS.md） |
 | --- | --- | --- |
-| [AI 助手](../notes/ai.md)、内嵌网页、API 与写回 | `src/ai.cjs`、`src/ai-history.cjs`、`src/ai-fill.cjs`、`src/ui/ai.js`、`ai-tools.js`、`ai-context.js`、`ai-composer.js`、`ai-review.js`、`ai-messages.js`、`ai-notes.js`、`ai-diagram.html`、`ai.css` | [AI 验证](../skills/inkleaf-verify-ai/SKILL.md)、`ai.test.cjs` |
+| [AI 终端](ai.md)与历史筛选 | `src/ui/ai.js`、`src/ui/ai-context.js`、`src/claude-history.cjs` | [AI 验证](../skills/inkleaf-verify-ai/SKILL.md)、`ai.test.cjs` |
+| [Claude Code 终端](ai.md) | `src/claude.cjs`、`src/pty-host.cjs`、`src/ui/claude.js` | `tests/claude-terminal.cjs`（独立运行） |
+| [讨论稿](ai.md) | `src/discussions.cjs`、`src/ui/discussions.js`、[写作 Skill](../../src/ui/inkleaf-writing.md) | `collaboration.test.cjs` |
+| [多客户端增量接入与批量审阅](ai.md) | `src/codex-review.cjs`、`src/review-config.cjs`、[Skill 模板](../../src/ui/inkleaf-review.md)、`src/inkleaf-review-client.cjs`、`src/ui/note-review.js`、`ai-notes.js` | `agent-config.test.cjs`、`collaboration.test.cjs` |
+| [运行日志及诊断](workspace.md) | `src/logs.cjs`、`src/main.cjs`、`src/ui/studio.js` | `logs.test.cjs` |
 | [自动更新](../notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
 | 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js`、`src/ui/session.js` | `session.test.cjs`、`smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
@@ -38,7 +42,7 @@
 - **交互一致性**。三种可编辑模式都支持格式工具栏和撤销。阅读模式只读，保持主题和正常鼠标交互，允许查找、复制和单击链接。即时模式用 Ctrl 加单击打开链接。Markdown 链接默认新建标签，已打开则复用。
 - **表格**。保留未编辑表格的原文和对齐语义。新建表格使用紧凑的 `|---|` 分隔行。英文按单词换行，滚动时检查操作栏未被标签栏遮挡。
 - **[页签操作](tab-menu.md)**。右键菜单以命中的页签为目标，定位和复制文件时保留当前文档。批量关闭复用保存确认，取消后停止。删除文件须在主进程核实路径和当前打开的文件标识，确认后移到回收站。测试用临时文件和回收站替身。
-- **备份清理**。自动清理仅作用于自动备份。用户在设置中可按筛选结果显式选择自动或手动备份，确认后仅删除选中项，排除恢复草稿。确认框和系统文件选择框的临时失焦不能关闭设置。
+- **备份清理**。自动清理仅作用于自动备份。用户在设置中可按筛选结果显式选择自动或手动备份，确认后仅删除选中项，排除恢复草稿。设置窗口在系统失焦、切屏或操作确认框时保持打开。
 - **Git 批注**。Markdown 按阅读块定位，通用文本使用 CodeMirror 逻辑行，分页时随页刷新。默认查看当前正文（含未保存内容），对比默认为无。过滤只用于匹配，恢复用原始源码范围。差异位置条、批注和宽度拖动柄的点击区域不能重叠。仅执行只读查询，在阅读模式下展示差异。检查滚动后标识不会堆积，切换标签时批注不会串页。
 - **构建依赖**。`app-builder-lib@26.18.1` 的覆盖规则将间接依赖 `plist` 固定到 5.0.1。升级打包工具时用 `npm ls plist` 核对是否仍需覆盖，复查 `npm audit` 与 Windows 构建结果。
 - **进程边界**。将打开的文档视为不可信输入。保留沙箱、上下文隔离、关闭 Node 集成、内容安全策略和 Mermaid 严格模式。文件系统、外部链接和 Git 操作放在主进程，通过现有 `desktop` 桥接调用，主进程校验参数和路径。

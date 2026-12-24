@@ -144,6 +144,7 @@ const studio = (() => {
         current.savedText = ''
         dirty(current)
         await done()
+        call('restored', true).catch(() => {})
         $('#prefs').close()
       })
       button(r, '丢弃', async () => {
@@ -493,21 +494,11 @@ const studio = (() => {
       fields[k] = input(r, label, prefs[k], 'number')
       fields[k].min = 1
     }
-    for (const [k, label] of [
-      ['exclude', '不创建版本及恢复草稿的文件或目录（每行一个绝对路径）'],
-      ['ignore', '排除规则（每行一个，支持 .gitignore 语法）'],
-    ]) {
-      let holder = p
-      if (k === 'ignore') {
-        $('#searchOptions .searchRules')?.remove()
-        holder = el('div', $('#searchOptions'), 'searchRules')
-        el('strong', holder, '', '跨文件搜索')
-      }
-      el('span', holder, '', label)
-      fields[k] = el('textarea', holder)
-      fields[k].setAttribute('aria-label', label)
-      fields[k].value = prefs[k]
-    }
+    const label = '不创建版本及恢复草稿的文件或目录（每行一个绝对路径）'
+    el('span', p, '', label)
+    fields.exclude = el('textarea', p)
+    fields.exclude.setAttribute('aria-label', label)
+    fields.exclude.value = prefs.exclude
     const r = row(p)
     p.insertBefore(r, enabled.parentElement)
     const usage = el(
@@ -544,6 +535,57 @@ const studio = (() => {
           .map(([type, n]) => type + ' ' + Math.round(n / 1024) + ' MiB')
           .join('\n')
     })
+    const tools = row(diagnostics)
+    const level = select(
+      el('label', tools, '', '日志级别'),
+      ['DEBUG', 'INFO', 'WARN', 'ERROR'].map((v) => [v, v]),
+    )
+    level.setAttribute('aria-label', '日志级别')
+    const tail = el('pre', diagnostics, 'logTail')
+    tail.hidden = true
+    const hint = el('small', diagnostics)
+    function reflect(state) {
+      level.value = state.level
+      hint.textContent = state.failure
+        ? '日志写入失败 · ' + state.failure
+        : '保留最近 14 天，每个文件最多 10 MB。仅记录操作和结果。'
+    }
+    level.onchange = guard(async () => {
+      try {
+        reflect(await call('logSettings', 'level', level.value))
+      } catch (e) {
+        reflect(await call('logSettings', 'status'))
+        throw e
+      }
+    })
+    async function showLogs() {
+      const state = await call('logSettings', 'view')
+      reflect(state)
+      tail.textContent = state.text || '暂无日志'
+      tail.hidden = false
+      tail.scrollTop = tail.scrollHeight
+      view.textContent = '刷新日志'
+      hide.hidden = false
+    }
+    const view = button(tools, '查看日志', showLogs)
+    const hide = button(tools, '收起', () => {
+      tail.hidden = hide.hidden = true
+      view.textContent = '查看日志'
+    })
+    hide.hidden = true
+    button(tools, '清理日志', async () => {
+      if (
+        !(await confirmRemoval(
+          '删除 InkLeaf 的全部运行日志？不会清理文档、备份或批注。',
+          '清理日志',
+        ))
+      )
+        return
+      reflect(await call('logSettings', 'clear'))
+      if (!tail.hidden) await showLogs()
+      notice('已清理运行日志')
+    })
+    reflect(await call('logSettings', 'status'))
     const saved = el('small', p)
     async function saveSettings() {
       if (!enabled.isConnected) return

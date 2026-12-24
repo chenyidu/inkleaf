@@ -35,7 +35,8 @@ const files = (args) =>
     })
     .map((p) => path.resolve(p))
 const pending = files(process.argv.slice(1))
-let vault, localNotes
+let vault, localNotes, logs
+const log = (...args) => logs?.log(...args)
 let win,
   ready = false,
   closing = false
@@ -155,6 +156,10 @@ function checkDisk(p, page, reopen) {
 function finishReload(p, id, accepted) {
   const old = originals.get(p)
   if (!old?.candidate || old.id !== id) return
+  log(
+    accepted ? 'INFO' : 'WARN',
+    accepted ? '文件 · 已加载磁盘内容' : '文件 · 未接受外部变更',
+  )
   if (accepted) {
     originals.set(p, old.candidate)
   }
@@ -225,6 +230,7 @@ async function save(
       vault.identity(p) !== old.identity ||
       !fs.readFileSync(p).equals(old.bytes))
   ) {
+    log('WARN', '文件 · 磁盘保存冲突')
     if (automatic) return
     if (
       dialog.showMessageBoxSync(win, {
@@ -252,8 +258,10 @@ async function save(
       automatic &&
       (vault.identity(p) !== old.identity ||
         !fs.readFileSync(target).equals(old.bytes))
-    )
+    ) {
+      log('WARN', '文件 · 写入前检测到外部变更')
       return
+    }
     notesPreserved = vault.replace(p, tmp, target, old?.identity ?? null)
     vault.forget(p)
   } finally {
@@ -263,20 +271,20 @@ async function save(
   return { ...info(p, file), notesPreserved }
 }
 function start() {
-  const state = path.join(app.getPath('userData'), 'session.json')
-  // An opaque sandbox cannot read file: scripts. Expose only the two
-  // bundled scripts needed for the offline diagram preview.
-  protocol.handle('inkchart', ({ url }) => {
-    const asset = new Map([
-      [
-        'inkchart://preview/mermaid.js',
-        'vendor/vditor/dist/js/mermaid/mermaid.min.js',
-      ],
-      ['inkchart://preview/render.js', 'ui/ai-diagram.js'],
-    ]).get(url)
-    if (!asset) return new Response(null, { status: 404 })
-    return net.fetch(pathToFileURL(path.join(__dirname, asset)).href)
+  logs = require('./logs.cjs').createLogs(app.getPath('userData'))
+  log('INFO', '应用 · 启动', { version: app.getVersion() })
+  app.once('quit', () => {
+    log('INFO', '应用 · 退出')
+    logs.flush()
   })
+  process.on('uncaughtExceptionMonitor', (error) => {
+    log('ERROR', '应用 · 未捕获异常', { error })
+    logs.flush()
+  })
+  app.on('child-process-gone', (_, info) => {
+    if (info.reason !== 'clean-exit') log('ERROR', '应用 · 子进程异常退出')
+  })
+  const state = path.join(app.getPath('userData'), 'session.json')
   protocol.handle('inkimg', (req) => {
     const url = new URL(req.url),
       dir = images.get(url.hostname),
@@ -322,9 +330,22 @@ function start() {
   const installed =
     app.isPackaged &&
     !process.argv.some((arg) => arg.startsWith('--user-data-dir='))
+  let phase
   const updater = updates(
     app.getVersion(),
     (status) => {
+      if (phase !== status.phase) {
+        phase = status.phase
+        const event = {
+          checking: '开始检查',
+          current: '已是最新',
+          available: '发现更新',
+          downloading: '开始下载',
+          ready: '下载并校验完成',
+          error: '检查、下载或安装失败',
+        }[phase]
+        if (event) log(phase === 'error' ? 'ERROR' : 'INFO', '更新 · ' + event)
+      }
       if (!wc.isDestroyed()) wc.send('update', status)
     },
     installed ? makeUpdater() : null,
@@ -333,6 +354,7 @@ function start() {
     path.join(app.getPath('userData'), 'versions'),
     require('electron').safeStorage,
     (previous, p) => localNotes.replaced(previous, p),
+    log,
   )
   localNotes = require('./notes.cjs')(
     path.join(app.getPath('userData'), 'ai-notes'),
@@ -341,13 +363,49 @@ function start() {
   )
   const sessionPaths = new Set()
   const pasteDirs = new Set()
+  const discussions = require('./discussions.cjs')({
+    app,
+    win,
+    dialog,
+    vault,
+    originals,
+    track,
+  })
+  const reviews = require('./codex-review.cjs').service({
+    discussions,
+    app,
+    log,
+    wc,
+    originals,
+    vault,
+  })
+  wc.on('render-process-gone', () => log('ERROR', '应用 · 渲染进程退出'))
+  wc.on('unresponsive', () => log('WARN', '应用 · 窗口未响应'))
+  wc.on('destroyed', reviews.close)
+  wc.on('render-process-gone', reviews.close)
   const methods = {
+    ...reviews.methods,
+    ...require('./claude.cjs')({
+      app,
+      win,
+      wc,
+      dialog,
+      originals,
+      reviews,
+      log,
+    }),
+    ...discussions.methods,
     ...require('./assets.cjs')({ win, originals, pasteDirs }),
     ...require('./workspace.cjs')({ win, originals, vault, roots }),
     defaultVersionOptions: () => vault.reset(),
     versionOptions: (next) => vault.configure(next),
+    searchIgnore: (value) => vault.searchIgnore(value),
+    logSettings: logs.manage,
+    restored: (draft) =>
+      log('INFO', draft ? '版本 · 恢复草稿' : '版本 · 应用恢复'),
     diagnostics: async (action) => {
-      const dir = app.getPath('logs')
+      logs.flush()
+      const dir = logs.dir
       fs.mkdirSync(dir, { recursive: true })
       if (action === 'logs') {
         const error = await shell.openPath(dir)
@@ -400,7 +458,6 @@ function start() {
     dismissRecovery: (id) => {
       if (id.endsWith('.recover')) vault.drop(id)
     },
-    ...require('./ai.cjs').assistant(win),
     aiNotes: localNotes.notes,
     noteCatalog: (p) => localNotes.catalog(originals.has(p) ? p : null),
     inspectNotes: localNotes.inspect,
@@ -595,6 +652,8 @@ function start() {
         case 'restart':
         case 'exit':
           if (await updater.install(a === 'restart')) {
+            log('INFO', '更新 · 已启动安装程序')
+            logs.flush()
             closing = true
             return
           }
@@ -689,7 +748,7 @@ function start() {
   ipcMain.handle('ink', (event, key, ...args) => {
     if (event.senderFrame !== wc.mainFrame || !Object.hasOwn(methods, key))
       throw Error('无效请求')
-    return methods[key](...args)
+    return require('./logs.cjs').invoke(log, key, args, methods)
   })
   win.loadFile(path.join(__dirname, 'ui/index.html'))
 }

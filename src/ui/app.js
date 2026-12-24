@@ -101,29 +101,45 @@ function settings(target) {
     nav = $('#settingsNav')
   const categories = [...scroll.querySelectorAll('[data-category]')]
   nav.replaceChildren()
-  for (const group of categories) {
-    const label = group.dataset.category
-    const b = el('button', nav, '', label)
+  let section, destinationButton
+  const buttons = categories.map((group) => {
+    const { section: title, category } = group.dataset
+    if (section?.ariaLabel !== title) {
+      section = el('div', nav, 'settingsGroup')
+      section.setAttribute('role', 'group')
+      section.ariaLabel = title
+      el('div', section, 'settingsLabel', title)
+    }
+    const b = el('button', section, '', category)
+    b.setAttribute('aria-controls', group.id)
     if (group.id === 'versionSettings') b.id = 'versionPrefs'
     b.onclick = () => {
       scroll.scrollTop = group.offsetTop
+      destinationButton = { button: b, top: scroll.scrollTop }
+      highlightCategory()
+    }
+    return b
+  })
+  function highlightCategory() {
+    const top = scroll.scrollTop
+    if (destinationButton?.top !== top || destinationButton?.button.hidden)
+      destinationButton = null
+    const i =
+      top > 0 && scroll.scrollHeight - top - scroll.clientHeight < 2
+        ? categories.findLastIndex((g) => !g.hidden)
+        : categories.findLastIndex((g) => !g.hidden && g.offsetTop <= top + 16)
+    const active = destinationButton?.button || buttons[i]
+    for (const b of buttons)
+      b.setAttribute('aria-current', String(b === active))
+    if (active) {
+      const rect = active.getBoundingClientRect(),
+        box = nav.getBoundingClientRect()
+      if (rect.top < box.top || rect.bottom > box.bottom)
+        active.scrollIntoView({ block: 'nearest' })
     }
   }
-  function highlightCategory() {
-    const i =
-      scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2
-        ? categories.findLastIndex((g) => !g.hidden)
-        : Math.max(
-            0,
-            categories.findLastIndex(
-              (g) => !g.hidden && g.offsetTop <= scroll.scrollTop + 16,
-            ),
-          )
-    ;[...nav.children].forEach((b, j) =>
-      b.setAttribute('aria-current', String(i === j)),
-    )
-  }
   scroll.onscroll = highlightCategory
+  $('#windowOptions').replaceChildren()
   $('#readingOptions').replaceChildren()
   $('#codeOptions').replaceChildren()
   $('#updateOptions').replaceChildren()
@@ -132,121 +148,113 @@ function settings(target) {
 
   showPalette()
   Vditor.setCodeTheme(syntax(), cdn)
-  for (const [key, title, values] of [
-    ['theme', '当前主题', themeChoices],
-    ['wide', '正文铺满可用宽度'],
-    [
-      'width',
-      '正文栏宽 (px)',
-      [280, Math.max(280, $('#work').clientWidth - 88), 10],
+  const sections = {
+    windowOptions: [
+      ['restore', '启动时恢复标签页'],
+      ['energySaving', '标签页节能（自动释放空闲标签页）'],
+      ['side', '侧栏宽度 (px)', [170, Math.floor(innerWidth / 2), 1]],
+      ['fullPath', '标题栏显示文件完整路径'],
+      ['tips', '显示状态栏操作提示'],
     ],
-    ['side', '侧栏宽度 (px)', [170, Math.floor(innerWidth / 2), 1]],
-    ['font', '正文字体', bodyFonts],
-    ['latin', '西文字体', latinFonts],
-    ['size', '字号', [12, 30, 1]],
-    ['lh', '行高', [1.2, 2.6, 0.01]],
-    ['gap', '段落间距', [0, 40, 1]],
-    ['mono', '代码字体', codeFonts],
-    ['tips', '显示状态栏操作提示'],
-    ['fullPath', '标题栏显示文件完整路径'],
-    ['code', '代码字号', [11, 26, 1]],
-    ['syntax', '代码主题', codeStyles],
-    ['wrap', '代码自动换行'],
-    ['activeLine', '源码和文本编辑器高亮当前行'],
-    ['lines', '显示代码行号'],
-    ['auto', '自动保存文件和本地草稿'],
-    ['restore', '启动时恢复标签页'],
-    ['energySaving', '标签页节能（自动释放空闲标签页）'],
-    ['checkUpdates', '自动检查更新'],
-    ['downloadUpdates', '自动下载更新'],
-    ['installUpdates', '退出时自动安装'],
-    ['previewUpdates', '接收预发布版本'],
-  ]) {
-    const holder = key.endsWith('Updates')
-      ? $('#updateOptions')
-      : key === 'theme'
-        ? $('#themeChoice')
-        : ['code', 'syntax', 'wrap', 'lines', 'activeLine', 'mono'].includes(
-              key,
-            )
-          ? $('#codeOptions')
-          : [
-                'tips',
-                'side',
-                'fullPath',
-                'auto',
-                'restore',
-                'energySaving',
-              ].includes(key)
-            ? $('#options')
-            : $('#readingOptions')
-    const row = el('label', holder, '', title),
-      box = el('span', row)
-    const type = !values
-      ? 'checkbox'
-      : typeof values[0] === 'string'
-        ? 'select'
-        : 'range'
-    const input = el(type === 'select' ? 'select' : 'input', box)
-    input.id = 'opt-' + key
-    if (type === 'select')
-      for (const v of values) input.add(new Option(fontLabel(v), v))
-    else input.type = type
-    if (type === 'range') {
-      ;[input.min, input.max, input.step] = values
-      const output = el('input', box)
-      output.type = 'number'
-      output.min = input.min
-      output.max = key === 'width' ? 7680 : input.max
-      output.step = key === 'width' ? 1 : input.step
-      output.id = input.id + '-number'
-      output.setAttribute('aria-label', title + '数值')
-      input.value = output.value = cfg[key]
-      input.oninput = output.oninput = ({ target }) => {
-        if (!target.value || !target.validity.valid) return
-        // The typed width can exceed the current window or fall between slider ticks.
-        cfg[key] = target.valueAsNumber
-        if (target === input) output.value = input.value
-        else input.value = output.value
-        if (key === 'width') {
-          cfg.wide = false
-          $('#opt-wide').checked = false
+    options: [['auto', '自动保存文件和本地草稿']],
+    themeChoice: [['theme', '当前主题', themeChoices]],
+    readingOptions: [
+      ['wide', '正文铺满可用宽度'],
+      [
+        'width',
+        '正文栏宽 (px)',
+        [280, Math.max(280, $('#work').clientWidth - 88), 10],
+      ],
+      ['font', '正文字体', bodyFonts],
+      ['latin', '西文字体', latinFonts],
+      ['size', '字号', [12, 30, 1]],
+      ['lh', '行高', [1.2, 2.6, 0.01]],
+      ['gap', '段落间距', [0, 40, 1]],
+    ],
+    codeOptions: [
+      ['mono', '代码字体', codeFonts],
+      ['code', '代码字号', [11, 26, 1]],
+      ['syntax', '代码主题', codeStyles],
+      ['wrap', '代码自动换行'],
+      ['lines', '显示代码行号'],
+      ['activeLine', '源码和文本编辑器高亮当前行'],
+    ],
+    updateOptions: [
+      ['checkUpdates', '自动检查更新'],
+      ['downloadUpdates', '自动下载更新'],
+      ['installUpdates', '退出时自动安装'],
+      ['previewUpdates', '接收预发布版本'],
+    ],
+  }
+  for (const [sectionId, rows] of Object.entries(sections))
+    for (const [key, title, values] of rows) {
+      const row = el('label', $('#' + sectionId), '', title),
+        box = el('span', row)
+      const type = !values
+        ? 'checkbox'
+        : typeof values[0] === 'string'
+          ? 'select'
+          : 'range'
+      const input = el(type === 'select' ? 'select' : 'input', box)
+      input.id = 'opt-' + key
+      if (type === 'select')
+        for (const v of values) input.add(new Option(fontLabel(v), v))
+      else input.type = type
+      if (type === 'range') {
+        ;[input.min, input.max, input.step] = values
+        const output = el('input', box)
+        output.type = 'number'
+        output.min = input.min
+        output.max = key === 'width' ? 7680 : input.max
+        output.step = key === 'width' ? 1 : input.step
+        output.id = input.id + '-number'
+        output.setAttribute('aria-label', title + '数值')
+        input.value = output.value = cfg[key]
+        input.oninput = output.oninput = ({ target }) => {
+          if (!target.value || !target.validity.valid) return
+          // The typed width can exceed the current window or fall between slider ticks.
+          cfg[key] = target.valueAsNumber
+          if (target === input) output.value = input.value
+          else input.value = output.value
+          if (key === 'width') {
+            cfg.wide = false
+            $('#opt-wide').checked = false
+          }
+          apply()
+          schedule()
         }
+        output.onblur = () => (output.value = cfg[key])
+        continue
+      }
+      if (type === 'checkbox') input.checked = cfg[key]
+      else input.value = cfg[key]
+      input.oninput = () => {
+        cfg[key] = type === 'checkbox' ? input.checked : input.value
+        if (key.endsWith('Updates')) {
+          configureUpdates()
+          schedule()
+          return
+        }
+        if (key === 'tips' || key === 'fullPath') {
+          if (key === 'fullPath') drawTitle()
+          else statusTips()
+          schedule()
+          return
+        }
+        if (key === 'energySaving') {
+          configureEnergySaving()
+          schedule()
+          return
+        }
+        if (key === 'auto') setAuto(cfg.auto)
+        if (key === 'lines' || key === 'wrap')
+          for (const t of tabs) if (t.body) syncCodeLines(t, true)
+        if ((key === 'theme' || key === 'syntax') && !current.editor)
+          Vditor.setCodeTheme(syntax(), cdn)
         apply()
         schedule()
       }
-      output.onblur = () => (output.value = cfg[key])
-      continue
     }
-    if (type === 'checkbox') input.checked = cfg[key]
-    else input.value = cfg[key]
-    input.oninput = () => {
-      cfg[key] = type === 'checkbox' ? input.checked : input.value
-      if (key.endsWith('Updates')) {
-        configureUpdates()
-        schedule()
-        return
-      }
-      if (key === 'tips' || key === 'fullPath') {
-        if (key === 'fullPath') drawTitle()
-        else statusTips()
-        schedule()
-        return
-      }
-      if (key === 'energySaving') {
-        configureEnergySaving()
-        schedule()
-        return
-      }
-      if (key === 'auto') setAuto(cfg.auto)
-      if (key === 'lines' || key === 'wrap')
-        for (const t of tabs) if (t.body) syncCodeLines(t, true)
-      if ((key === 'theme' || key === 'syntax') && !current.editor)
-        Vditor.setCodeTheme(syntax(), cdn)
-      apply()
-      schedule()
-    }
-  }
   for (const group of categories) {
     if (!group.querySelector(':scope > h3'))
       group.prepend(el('h3', group, '', group.dataset.category))
@@ -1064,38 +1072,42 @@ function openTabMenu(event, t) {
     Math.min(event.clientX, innerWidth - tabMenu.offsetWidth) + 'px'
   tabMenu.style.top =
     Math.min(event.clientY, innerHeight - tabMenu.offsetHeight) + 'px'
-  $('#deleteFile').onclick = async () => {
+  $('#deleteFile').onclick = () => {
     tabMenu.hidePopover()
-    if (t.saving) await t.saving
-    if (t.lazy) await activate(t)
-    if (
-      !tabs.includes(t) ||
-      t.path !== path ||
-      t.closing ||
-      t.composing ||
-      !hasDocument(t)
-    )
-      return
-    if (pendingRestore(t) && !(await endReview(t))) return
-    t.closing = t.trashing = true
-    clearTimeout(t.timer)
-    t.pane.inert = true
-    try {
-      const dirtyBuffer = !t.pages && modified(t)
-      if (!(await call('trash', path, t.id, dirtyBuffer))) return
-      const keep = (item) => item.toLowerCase() !== path.toLowerCase()
-      stars = stars.filter(keep)
-      recent = recent.filter(keep)
-      removeTab(t)
-      notice('文件已移到回收站')
-    } catch (error) {
-      notice('删除失败 · ' + error.message)
-    } finally {
-      if (tabs.includes(t)) {
-        t.closing = t.trashing = false
-        t.pane.inert = false
-        if (!t.pages) dirty(t)
-      }
+    trashDocument(t)
+  }
+}
+async function trashDocument(t) {
+  const path = t.path
+  if (t.saving) await t.saving
+  if (t.lazy) await activate(t)
+  if (
+    !tabs.includes(t) ||
+    t.path !== path ||
+    t.closing ||
+    t.composing ||
+    !hasDocument(t)
+  )
+    return
+  if (pendingRestore(t) && !(await endReview(t))) return
+  t.closing = t.trashing = true
+  clearTimeout(t.timer)
+  t.pane.inert = true
+  try {
+    const dirtyBuffer = !t.pages && modified(t)
+    if (!(await call('trash', path, t.id, dirtyBuffer))) return
+    const keep = (item) => item.toLowerCase() !== path.toLowerCase()
+    stars = stars.filter(keep)
+    recent = recent.filter(keep)
+    removeTab(t)
+    notice('文件已移到回收站')
+  } catch (error) {
+    notice('删除失败 · ' + error.message)
+  } finally {
+    if (tabs.includes(t)) {
+      t.closing = t.trashing = false
+      t.pane.inert = false
+      if (!t.pages) dirty(t)
     }
   }
 }
@@ -1183,6 +1195,11 @@ function releaseEditors(t) {
 desktop.onQuit(() => requestQuit(false))
 async function requestQuit(restart) {
   if (quitting) return
+  if (
+    $('#aiToggle').classList.contains('live') &&
+    !confirm('AI 终端仍在运行。退出将中断当前任务，确定退出吗？')
+  )
+    return
   rememberCaret(current)
   quitting = true
   try {

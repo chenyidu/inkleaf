@@ -69,7 +69,7 @@ async function stop() {
   await p.waitForSelector('#statusTip:has-text("唤起 AI")')
   await p.keyboard.press('Space')
   assert.equal(await text(), source + '部分 ')
-  assert.ok(await p.isHidden('#aiInline'))
+  assert.ok(await p.isHidden('#claudePanel'))
   await p.keyboard.press('Backspace')
   await p.keyboard.insertText('测试')
   await p.waitForFunction(() =>

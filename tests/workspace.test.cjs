@@ -188,13 +188,22 @@ const fs = require('node:fs'),
     await p.click('#search')
     assert.equal(await p.inputValue('#findScope'), 'current')
     assert.equal(await p.locator('#globalFind').count(), 0)
+    await p.click('#toggleRules')
+    await p.fill('#ignorePatterns', 'other.txt')
+    await p.waitForSelector('#rulesStatus:has-text("已保存")')
+    await p.click('#toggleRules')
     await p.fill('#query', 'first')
     await p.selectOption('#findScope', 'open')
     await p.getByText('0 个文件 · 0 处', { exact: true }).waitFor()
     await p.selectOption('#findScope', 'choose')
     await p.waitForFunction(() => findScope.value === 'custom')
     assert.equal(await p.getAttribute('#findScope', 'title'), dir)
+    await p.getByText('0 个文件 · 0 处', { exact: true }).waitFor()
+    await p.click('#toggleRules')
+    assert.equal(await p.inputValue('#ignorePatterns'), 'other.txt')
+    await p.fill('#ignorePatterns', '')
     await p.waitForSelector('#globalPanel details')
+    await p.click('#toggleRules')
     await app.evaluate(({ dialog }) => {
       dialog.showOpenDialog = async () => ({ canceled: true })
     })
@@ -564,7 +573,11 @@ const fs = require('node:fs'),
     assert.equal(fs.readFileSync(demo, 'utf8'), 'D')
     await again.waitForFunction(
       async () => {
-        const rows = await call('snapshots', current.path, documentValue(current))
+        const rows = await call(
+          'snapshots',
+          current.path,
+          documentValue(current),
+        )
         return rows.length >= 3
       },
       null,

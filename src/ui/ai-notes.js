@@ -97,7 +97,24 @@ function noteSelection(target) {
     if (!visible.trim()) return
     visual = noteContext(index.text, at, visible.length)
     text = aiRangeMarkdown(t, r, source) || visible
-    origin = noteContext(source, findQuote(source, text, visual), text.length)
+    let offset = findQuote(source, text, visual)
+    // Rendered paragraphs lose the Markdown separators around a repeated quote.
+    if (
+      offset < 0 &&
+      r.startContainer === r.endContainer &&
+      r.startContainer.nodeType === Node.TEXT_NODE &&
+      text === visible
+    ) {
+      const node = r.startContainer.data
+      const start = source.indexOf(node)
+      if (
+        start >= 0 &&
+        start === source.lastIndexOf(node) &&
+        source.startsWith(text, start + r.startOffset)
+      )
+        offset = start + r.startOffset
+    }
+    origin = noteContext(source, offset, text.length)
   } else if (usesSource(t) && (!target || t.sourceBox.contains(target))) {
     const { from, to } = t.sourceView.selection()
     text = source.slice(from, to)
@@ -112,6 +129,7 @@ function noteSelection(target) {
   }
 }
 function noteKind(item) {
+  if (item.decision) return 'Agent 提问'
   return item.manual
     ? item.answer
       ? '阅读批注'
@@ -121,7 +139,7 @@ function noteKind(item) {
       : '全文审阅'
 }
 // Only store the quote, its offset and the answer. Never modify editor DOM.
-function aiNotes(render, quote, insert) {
+function aiNotes() {
   const rail = el('div', $('#work'), 'aiNoteRail')
   const card = el('div', document.body, 'aiNoteCard aiMarkdown')
   card.hidden = true
@@ -172,41 +190,6 @@ function aiNotes(render, quote, insert) {
       else notice('草稿批注暂存在本页签，保存文件后保留。')
     } catch (e) {
       notice('批注仅在本次会话中保留：' + e.message)
-    }
-  }
-  async function add(snap, answer, full) {
-    const t = snap.t
-    if (
-      !t ||
-      t.pages ||
-      !tabs.includes(t) ||
-      t.path !== snap.path ||
-      t.noteEpoch !== snap.noteEpoch
-    )
-      return notice('原文档已关闭或变更，请在会话中查看回答。')
-    try {
-      const items = await load(t)
-      if (
-        t.path !== snap.path ||
-        t.noteEpoch !== snap.noteEpoch ||
-        !tabs.includes(t)
-      )
-        return notice('原文档已关闭或变更，请在会话中查看回答。')
-      const item = {
-        text: full ? '' : snap.selected,
-        visible: full ? undefined : snap.rangeText,
-        at: full ? 0 : snap.at,
-        answer,
-      }
-      items.push(item)
-      await save(t, items)
-      if (t === current) {
-        await draw()
-        if (t === current && markers.some((m) => m.item === item))
-          show(item, t, items)
-      }
-    } catch (e) {
-      notice(e.message)
     }
   }
   function show(item, t, items) {
@@ -266,9 +249,18 @@ function aiNotes(render, quote, insert) {
         '此操作无法撤销。',
     )
   }
+  attachReview(load, reviewRefresh)
+  function reviewRefresh(t, items) {
+    if (t !== current) return
+    if (opened) {
+      const key = opened
+      close()
+      show(key === 'all' ? null : key, t, items)
+    }
+    schedule()
+  }
   function renderRecord(body, item, t, items) {
-    if (item.manual) el('div', body, 'noteText', item.answer)
-    else render(el('div', body), item.answer)
+    el('div', body, 'noteText', item.answer)
     const thread = el('div', body, 'noteReplies')
     const path = t.path,
       cache = t.aiNotes
@@ -289,13 +281,32 @@ function aiNotes(render, quote, insert) {
             timeStyle: 'short',
           }),
         )
-        el('button', bar, '', '编辑').onclick = () => compose(reply)
+        if (reply.codex) el('strong', bar, '', 'Agent')
+        else el('button', bar, '', '编辑').onclick = () => compose(reply)
         el('button', bar, '', '删除').onclick = () => {
           if (!confirm('删除这条回复？此操作无法撤销。')) return
           replies.splice(index, 1)
+          if (item.manual) reopenNote(item)
           refresh()
         }
         el('div', row, 'noteText', reply.text)
+        if (reply.codex)
+          proposal(
+            row,
+            t,
+            item,
+            reply,
+            items,
+            () =>
+              tabs.includes(t) &&
+              t.path === path &&
+              cache === t.aiNotes &&
+              items.includes(item),
+            () => {
+              save(t, items)
+              reviewRefresh(t, items)
+            },
+          )
       }
     }
     function refresh(focusIndex) {
@@ -322,9 +333,11 @@ function aiNotes(render, quote, insert) {
             !items.includes(item)
           )
             return notice('原批注已变更，请重新打开。')
+          if (item.manual) reopenNote(item)
           const replies = (item.replies ??= [])
-          if (reply) reply.text = text
-          else replies.push({ text, time: Date.now() })
+          if (reply) {
+            reply.text = text
+          } else replies.push({ text, time: Date.now() })
           refresh(reply ? replies.indexOf(reply) : replies.length - 1)
         },
       })
@@ -333,25 +346,42 @@ function aiNotes(render, quote, insert) {
     const actions = el('div', body, 'aiRow noteActions')
     el('button', actions, '', '回复').onclick = () => compose()
     if (item.manual) {
+      if (reviewStatus(item)) {
+        const button = el(
+          'button',
+          actions,
+          '',
+          item.resolved ? '重新打开' : '标记解决',
+        )
+        button.onclick = () => {
+          if (item.resolved) reopenNote(item)
+          else {
+            item.resolved = true
+            for (const r of item.replies || [])
+              if (r.edits?.length && !r.status) r.status = '已关闭'
+          }
+          save(t, items)
+          reviewRefresh(t, items)
+        }
+        if (['已回复', '待确认'].includes(reviewStatus(item)))
+          el('button', actions, '', '重新审阅').onclick = () => {
+            reopenNote(item)
+            save(t, items)
+            reviewRefresh(t, items)
+          }
+      }
       el('button', actions, '', '编辑').onclick = () =>
         edit(item, async (answer) => {
           if (t.path !== path || cache !== t.aiNotes)
             return notice('原批注已变更，请重新打开。')
+          reopenNote(item)
           item.answer = answer
           await save(t, items)
           schedule()
         })
     } else {
-      el('button', actions, '', '引用追问').onclick = () => {
-        close()
-        quote('AI 批注', [item.text, item.answer].join('\n'))
-      }
-      const write = el('button', actions, '', '插入正文')
-      write.disabled = !canStartEdit(t)
-      write.onclick = () => {
-        close()
-        insert({ answer: item.answer })
-      }
+      el('button', actions, '', '复制内容').onclick = () =>
+        call('copy', item.answer)
     }
     el('button', actions, '', '删除').onclick = async (e) => {
       if (item.replies?.length) {
@@ -410,6 +440,7 @@ function aiNotes(render, quote, insert) {
         )
           return notice('文档已关闭或路径已改变')
         item.answer = answer
+        item.updated = Date.now()
         items.push(item)
         await save(t, items)
         if (t === current) {
@@ -555,6 +586,7 @@ function aiNotes(render, quote, insert) {
           1 +
           ' · ' +
           noteKind(item) +
+          (reviewStatus(item) ? ' · ' + reviewStatus(item) : '') +
           (item.replies?.length
             ? ' · ' + item.replies.length + ' 条回复'
             : '') +
@@ -784,5 +816,5 @@ function aiNotes(render, quote, insert) {
       }
     }
   }
-  return { add, selection: noteSelection, create, list, changed, invalidate }
+  return { selection: noteSelection, create, list, changed, invalidate }
 }

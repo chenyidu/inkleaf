@@ -1,0 +1,418 @@
+#claudePanel {
+  grid-area: 2/3;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 8px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  font-size: 12px;
+}
+.fullscreen #claudePanel {
+  display: none;
+}
+#claudeGrip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+#ccFolder {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--accent);
+}
+#ccLaunch {
+  margin: auto;
+  padding: 14px;
+  max-width: 390px;
+  line-height: 1.7;
+  overflow: auto;
+}
+
+#ccLaunch h3 {
+  margin: 4px 0 8px;
+  font-size: 18px;
+}
+#ccTerminal {
+  min-height: 0;
+  flex: 1;
+  background: #16191f;
+  padding: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+#ccTerminal .xterm {
+  height: 100%;
+  user-select: text;
+}
+#ccTerminal textarea {
+  padding: 0;
+  border: 0;
+}
+#ccCopies {
+  gap: 3px;
+}
+#ccCopies button,
+#ccHarness {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg);
+  border-radius: 5px;
+}
+#ccCopies button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+#ccStatus {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+#claudePanel button {
+  padding: 5px 8px;
+}
+#claudePanel .primary {
+  background: var(--accent);
+  color: white;
+  border-radius: 5px;
+}
+#ccHide {
+  font-size: 18px;
+}
+#aiToggle.live {
+  color: var(--accent);
+}
+
+#ccHistory {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0;
+}
+#ccQuery {
+  flex: 0 0 32px;
+  height: 32px;
+  box-sizing: border-box;
+}
+#ccHistory select,
+#ccQuery,
+#ccHarness {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: inherit;
+  padding: 6px;
+}
+#ccList {
+  width: 100%;
+}
+
+#ccHistory .aiRow {
+  flex-wrap: nowrap;
+}
+#ccLaunch {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#ccHome {
+  display: grid;
+  gap: 12px;
+  margin: auto;
+  width: min(100%, 250px);
+}
+#ccHome button,
+#ccFolder {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+#ccHome button {
+  height: 44px;
+  font-size: 14px;
+}
+#ccHome button:hover,
+#ccFolder:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#ccLaunch {
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#ccLaunch:has(#ccHistory:not([hidden])) {
+  flex: 1;
+}
+#ccHistory {
+  display: flex;
+  flex-direction: column;
+  min-height: 120px;
+  flex: 1;
+}
+#ccList {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.ccRecord {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.ccRecord:hover,
+.ccRecord[aria-selected='true'] {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.ccRecord[aria-selected='true'] {
+  border-color: var(--accent);
+}
+.ccRecord button:first-child {
+  text-align: left;
+  min-width: 0;
+}
+.ccRecord strong,
+.ccRecord small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.65;
+}
+.ccRecord small {
+  opacity: 0.75;
+  font-size: 11px;
+  user-select: text;
+}
+#ccDir {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#ccOptions {
+  margin: 12px 0;
+}
+#ccOptions label {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+}
+#ccSetup,
+#ccLive,
+.ccRecord button:last-child {
+  color: var(--accent);
+}
+
+#claudePanel #ccSearchDir {
+  width: 100%;
+  display: block;
+  text-align: left;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  flex: none;
+}
+#ccOptions input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px 0 0;
+}
+#ccHistory .aiRow span {
+  white-space: nowrap;
+}
+#ccHistory .aiRow select {
+  flex: 1;
+}
+#ccList p {
+  text-align: center;
+  color: var(--muted);
+  margin: 24px auto;
+}
+#reviewFields {
+  min-height: 206px;
+  font-size: 13px;
+}
+.agentBar,
+.agentPath {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+.agentBar > :first-child,
+.agentPath span {
+  margin-right: auto;
+}
+.agentBar span,
+.agentPath span {
+  color: var(--muted);
+}
+#agentService {
+  appearance: none;
+  width: 34px;
+  height: 19px;
+  background: var(--muted);
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+  padding: 3px;
+}
+#agentService:checked {
+  background: var(--accent);
+}
+#agentService:before {
+  content: '';
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: white;
+}
+#agentService:checked:before {
+  transform: translateX(15px);
+}
+.agentMatrix {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  table-layout: fixed;
+  margin: 8px 0;
+}
+.agentMatrix :is(th, td) {
+  position: relative;
+  text-align: center;
+  height: 38px;
+  padding: 0 3px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.agentMatrix thead th {
+  height: 26px;
+  background: var(--active);
+  font-weight: 500;
+  color: var(--muted);
+}
+.agentMatrix tr:first-child th:first-child {
+  width: 25%;
+}
+.agentMatrix thead tr:first-child th:nth-child(2) {
+  width: 24%;
+}
+.agentMatrix thead tr:first-child th:nth-child(3) {
+  width: 17%;
+}
+.agentMatrix tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.agentMatrix tbody th {
+  font-weight: 500;
+}
+.agentMatrix td:hover {
+  background: var(--active);
+}
+.agentMatrix input {
+  vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.agentMatrix input:disabled {
+  cursor: default;
+}
+#reviewFields button,
+.agentCard button {
+  color: var(--accent);
+  padding: 4px;
+  font-size: 12px;
+}
+.agentMatrix td input + button,
+.agentWarn {
+  position: absolute;
+  left: calc(50% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.agentWarn,
+.agentError {
+  color: #c27c18;
+}
+#reviewFields [data-pending] {
+  position: relative;
+}
+#reviewFields [data-pending]::after {
+  content: attr(data-pending);
+  position: absolute;
+  inset: 0;
+  background: var(--panel);
+  display: grid;
+  place-content: center;
+  color: var(--accent);
+  font-size: 12px;
+}
+.agentCard {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(365px, 94vw);
+  max-height: 55vh;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--fg);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #0002;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.agentCard strong {
+  font-size: 14px;
+  display: block;
+  margin-bottom: 6px;
+}
+.agentValue {
+  word-break: break-all;
+  user-select: text;
+  margin-bottom: 6px;
+}
+
+.ccGroup {
+  color: var(--muted);
+  padding: 8px 6px 3px;
+  font-weight: 600;
+}
+#claudePanel.expanded {
+  position: fixed;
+  inset: 40px 0 0;
+  z-index: 100;
+}
+#aiToggle.attention {
+  background: var(--accent);
+  color: white;
+}
+#ccTools {
+  margin-left: auto;
+  white-space: nowrap;
+}

@@ -65,10 +65,20 @@
   border-right: 1px solid var(--line);
   overflow: auto;
 }
+#settingsNav .settingsGroup + .settingsGroup {
+  margin-top: 12px;
+}
+.settingsLabel {
+  color: var(--muted);
+  padding: 0 8px 4px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+}
 #settingsNav button {
   width: 100%;
-  height: 36px;
-  margin-bottom: 3px;
+  height: 31px;
+  margin-bottom: 1px;
   justify-content: flex-start;
   padding: 0 13px;
 }
@@ -89,11 +99,6 @@
   padding: 20px 0 24px;
   border-bottom: 1px solid var(--line);
   margin: 0;
-}
-#settingsScroll #aiSettings {
-  width: 100%;
-  max-height: none;
-  overflow: visible;
 }
 #settingsScroll #updates {
   border-top: 0;
@@ -133,6 +138,17 @@
   color: var(--accent);
   background: var(--active);
   padding: 4px 9px;
+}
+#diagnosticFields .logTail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--active);
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.65;
 }
 #diagnosticFields pre {
   user-select: text;
@@ -264,7 +280,7 @@
   color: var(--fg);
 }
 
-:is(#versionFields, .searchRules) strong {
+#versionFields strong {
   display: block;
   margin: 16px 0 8px;
 }

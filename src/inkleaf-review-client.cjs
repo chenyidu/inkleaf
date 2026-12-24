@@ -1,0 +1,178 @@
+// Standalone stdio MCP server. Discovery works even when InkLeaf is closed.
+const fs = require('node:fs'),
+  path = require('node:path')
+const string = { type: 'string' }
+const object = (properties, required = Object.keys(properties)) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+})
+const tools = [
+  {
+    name: 'create_draft',
+    description:
+      'Create a new local Markdown discussion draft and open it in InkLeaf. Never overwrites.',
+    inputSchema: object({ title: string, content: string }),
+  },
+  {
+    name: 'list_drafts',
+    description:
+      'List local discussion drafts by last modified time, without their contents.',
+    inputSchema: object({}),
+  },
+  {
+    name: 'open_document',
+    description:
+      'Open or activate a draft by draftId or an existing local Markdown file by absolute path. Specify exactly one.',
+    inputSchema: object({ draftId: string, path: string }, []),
+  },
+  {
+    name: 'get_active_document',
+    description:
+      'Get active document name, draft ID if managed, and snapshot for subsequent operations. Optionally include discussion threads of the active managed draft only.',
+    inputSchema: object({ includeDiscussion: { type: 'boolean' } }, []),
+  },
+  {
+    name: 'add_comment',
+    description:
+      'Ask a decision question on a unique exact plain text quote of the active document. Await human reply.',
+    inputSchema: object({ snapshot: string, quote: string, question: string }),
+  },
+  {
+    name: 'archive_draft',
+    description:
+      'Present a curated formal draft for user approval and Save As. Pending approval does not mean archived.',
+    inputSchema: object(
+      { snapshot: string, content: string, targetPath: string },
+      ['snapshot', 'content'],
+    ),
+  },
+  {
+    name: 'list_comments',
+    description:
+      'Read pending human comments on the active InkLeaf file. Optional latest limits to newest. Returns a snapshot ID.',
+    inputSchema: object({ latest: { type: 'boolean' } }, []),
+  },
+  {
+    name: 'get_document',
+    description:
+      'Read source of an active discussion draft or current file with pending comments.',
+    inputSchema: object({ snapshot: string }),
+  },
+  {
+    name: 'submit_batch_review',
+    description:
+      'Reply to selected comments in one batch. Use edits: [] for answers. Propose unique exact snippets or selected quotes. No file writes.',
+    inputSchema: object({
+      snapshot: string,
+      reviews: {
+        type: 'array',
+        items: object({
+          id: string,
+          reply: string,
+          edits: {
+            type: 'array',
+            items: object({ before: string, after: string }),
+          },
+        }),
+      },
+    }),
+  },
+]
+async function request(name, args) {
+  if (name !== 'connection' && !tools.some((t) => t.name === name))
+    throw Error('未知工具')
+  const { port, token } = JSON.parse(
+    fs.readFileSync(
+      path.basename(__filename) === 'inkleaf-review-client.cjs'
+        ? path.join(__dirname, 'agents', 'runtime', 'codex.json')
+        : path.join(
+            __dirname,
+            '..',
+            'runtime',
+            path.basename(__filename, '.cjs') + '.json',
+          ),
+      'utf8',
+    ),
+  )
+  if (!Number.isInteger(port)) throw Error('服务地址无效')
+  const res = await fetch('http://127.0.0.1:' + port + '/review', {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name,
+      args,
+      session: process.env.INKLEAF_SESSION_ID,
+    }),
+    signal: AbortSignal.timeout(22000),
+  })
+  if (!res.ok) throw Error('服务不可用或请求过大')
+  const value = await res.json()
+  if (value.error) throw Error(value.error)
+  return value.data
+}
+async function handle(line) {
+  let body
+  try {
+    body = JSON.parse(line)
+  } catch {
+    return
+  }
+  const { id, method, params } = body || {}
+  if (id === undefined) return
+  const send = (payload) =>
+    process.stdout.write(
+      JSON.stringify({ jsonrpc: '2.0', id, ...payload }) + '\n',
+    )
+  if (method === 'initialize')
+    return send({
+      result: {
+        protocolVersion: [
+          '2025-11-25',
+          '2025-06-18',
+          '2025-03-26',
+          '2024-11-05',
+        ].includes(params?.protocolVersion)
+          ? params.protocolVersion
+          : '2025-06-18',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'inkleaf', version: '1.0.0' },
+      },
+    })
+  if (method === 'ping') return send({ result: {} })
+  if (method === 'tools/list') {
+    request('connection', {}).catch(() => {})
+    return send({ result: { tools } })
+  }
+  if (method !== 'tools/call')
+    return send({ error: { code: -32601, message: 'Method not found' } })
+  try {
+    const data = await request(params.name, params.arguments || {})
+    send({
+      result: { content: [{ type: 'text', text: JSON.stringify(data) }] },
+    })
+  } catch (e) {
+    send({
+      result: {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text:
+              e.code === 'ENOENT' || e.cause
+                ? '请启动 InkLeaf 并在设置中开启 Agent 协作'
+                : e.message,
+          },
+        ],
+      },
+    })
+  }
+}
+require('node:readline')
+  .createInterface({ input: process.stdin, crlfDelay: Infinity })
+  .on('line', handle)

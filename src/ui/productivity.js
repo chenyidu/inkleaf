@@ -196,7 +196,6 @@ const editorKeys = [
   ],
   ['annotate', '编辑', '添加批注', 'Ctrl+Alt+M', () => readingNotes.create()],
   ['ask', 'AI', '唤起 AI', 'Alt+Q'],
-  ['repeat', 'AI', '复用上次选区指令', 'Alt+Shift+Q'],
 ].map(([id, group, label, key, run]) => ({ id, group, label, key, run }))
 const actions = new Map(editorKeys.map((item) => [item.id, item]))
 function actionKey(id) {
@@ -238,10 +237,6 @@ function updateBindings() {
 const builtins = [
   ['操作指引', 'F1'],
   ['表格移动单元格', 'Tab / Shift+Tab'],
-  ['AI 指令与引用', '@ / #'],
-  ['AI 改写接受或放弃', 'Tab / Esc'],
-  ['选择引用', '↑ ↓ / → / ← / Enter'],
-  ['AI 发送与换行', 'Enter / Shift+Enter'],
   ['关闭弹层或退出全屏', 'Esc'],
   ['撤销', 'Ctrl+Z'],
   ['重做', 'Ctrl+Y / Ctrl+Shift+Z'],
@@ -354,21 +349,24 @@ function shortcutSettings() {
 }
 function setupPreferences(groups, nav, scroll) {
   const search = $('#settingsSearch')
+  const buttons = nav.querySelectorAll('button')
   search.value = ''
   shortcutSettings()
   search.oninput = () => {
     const term = search.value.trim().toLowerCase()
     groups.forEach((g, i) => {
       const text =
-        g.dataset.category +
+        [g.dataset.section, g.dataset.category, g.dataset.keywords].join(' ') +
         ' ' +
         g.textContent +
         ' ' +
         [...g.querySelectorAll('[aria-label]')]
           .map((x) => x.ariaLabel)
           .join(' ')
-      nav.children[i].hidden = g.hidden = !text.toLowerCase().includes(term)
+      buttons[i].hidden = g.hidden = !text.toLowerCase().includes(term)
     })
+    for (const section of nav.children)
+      section.hidden = !section.querySelector('button:not([hidden])')
     $('#noSettings').hidden = groups.some((g) => !g.hidden)
     scroll.scrollTop = 0
     scroll.onscroll()
