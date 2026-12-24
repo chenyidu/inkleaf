@@ -552,6 +552,60 @@ function start() {
       return readPage(p, file, index)
     },
     save,
+    async followRename(p, id, open) {
+      const file = originals.get(p)
+      if (
+        !file?.identity ||
+        file.id !== id ||
+        fs.existsSync(p) ||
+        !Array.isArray(open)
+      )
+        return
+      const directory = path.dirname(p)
+      const entries = await fs.promises.readdir(directory, {
+        withFileTypes: true,
+      })
+      if (entries.length > 3000) return
+      const ext = path.extname(p).toLowerCase()
+      let found
+      for (const entry of entries) {
+        if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== ext)
+          continue
+        const candidate = path.join(directory, entry.name)
+        const stat = await fs.promises
+          .lstat(candidate, { bigint: true })
+          .catch(() => null)
+        if (
+          !stat?.isFile() ||
+          stat.nlink !== 1n ||
+          vault.identity(candidate) !== file.identity
+        )
+          continue
+        if (found) return
+        found = candidate
+      }
+      if (
+        !found ||
+        originals.get(p) !== file ||
+        file.id !== id ||
+        fs.existsSync(p) ||
+        originals.has(found) ||
+        open.some((f) => f?.toLowerCase() === found.toLowerCase()) ||
+        !fs.lstatSync(found).isFile() ||
+        vault.identity(found) !== file.identity
+      )
+        return
+      vault.bindMoved(found, vault.historyKey(p, file.identity))
+      fs.unwatchFile(p)
+      originals.delete(p)
+      track(found, file)
+      try {
+        localNotes.notes(found, undefined, file.identity)
+      } catch {
+        /* Keep encrypted notes for later access. */
+      }
+      return found
+    },
     checkDisk,
     finishReload,
     memoryPressure: () => {

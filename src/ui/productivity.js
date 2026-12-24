@@ -138,7 +138,106 @@ function slideMode() {
 new ResizeObserver(slideMode).observe($('#modes'))
 window.addEventListener('document-mode', () => requestAnimationFrame(slideMode))
 
+const previousLocations = [],
+  nextLocations = []
+let travelling = false
+function currentLocation(t = current) {
+  if (!t?.path || t.review || !hasDocument(t)) return
+  return { path: t.path, mode: t.mode, top: pageScrollTop(t), page: t.page }
+}
+function rememberLocation(t = current) {
+  if (travelling) return
+  const point = currentLocation(t)
+  if (!point) return
+  const last = previousLocations.at(-1)
+  if (
+    last?.path === point.path &&
+    last.page === point.page &&
+    Math.abs(last.top - point.top) < 4
+  )
+    return
+  previousLocations.push(point)
+  if (previousLocations.length > 80) previousLocations.shift()
+  nextLocations.length = 0
+}
+async function travel(back) {
+  if (travelling || current.review) return
+  const from = back ? previousLocations : nextLocations,
+    to = back ? nextLocations : previousLocations
+  const target = from.pop(),
+    here = currentLocation()
+  if (!target) return notice(back ? '没有更早的位置' : '没有更晚的位置')
+  travelling = true
+  try {
+    await openFiles([target])
+    if (current.path !== target.path || current.review || !current.scroll)
+      return
+    if (here) to.push(here)
+    current.restoreTop = target.top
+    current.scroll.scrollTop = target.top
+    restoreScroll(current)
+  } finally {
+    travelling = false
+  }
+}
+function commandPalette() {
+  const dialog = el('dialog', document.body, 'commandPalette')
+  const input = el('input', dialog)
+  input.placeholder = '搜索命令或快捷键'
+  input.setAttribute('aria-label', '命令面板')
+  const list = el('div', dialog)
+  let index = 0
+  function select(i) {
+    const n = list.children.length
+    if (!n) return
+    index = (i + n) % n
+    for (const row of list.children)
+      row.classList.toggle('on', row === list.children[index])
+    list.children[index].scrollIntoView({ block: 'nearest' })
+  }
+  input.oninput = () => {
+    list.replaceChildren()
+    const words = input.value.trim().toLowerCase().split(/\s+/)
+    for (const action of editorKeys) {
+      if (action.id === 'commands' || (!action.run && action.id !== 'ask'))
+        continue
+      const key = actionKey(action.id)
+      if (
+        !words.every((w) =>
+          (action.group + ' ' + action.label + ' ' + key)
+            .toLowerCase()
+            .includes(w),
+        )
+      )
+        continue
+      const b = el('button', list, '', action.group + ' · ' + action.label)
+      el('kbd', b, '', key)
+      b.onclick = () => {
+        dialog.close()
+        dialog.remove()
+        if (action.id === 'ask') window.inkAgent.show()
+        else action.run()
+      }
+    }
+    select(0)
+  }
+  input.onkeydown = (e) => {
+    if (e.isComposing) return
+    if (e.key === 'Enter') list.children[index]?.click()
+    else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault()
+      select(index + (e.key === 'ArrowDown' ? 1 : -1))
+    }
+  }
+  dialog.onclose = () => dialog.remove()
+  dialog.showModal()
+  input.oninput()
+  input.focus()
+}
 const editorKeys = [
+  ['commands', '视图', '命令面板', 'Ctrl+Shift+P', commandPalette],
+  ['back', '视图', '后退', 'Alt+ARROWLEFT', () => travel(true)],
+  ['forward', '视图', '前进', 'Alt+ARROWRIGHT', () => travel(false)],
   ['newDoc', '文件', '新建文档', 'Ctrl+N', () => create()],
   ['newTab', '文件', '新标签页', 'Ctrl+T', () => home()],
   ['open', '文件', '打开', 'Ctrl+O', () => $('#browse').click()],

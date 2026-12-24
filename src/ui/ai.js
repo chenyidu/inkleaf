@@ -1,7 +1,7 @@
 // The terminal owns message input. The editor only writes explicit copies.
 readingNotes = aiNotes()
 ;(() => {
-  const terminal = claudePanel()
+  const terminal = (window.inkAgent = claudePanel())
   const toggle = $('#aiToggle')
   function context() {
     const t = current

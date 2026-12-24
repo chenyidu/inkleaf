@@ -204,7 +204,12 @@ const studio = (() => {
     ]
     const history = list.map((r) => ({
       ...r,
-      source: r.manual ? '手动创建' : '自动备份',
+      source:
+        r.description === 'Agent 修改前'
+          ? 'Agent 基线'
+          : r.manual
+            ? '手动创建'
+            : '自动备份',
     }))
     if (head) {
       if (head.stagedChange) items.push(['index', '暂存版本', false, 'Git'])

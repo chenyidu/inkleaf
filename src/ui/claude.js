@@ -12,6 +12,7 @@ function claudePanel() {
     scope = $('#ccScope'),
     go = $('#ccGo'),
     service = $('#ccService')
+  let linkedId, binding
   let term,
     fit,
     active = false,
@@ -98,6 +99,9 @@ function claudePanel() {
   }
   function home() {
     mode = ''
+    linkedId = null
+    binding = null
+    $('#ccBind').hidden = true
     info = null
     serial++
     scan++
@@ -118,7 +122,7 @@ function claudePanel() {
   harness.onchange = () => {
     cfg.harness = harness.value
     schedule()
-    if (mode) enter(mode)
+    if (mode) enter(mode, null, binding)
   }
   $('#ccNew').onclick = () => enter('new')
   $('#ccResume').onclick = () => enter('resume')
@@ -200,17 +204,23 @@ function claudePanel() {
       $('#ccAccess').hidden = !allow && (x.enabled || !installed)
       $('#ccNote').textContent = notes.join(' ')
       $('#ccSetup').hidden = complete && !x.conflict && !updates.length
+      $('#ccBind').disabled = !row
       $('#ccNative').hidden = mode !== 'resume' || !sessionId()
       go.textContent =
         mode === 'new' ? '启动会话' : sessionId() ? '恢复会话' : '打开原生列表'
-      status.textContent = !x.found
-        ? '未找到客户端，请检查安装。'
-        : row?.busy
-          ? '该会话可能正在运行，请先在原窗口结束。'
-          : row && row.project !== x.folder && !row.relocated
-            ? '原目录不可用，请重新选择工作目录。'
-            : ''
+      const missingSource =
+        !!linkedId && query.value === linkedId && row?.id !== linkedId
+      status.textContent = missingSource
+        ? '未找到原会话，请检查目录或手动选择。'
+        : !x.found
+          ? '未找到客户端，请检查安装。'
+          : row?.busy
+            ? '该会话可能正在运行，请先在原窗口结束。'
+            : row && row.project !== x.folder && !row.relocated
+              ? '原目录不可用，请重新选择工作目录。'
+              : ''
       go.disabled =
+        missingSource ||
         !x.found ||
         !!row?.busy ||
         (row && row.project !== x.folder && !row.relocated)
@@ -226,8 +236,10 @@ function claudePanel() {
     cfg[harness.value + 'Service'] = service.checked
     schedule()
   }
-  async function enter(next) {
+  async function enter(next, source, draft) {
     home()
+    binding = draft
+    $('#ccBind').hidden = !draft
     file = current?.path
     mode = next
     state(false)
@@ -235,8 +247,13 @@ function claudePanel() {
     $('#ccHistory').hidden = mode !== 'resume'
     if (mode === 'resume') {
       scope.value = cfg[harness.value + 'Scope'] === 'all' ? 'all' : 'project'
+      if (source) {
+        scope.value = 'all'
+        linkedId = source.id
+        query.value = source.id || source.project
+      }
       query.focus()
-      refresh()
+      await refresh()
     } else options()
   }
   $('#ccSearchDir').onclick = async () => {
@@ -407,7 +424,13 @@ function claudePanel() {
     })
   }
   async function start(resume) {
-    if (!info || loading || active) return
+    if (
+      !info ||
+      loading ||
+      active ||
+      (linkedId && query.value === linkedId && chosen()?.id !== linkedId)
+    )
+      return
     loading = true
     $('#ccBack').disabled = true
     try {
@@ -486,17 +509,42 @@ function claudePanel() {
     await select(-1)
     if (!go.disabled) go.click()
   }
+  $('#ccBind').onclick = async () => {
+    const x = chosen()
+    if (!binding || !x) return
+    try {
+      await call('discussionLink', binding, harness.value, x.id, x.project)
+    } catch (e) {
+      return notice(e.message)
+    }
+    binding = null
+    $('#ccBind').hidden = true
+    notice('已关联会话')
+    renderNav()
+  }
   go.onclick = () => start(mode === 'resume')
   $('#ccStop').onclick = () => {
     if (confirm('结束当前会话？正在运行的任务将中断。')) call('claudeStop')
   }
   return {
     show,
+    resume(source) {
+      show()
+      if (active || loading) return notice('请先结束当前终端会话')
+      if (!['codex', 'claude'].includes(source.harness)) return
+      harness.value = source.harness
+      enter('resume', source)
+    },
+    link(p) {
+      show()
+      if (active || loading) return notice('请先结束当前终端会话')
+      enter('resume', null, p)
+    },
     focus: () => term?.focus(),
     command(name) {
       const kind = name === 'review' ? 'skill' : 'writing'
       return (
-        (harness.value === 'codex'
+        ((harness.dataset.ready ? harness.value : cfg.harness) === 'codex'
           ? '$inkleaf-'
           : linked && info?.missing.includes(kind)
             ? '/inkleaf:'

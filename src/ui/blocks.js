@@ -7,9 +7,20 @@ for (const button of document.querySelectorAll(
   button.onclick = () => $('#blockHeight').close(button.value)
 function expandChapters(t) {
   if (!t.body?.querySelector('.chapterFold,.chapterHidden')) return
+  t.folds = []
   for (const heading of t.body.querySelectorAll('.chapterFold'))
     heading.classList.remove('chapterFold')
   t.syncBlocks?.()
+}
+// Store a compact key rather than heading text in view preferences.
+function chapterKey(h, seen) {
+  const title = h.tagName + ' ' + h.textContent.trim()
+  const n = seen.get(title) || 0
+  seen.set(title, n + 1)
+  let value = 0
+  for (let i = 0; i < title.length; i++)
+    value = (Math.imul(value, 31) + title.charCodeAt(i)) | 0
+  return n + '-' + (value >>> 0).toString(36)
 }
 function chapterButtons(body, layer) {
   const buttons = new Map()
@@ -77,8 +88,18 @@ function chapterButtons(body, layer) {
       if (heading.parentNode === body) continue
       remove(heading)
     }
+    const owner = tabs.find((t) => t.body === body)
+    const seen = owner?.folds?.length ? new Map() : null
     for (const h of body.children) {
       if (!/^H[1-6]$/.test(h.tagName)) continue
+      if (seen) {
+        const key = chapterKey(h, seen)
+        if (
+          (owner.restoreFolds || !buttons.has(h)) &&
+          owner.folds.includes(key)
+        )
+          h.classList.add('chapterFold')
+      }
       const next = h.nextElementSibling
       if (
         !next ||
@@ -99,6 +120,15 @@ function chapterButtons(body, layer) {
         button.onclick = () => {
           if (current.review || body !== current.body) return
           h.classList.toggle('chapterFold')
+          const t = current
+          t.folds = []
+          const matches = new Map()
+          for (const node of body.children) {
+            if (!/^H[1-6]$/.test(node.tagName)) continue
+            const key = chapterKey(node, matches)
+            if (node.classList.contains('chapterFold')) t.folds.push(key)
+          }
+          schedule()
           layout()
           highlight()
         }

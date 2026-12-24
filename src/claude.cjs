@@ -157,6 +157,8 @@ module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
       if (link && JSON.stringify(expected) !== JSON.stringify(plan.temp))
         throw Error('配置已变化，请重新检查本次加载内容')
       const args = plan.args
+      const sourceId = resume ? sessionId : h === 'claude' ? randomUUID() : ''
+      if (!resume && h === 'claude') args.push('--session-id', sourceId)
       if (resume)
         args.unshift(
           h === 'codex' ? 'resume' : '--resume',
@@ -166,7 +168,12 @@ module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
       try {
         const lease =
           plan.temp.includes('mcp') || temporaryService || reviews.available()
-        const id = lease ? await reviews.acquire(h, plan.temp) : randomUUID()
+        const id = lease
+          ? await reviews.acquire(h, plan.temp, {
+              project: folder,
+              id: sourceId,
+            })
+          : randomUUID()
         if (wc.isDestroyed()) throw Error('窗口已关闭')
         const p = require('node:child_process').fork(
           path.join(

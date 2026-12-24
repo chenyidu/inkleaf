@@ -82,6 +82,12 @@ let app
   await page.waitForFunction(
     () => typeof loaded !== 'undefined' && loaded && !!current?.editor,
   )
+  // A revision can require several Git subprocesses (10s per command).
+  // Wait for the actual load before checking layout with the usual UI timeout.
+  async function selectRevision(menu, value) {
+    await page.selectOption(menu, value)
+    await page.waitForSelector('#base:enabled', { timeout: 20000 })
+  }
   async function checkMenus() {
     const { left, right } = await page.evaluate(() => {
       const items = (menu) =>
@@ -109,7 +115,7 @@ let app
     )
   }
   async function ready() {
-    await page.waitForSelector('#base:enabled')
+    await page.waitForSelector('#base:enabled', { timeout: 20000 })
     await checkMenus()
     assert.equal(await page.inputValue('#viewVersion'), 'latest')
     assert.equal(await page.inputValue('#base'), 'none')
@@ -119,8 +125,7 @@ let app
   }
   async function selectHead() {
     await ready()
-    await page.selectOption('#base', 'HEAD')
-    await page.waitForSelector('#base:enabled')
+    await selectRevision('#base', 'HEAD')
   }
   await page.click('.vditor-wysiwyg h1')
   await page.keyboard.press('End')
@@ -156,16 +161,16 @@ let app
   assert((await page.innerText('#note')).includes('周五发布'))
   await page.keyboard.press('Escape')
   assert(!(await page.isVisible('#note')))
-  await page.selectOption('#base', 'index')
+  await selectRevision('#base', 'index')
   await page.waitForSelector('#annotations button', { state: 'attached' })
   await page.keyboard.press('F7')
   assert((await page.innerText('#note')).includes('暂存'))
-  await page.selectOption('#base', head.history[0].id)
+  await selectRevision('#base', head.history[0].id)
   await page.waitForSelector('#annotations button', { state: 'attached' })
   await page.keyboard.press('F7')
   assert((await page.innerText('#note')).includes('初始版本'))
   assert.equal(await page.inputValue('#viewVersion'), 'latest')
-  await page.selectOption('#viewVersion', 'HEAD')
+  await selectRevision('#viewVersion', 'HEAD')
   await page.waitForSelector('#reviewSurface h1')
   assert.equal(await page.innerText('#reviewSurface h1'), '设计方案')
   await checkMenus()
@@ -182,11 +187,11 @@ let app
   await page.keyboard.press('F7')
   await page.waitForSelector('.pairRow.focusedChange')
   await page.click('#reviewNotes')
-  await page.selectOption('#base', 'none')
+  await selectRevision('#base', 'none')
   await page.waitForSelector('#reviewSurface h1')
   assert.ok(await page.isDisabled('#reviewSplit'))
   assert.equal(await page.locator('#annotations button').count(), 0)
-  await page.selectOption('#base', 'index')
+  await selectRevision('#base', 'index')
   await page.waitForSelector('#annotations button')
   await page.keyboard.press('F7')
   assert.match(await page.innerText('#note'), /暂存/)
@@ -203,7 +208,7 @@ let app
   for (const mode of ['source', 'split', 'reading', 'edit']) {
     await page.evaluate((m) => setMode(current, m), mode)
     await page.keyboard.press('Control+d')
-    await page.waitForSelector('#base:enabled')
+    await page.waitForSelector('#base:enabled', { timeout: 20000 })
     await page.waitForSelector('#statusTip:has-text("退出版本对比")')
     assert.equal(await page.locator('#modes .on').count(), 0)
     await page.keyboard.press('Control+d')
@@ -230,7 +235,7 @@ let app
   await page.click('#compare')
   await ready()
   assert.equal(await page.locator('#viewVersion option[value=disk]').count(), 0)
-  await page.selectOption('#base', 'index')
+  await selectRevision('#base', 'index')
   await page.waitForFunction(() =>
     document.querySelector('#reviewStatus').textContent.includes('无差异'),
   )
@@ -296,8 +301,8 @@ let app
     gapOld,
   )
   await page.keyboard.press('Control+d')
-  await page.waitForSelector('#base:enabled')
-  await page.selectOption('#base', gapId)
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
+  await selectRevision('#base', gapId)
   await page.click('#reviewSplit:enabled')
   await page.click('.restoreHunk')
   await page.waitForSelector('#undoPart:enabled')
@@ -361,8 +366,8 @@ let app
     adjacentOld,
   )
   await page.keyboard.press('Control+d')
-  await page.waitForSelector('#base:enabled')
-  await page.selectOption('#base', oldId)
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
+  await selectRevision('#base', oldId)
   await page.waitForFunction(() => current.review?.changes.length === 6)
   let expected = adjacentNew
   for (const [index, from, to] of [
@@ -385,7 +390,7 @@ let app
   assert.equal(expected, adjacentOld)
   assert.equal(fs.readFileSync(adjacent, 'utf8'), adjacentNew)
   await page.click('#undoAll')
-  await page.waitForSelector('#base:enabled')
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
   await page.click('#diffClose')
   const many = path.join(dir, '滚动.md')
   const paragraphs = (version) =>
@@ -477,11 +482,11 @@ let app
   assert.match(await page.innerText('#note'), /key199: 199/)
   assert.match(await page.innerText('#note'), /key199: 999/)
   assert.equal(await page.locator('#base option[value=index]').count(), 0)
-  await page.selectOption('#viewVersion', 'HEAD')
+  await selectRevision('#viewVersion', 'HEAD')
   await page.waitForSelector('#reviewSurface .cm-content')
   assert.equal(await page.inputValue('#base'), 'none')
   await checkMenus()
-  await page.selectOption('#base', 'disk')
+  await selectRevision('#base', 'disk')
   await page.waitForFunction(() => current.review?.changes.length === 1)
   assert.equal(
     await page.evaluate(() =>
@@ -557,9 +562,9 @@ let app
   )
   assert.equal(await page.evaluate(() => reviewText(current)), edited)
   await page.click('#redoPart:enabled')
-  await page.waitForSelector('#base:enabled')
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
   await page.click('#redoPart:enabled')
-  await page.waitForSelector('#base:enabled')
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
   await page.click('#diffClose')
   await page.check('#restoreConfirm input')
   await page.click('#restoreConfirm .confirm')
@@ -593,7 +598,7 @@ let app
   assert.ok(await page.evaluate(() => current.external && current.dirty))
   assert.equal(fs.readFileSync(conflict, 'utf8'), external)
   await arrows.first().click()
-  await page.waitForSelector('#base:enabled')
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
   await page.click('#diffClose')
   await page.click('#restoreConfirm .confirm')
   await page.waitForFunction(() => !current.external && !current.dirty)

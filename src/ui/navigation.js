@@ -190,6 +190,7 @@ function outline() {
       btn.title = h.textContent
       btn.onclick = () =>
         readingLayout.jump(t, h, () => {
+          rememberLocation(t)
           if (h.classList?.contains('chapterHidden')) expandChapters(t)
           h.scrollIntoView({ block: 'start' })
           section.querySelector(':scope > button.on')?.classList.remove('on')

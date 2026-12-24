@@ -159,7 +159,10 @@ const fs = require('node:fs'),
       ['Agent 协作'],
     )
     await p.fill('#settingsSearch', 'AI 模型')
-    assert.deepEqual(await p.locator('#settingsNav button:visible').allTextContents(), [])
+    assert.deepEqual(
+      await p.locator('#settingsNav button:visible').allTextContents(),
+      [],
+    )
     await p.fill('#settingsSearch', '粘贴图片')
     assert.deepEqual(
       await p.locator('.settingsLabel:visible').allTextContents(),
@@ -209,7 +212,13 @@ const fs = require('node:fs'),
       true,
     )
     await p.evaluate((p) => openFiles([p]), txt)
-    await p.keyboard.press('Control+g')
+    await p.keyboard.press('Alt+ArrowLeft')
+    await p.waitForFunction((x) => current.path === x, file)
+    await p.keyboard.press('Alt+ArrowRight')
+    await p.waitForFunction((x) => current.path === x, txt)
+    await p.keyboard.press('Control+Shift+p')
+    await p.fill('.commandPalette input', '跳转到行')
+    await p.keyboard.press('Enter')
     await p.fill('#studio input', '3')
     await p.keyboard.press('Enter')
     await p.waitForFunction(() => current.sourceView.cursorStats().line === 3)
@@ -356,6 +365,30 @@ const fs = require('node:fs'),
     await p.click('#resetPrefs')
     await p.click('#confirmDefaults button[value=reset]')
     await p.waitForFunction(() => shortcutFor('Ctrl+G') === 'Ctrl+G')
+    if (await p.isVisible('#prefs')) await p.click('#done')
+    const moving = path.join(root, 'move.md'),
+      moved = path.join(root, 'moved.md')
+    fs.writeFileSync(moving, '# A\n\nhello\n\n# B\n\n' + 'line\n\n'.repeat(90))
+    await p.evaluate((p) => openFiles([{ path: p, mode: 'reading' }]), moving)
+    await p.locator('.chapterAction:visible').first().click()
+    await p.evaluate(() => {
+      current.scroll.scrollTop = 120
+      stars.push(current.path)
+    })
+    await p.keyboard.press('Control+w')
+    await p.waitForFunction((x) => current.path !== x, moving)
+    await p.evaluate((p) => openFiles([p]), moving)
+    await p.waitForFunction(
+      () =>
+        current.reading &&
+        current.body.querySelector('.chapterFold') &&
+        current.scroll.scrollTop > 50,
+    )
+    fs.renameSync(moving, moved)
+    await p.waitForFunction(
+      (x) => current.path === x && stars.includes(x) && recent.includes(x),
+      moved,
+    )
     assert.deepEqual(errors, [])
     console.log(
       'PASS productivity, filtered recovery, batch backups and settings',

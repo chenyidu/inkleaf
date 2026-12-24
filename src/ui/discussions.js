@@ -77,12 +77,16 @@ const discussions = (() => {
             const moved = (x) => (x === p ? file : x)
             recent = recent.map(moved)
             stars = stars.map(moved)
-            for (const map of [cfg.groups, cfg.carets, cfg.openedAt])
+            for (const map of [cfg.groups, cfg.carets, cfg.openedAt, cfg.views])
               if (map && p in map) {
                 map[file] = map[p]
                 delete map[p]
               }
-            for (const row of recentlyClosed)
+            for (const row of [
+              ...previousLocations,
+              ...nextLocations,
+              ...recentlyClosed,
+            ])
               if (row.path === p) row.path = file
             query = ''
             drawTabs()
@@ -166,6 +170,25 @@ const discussions = (() => {
           row.title,
         )
         b.title = row.path
+        const source = row.source
+        if (source) {
+          const label = source.harness === 'codex' ? 'Codex' : 'Claude Code'
+          const restore = el(
+            'button',
+            r,
+            'discussionResume',
+            source.id ? '恢复会话' : label,
+          )
+          restore.title = [
+            label,
+            source.project,
+            source.id || '选择原会话',
+          ].join(' · ')
+          restore.onclick = studio.guard(async () => {
+            await open(row.path)
+            window.inkAgent.resume(source)
+          })
+        }
         b.onclick = studio.guard(() => open(row.path))
         const menu = el('button', r, 'discussionMenu', '···')
         menu.title = '管理讨论稿'
@@ -174,6 +197,12 @@ const discussions = (() => {
         menu.onclick = () => {
           actions.hidden = !actions.hidden
         }
+        el('button', actions, '', '关联会话').onclick = studio.guard(
+          async () => {
+            await open(row.path)
+            window.inkAgent.link(row.path)
+          },
+        )
         for (const [label, fn] of [
           ['重命名', titleDialog],
           ['归档', (t) => archive(t)],

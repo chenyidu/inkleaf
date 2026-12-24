@@ -237,7 +237,7 @@
           <button id="nextPage" title="下一页" aria-label="下一页">›</button>
         </div>
         <button id="syntaxStatus" aria-live="polite" hidden></button>
-        <span id="diskStatus" role="status" hidden>磁盘已变更</span>
+        <button id="diskStatus" title="查看当前编辑与外部文件的差异" hidden>磁盘已变更 · 查看差异</button>
         <select id="encoding" aria-label="字符集" hidden>
           <option hidden></option>
           <option value="open:auto">自动检测</option>
@@ -410,7 +410,7 @@
           </div>
         </div>
         <div class="aiRow">
-          <button id="ccNative" hidden>原生列表</button
+          <button id="ccBind" hidden>关联所选会话</button><button id="ccNative" hidden>原生列表</button
           ><button id="ccCancel">取消</button
           ><button id="ccGo" class="primary">启动会话</button>
         </div>

@@ -196,6 +196,15 @@ function aiNotes() {
     const marker = markers.find((m) => m.item === item)
     if ((item && !marker) || !markers.length) return
     const group = item ? marker.group : markers
+    const unread = group
+      .flatMap(({ item }) => item.replies || [])
+      .filter((r) => r.codex && r.unread)
+    if (unread.length) {
+      for (const r of unread) delete r.unread
+      save(t, items)
+      updateBadge(items)
+      sidebar(t, items)
+    }
     const key = item || 'all'
     if (opened === key) return close()
     preview.hidden = true
@@ -525,11 +534,36 @@ function aiNotes() {
     all.type = 'checkbox'
     label.append('全选')
     const remove = el('button', tools)
+    const copy = el('button', tools, '', '复制审阅指令')
+    const pending = () =>
+      [...selected].filter(
+        (n) => items.includes(n) && reviewStatus(n) === '待处理',
+      )
+    copy.onclick = async () => {
+      const picked = pending()
+      if (!picked.length || t !== current) return
+      const ids = picked.map((item) => (item.reviewId ??= crypto.randomUUID()))
+      if (!t.path) return notice('请先保存文档')
+      try {
+        await call('aiNotes', t.path, items, t.noteIdentity)
+      } catch (e) {
+        return notice(e.message)
+      }
+      if (t !== current) return
+      await call(
+        'copy',
+        window.inkAgent.command('review') +
+          ' 仅处理以下待处理批注 ID，若不匹配请停止。' +
+          ids.join('、'),
+      )
+      notice('已复制 ' + ids.length + ' 条待处理批注的审阅指令')
+    }
     const inputs = []
     function update() {
       const count = selected.size
       all.checked = count === subset.length
       all.indeterminate = count > 0 && !all.checked
+      copy.disabled = !pending().length
       remove.disabled = !count
       remove.textContent = count ? '批量删除 (' + count + ')' : '批量删除'
     }
@@ -569,15 +603,55 @@ function aiNotes() {
       }
     }
   }
+  function updateBadge(items) {
+    const badge = $('nav button[title="批注"]')
+    if (badge) {
+      const count = items.filter((n) => reviewStatus(n) === '待处理').length
+      if (count) badge.dataset.pending = String(count)
+      else delete badge.dataset.pending
+      badge.classList.toggle(
+        'unreadNotes',
+        items.some((n) => n.replies?.some((r) => r.unread)),
+      )
+    }
+  }
   function sidebar(t, items) {
     if (panel !== 4 || !items.length) return
     const scroll = section.scrollTop
     section.replaceChildren()
+    const pending = markers.filter((m) => reviewStatus(m.item) === '待处理')
+    if (pending.length) {
+      const bar = el('div', section, 'noteSteps')
+      el('span', bar, '', '待处理 ' + pending.length)
+      for (const [label, step] of [
+        ['上一个', -1],
+        ['下一个', 1],
+      ]) {
+        el('button', bar, '', label).onclick = () => {
+          const i = pending.findIndex((m) => m.item === opened)
+          const m =
+            pending[
+              i < 0
+                ? step > 0
+                  ? 0
+                  : pending.length - 1
+                : (i + step + pending.length) % pending.length
+            ]
+          readingLayout.jump(t, m.anchor, () => {
+            m.jump?.()
+            close()
+            show(m.item, t, items)
+          })
+        }
+      }
+    }
     const check = bulkControls(section, t, items, items, checked)
     for (const [i, { item, locate, jump, anchor }] of markers.entries()) {
       const wrapper = el('div', section, 'noteRow')
       check(wrapper, item, i)
       const row = el('button', wrapper, 'noteEntry')
+      if (item.replies?.some((r) => r.codex && r.unread))
+        el('strong', row, 'unreadReply', '新回复')
       el(
         'small',
         row,
@@ -695,6 +769,7 @@ function aiNotes() {
       source.markNotes(ranges)
       t.hasNoteMarks = !!ranges.length
     }
+    updateBadge(items)
     if (items.length) sidebar(t, items)
     else if (panel === 4 && section.querySelector('.noteEntry')) list()
     layout()
@@ -779,6 +854,11 @@ function aiNotes() {
     }
     active = current
     checked.clear()
+    const badge = $('nav button[title="批注"]')
+    if (badge) {
+      delete badge.dataset.pending
+      badge.classList.remove('unreadNotes')
+    }
     mode = current?.mode
     close()
     rail.replaceChildren()

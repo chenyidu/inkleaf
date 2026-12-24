@@ -247,7 +247,7 @@ body {
   width: auto;
   margin-left: auto;
 }
-.noteTools button:enabled {
+.noteTools button:first-of-type:enabled {
   color: #db5252;
 }
 .noteRow:has(input:checked) {
@@ -297,3 +297,12 @@ section .noteEntry {
   height: 22px;
   padding: 0 6px;
 }
+
+nav button[title="批注"]{position:relative}
+nav button[data-pending]::after,nav button.unreadNotes::before{position:absolute;right:0;top:0;content:attr(data-pending);background:var(--accent);color:white;font-size:10px;border-radius:10px;padding:1px 4px;line-height:13px}
+nav button.unreadNotes::before{top:auto;bottom:1px;content:'';height:6px;padding:0;width:6px}
+.unreadReply{color:var(--accent);font-size:11px}
+.noteTools{flex-wrap:wrap}
+.noteSteps{display:flex;align-items:center;gap:4px;font-size:12px;padding:6px}.noteSteps span{margin-right:auto}.noteSteps button,.discussionResume{width:auto;flex:none;color:var(--accent);font-size:12px}
+.noteTools button+button:enabled{color:var(--accent)}
+.noteSteps{flex-wrap:wrap}.noteTools button:disabled{opacity:.55}.discussionRow:has(.discussionResume){grid-template-columns:minmax(0,1fr) auto 28px}

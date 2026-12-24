@@ -1,4 +1,5 @@
 function jumpTo(t, anchor) {
+  rememberLocation(t)
   if (usesSource(t)) {
     const anchors = author.anchors(documentValue(t))
     const h = sourceHeadings(t).find(

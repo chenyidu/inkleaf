@@ -549,6 +549,7 @@ window.addEventListener('blur', () => {
 function activate(t) {
   if (!tabs.includes(t)) return
   if (current !== t) {
+    if (tabs.includes(current)) rememberLocation()
     current?.inline?.finish()
     rememberCaret(current)
     flushAuto(current)
@@ -788,6 +789,8 @@ async function mountMarkdown(t, initialMode, top = 0) {
           }
           t.releaseTableToolbar = constrainTableToolbar(v)
           t.body = t.node.querySelector('.vditor-wysiwyg .vditor-reset')
+          const folds = t.folds
+          t.folds = []
           t.syncBlocks = blockPanes(t.body)
           t.syncBlocks()
           t.scroll = t.body
@@ -802,6 +805,12 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.baseline = t.pristineReading ? null : v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
+          if (folds?.length) {
+            t.folds = folds
+            t.restoreFolds = true
+            t.syncBlocks()
+            delete t.restoreFolds
+          }
           if (t.draft != null) {
             t.dirty = true
             drawTabs()
@@ -874,16 +883,26 @@ function openFiles(paths, restore = false) {
             const data = await call('read', p, item.page, restore)
             if (!data) continue
             if (!restore) touch(p)
+            const memory = cfg.views?.[p]
+            const view =
+              memory &&
+              memory.identity === data.noteIdentity &&
+              !item.mode &&
+              !item.reading &&
+              !(typeof item.anchor === 'string' && item.anchor)
+                ? memory
+                : {}
             await create(
               {
                 ...data,
-                mode: item.mode,
+                mode: item.mode ?? view.mode,
+                folds: item.folds ?? view.folds,
                 pinned: item.pinned,
                 caret: item.caret || cfg.carets?.[p],
                 ...indentState(item),
                 reading: !!item.reading,
               },
-              item.top,
+              item.top ?? view.top,
             )
           }
           if (
@@ -1131,7 +1150,19 @@ async function closeTab(t) {
   }
   rememberCaret(t)
   if (t.path) {
-    recentlyClosed.unshift(sessionState(t))
+    const state = sessionState(t)
+    if (t.noteIdentity && !t.review && !t.pages && !t.lazy) {
+      const views = (cfg.views ??= {})
+      delete views[t.path]
+      views[t.path] = {
+        identity: t.noteIdentity,
+        mode: state.mode,
+        top: state.top,
+        folds: t.folds,
+      }
+      if (Object.keys(views).length > 100) delete views[Object.keys(views)[0]]
+    }
+    recentlyClosed.unshift(state)
     recentlyClosed.splice(30)
   }
   removeTab(t)
@@ -1284,6 +1315,46 @@ async function reloadDisk(t, reopen) {
       }
       return
     }
+    if (!t.saving && !t.closing) {
+      const next = await call(
+        'followRename',
+        path,
+        id,
+        tabs.map((x) => x.path),
+      ).catch(() => null)
+      if (next) {
+        if (!tabs.includes(t) || t.path !== path) {
+          call('release', next)
+          return
+        }
+        t.path = next
+        t.name = basename(next)
+        if (t.aiNotesPath === path) t.aiNotesPath = next
+        for (const map of [cfg.groups, cfg.openedAt, cfg.views, cfg.carets]) {
+          if (map && Object.hasOwn(map, path)) {
+            map[next] = map[path]
+            delete map[path]
+          }
+        }
+        const move = (list) => [
+          ...new Set(list.map((x) => (x === path ? next : x))),
+        ]
+        recent = move(recent)
+        stars = move(stars)
+        for (const x of [
+          ...previousLocations,
+          ...nextLocations,
+          ...recentlyClosed,
+        ])
+          if (x.path === path) x.path = next
+        drawTabs()
+        drawTitle()
+        renderNav()
+        schedule()
+        queueReload(t)
+        return
+      }
+    }
     clearTimeout(t.timer)
     if (t === current && !t.external)
       notice('磁盘文件已更改或无法读取。' + error.message)
@@ -1296,7 +1367,42 @@ async function reloadDisk(t, reopen) {
     showSaveState()
   }
 }
+function relocatedPosition(t, after) {
+  if (
+    t !== current ||
+    t.pages ||
+    t.review ||
+    !t.scroll ||
+    (!t.sourceView && t.scroll !== t.body) ||
+    !after ||
+    after.length > 4000000
+  )
+    return
+  const position = readPosition(t, t.scroll)
+  if (!Number.isFinite(position)) return position
+  const before = documentValue(t)
+  if (before.length > 4000000) return
+  const lines = before.split('\n'),
+    start = Math.max(0, Math.floor(position) - 1)
+  for (const delta of [0, 1, -1, 2, -2]) {
+    const line = lines[start + delta]
+    if (!line?.trim()) continue
+    const text = '\n' + after + '\n',
+      key = '\n' + line + '\n',
+      at = text.indexOf(key)
+    if (at >= 0 && text.lastIndexOf(key) === at)
+      return Math.max(
+        1,
+        text.slice(0, at).split('\n').length -
+          delta +
+          position -
+          Math.floor(position),
+      )
+  }
+  return position
+}
 async function applyDisk(t, data) {
+  const anchor = relocatedPosition(t, data.text)
   if (data.noteIdentity !== t.noteIdentity) t.noteEpoch = (t.noteEpoch || 0) + 1
   const searching = t === current && !findBar.hidden
   const focused = t === current && t.sourceBox?.contains(document.activeElement)
@@ -1340,8 +1446,15 @@ async function applyDisk(t, data) {
   if (t.review) loadReview(t, t.review.revision)
   if (selection) t.sourceView?.restoreSelection(selection)
   if (focused) t.sourceView?.focus()
-  t.restoreTop = top
-  restoreScroll(t)
+  if (anchor != null && !t.pages && t === current) {
+    delete t.restoreTop
+    t.position = anchor
+    if (t.language) placePosition(t, t.scroll, anchor)
+    else alignPosition(t)
+  } else {
+    t.restoreTop = top
+    restoreScroll(t)
+  }
   if (t.mode === 'split' && !top) t.body.scrollTop = 0
   if (t === current) {
     reflectMode(t)

@@ -16,7 +16,6 @@ function reopenNote(item) {
     if (r.edits?.length && !r.status) r.status = '已重新讨论'
 }
 function attachReview(load, refresh) {
-  const ids = new WeakMap()
   let inspection
   function inspect(t, items) {
     const doc = documentValue(t)
@@ -25,10 +24,10 @@ function attachReview(load, refresh) {
     for (const [index, item] of items.entries()) {
       const status = reviewStatus(item)
       if (!status) continue
-      if (!ids.has(item)) ids.set(item, crypto.randomUUID())
+      item.reviewId ??= crypto.randomUUID()
       const thread = {
         status,
-        id: ids.get(item),
+        id: item.reviewId,
         quote: item.text,
         at: findQuote(doc, item.text, item.origin),
         comment: item.answer,
@@ -137,7 +136,7 @@ function attachReview(load, refresh) {
         return call('reviewResponse', id, { status: 'awaiting_user_reply' })
       }
       const changes = data.results.map((r) => {
-        const item = items.find((n) => ids.get(n) === r.id)
+        const item = items.find((n) => n.reviewId === r.id)
         if (!item) throw Error('批注已删除')
         return {
           item,
@@ -147,6 +146,7 @@ function attachReview(load, refresh) {
             revision: r.revision,
             batch: data.batch,
             codex: true,
+            unread: true,
             time: Date.now(),
           },
         }
@@ -202,6 +202,9 @@ function proposal(row, t, item, reply, items, valid, refresh) {
         .map((r) => ({ item: n, reply: r })),
     )
   const actions = el('div', row, 'aiRow')
+  el('button', actions, '', '预览修改').onclick = () => apply(false, true)
+  if (batch().length > 1)
+    el('button', actions, '', '预览本批').onclick = () => apply(true, true)
   const accept = el('button', actions, 'primary', '接受并保存')
   const reject = el('button', actions, '', '拒绝')
   reject.onclick = () => {
@@ -214,7 +217,7 @@ function proposal(row, t, item, reply, items, valid, refresh) {
   accept.onclick = () => apply(false)
   if (batch().length > 1)
     el('button', actions, '', '接受本批全部').onclick = () => apply(true)
-  async function apply(all) {
+  async function apply(all, preview = false) {
     if (t.acceptingReview) return
     t.acceptingReview = true
     try {
@@ -248,6 +251,7 @@ function proposal(row, t, item, reply, items, valid, refresh) {
         .flatMap((c) => c.reply.edits)
         .sort((a, b) => a.from - b.from)
       if (
+        !preview &&
         all &&
         !confirm(
           '接受本批 ' +
@@ -259,7 +263,11 @@ function proposal(row, t, item, reply, items, valid, refresh) {
         )
       )
         return
-      if (t.dirty && !confirm('接受后将一并保存当前未保存的编辑，是否继续？'))
+      if (
+        !preview &&
+        t.dirty &&
+        !confirm('接受后将一并保存当前未保存的编辑，是否继续？')
+      )
         return
       const base = documentValue(t)
       let next = base
@@ -267,6 +275,20 @@ function proposal(row, t, item, reply, items, valid, refresh) {
         if (!base.startsWith(before, from))
           throw Error('原文已变更，请重新审阅')
         next = next.slice(0, from) + after + next.slice(from + before.length)
+      }
+      if (preview) {
+        const hash = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(base),
+        )
+        if (
+          Array.from(new Uint8Array(hash), (v) =>
+            v.toString(16).padStart(2, '0'),
+          ).join('') !== reply.revision
+        )
+          throw Error('文档已变化，请重新审阅')
+        check()
+        return previewProposal(base, next)
       }
       const revision = Array.from(
         new Uint8Array(

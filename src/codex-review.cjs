@@ -117,7 +117,12 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
       wc.send('reviewRequest', id, kind, data)
     })
   }
-  async function execute({ name, args }, instance, client, local) {
+  async function execute(
+    { name, args, project, thread },
+    instance,
+    client,
+    local,
+  ) {
     const enabled =
       config.canWrite(
         client === 'session'
@@ -136,7 +141,12 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
     if (name === 'create_draft' || name === 'open_document') {
       let file
       if (name === 'create_draft')
-        file = discussions.create(args.title, args.content)
+        file = discussions.create(args.title, args.content, {
+          harness:
+            client === 'legacy' || client === 'codex' ? 'codex' : 'claude',
+          project: local ? lease.source?.project : project,
+          id: (local && lease.source?.id) || thread,
+        })
       else {
         if (!!args.path === !!args.draftId) throw Error('请指定一个文档')
         file = args.path
@@ -367,8 +377,8 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
     close,
     release,
     available: () => !!server,
-    async acquire(h, temp) {
-      lease = { h, temp, id: randomUUID() }
+    async acquire(h, temp, source) {
+      lease = { h, temp, source, id: randomUUID() }
       try {
         await enable()
         return lease.id

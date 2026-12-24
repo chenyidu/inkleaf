@@ -72,6 +72,41 @@ module.exports = function discussions({
       throw Error('讨论稿已移动或不存在')
     return p
   }
+  function linkFile(p) {
+    const id = vault.historyKey(p)
+    if (!id || !/^[0-9a-f]{64}$/.test(id)) throw Error('无效讨论稿')
+    return path.join(
+      app.getPath('userData'),
+      'agents',
+      'discussions',
+      id + '.json',
+    )
+  }
+  function sourceOf(p) {
+    try {
+      return JSON.parse(fs.readFileSync(linkFile(p), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  function link(p, source) {
+    checked(p)
+    if (
+      !['codex', 'claude'].includes(source?.harness) ||
+      !path.isAbsolute(source.project || '') ||
+      /^[\\/]{2}/.test(source.project)
+    )
+      return
+    const file = linkFile(p)
+    const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source.id)
+      ? source.id
+      : ''
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ harness: source.harness, project: source.project, id }),
+    )
+  }
   function list() {
     checkDir()
     return fs
@@ -87,6 +122,7 @@ module.exports = function discussions({
                 title: f.name.slice(0, -3),
                 time: stat.mtimeMs,
                 id: f.name,
+                source: sourceOf(p),
               },
             ]
           : []
@@ -98,12 +134,18 @@ module.exports = function discussions({
     if (!item) throw Error('请重新获取讨论稿列表')
     return checked(item.path)
   }
-  function create(title, content) {
+  function create(title, content, source) {
     checkDir()
     const name = titleOf(title),
       p = path.join(dir, name + '.md')
     if (fs.existsSync(p)) throw Error('同名讨论稿已存在，请打开原稿或更换标题')
     writeNew(p, markdown(content))
+    if (source)
+      try {
+        link(p, source)
+      } catch {
+        /* A missing link must not duplicate a draft. */
+      }
     return p
   }
   function unchanged(p) {
@@ -167,6 +209,8 @@ module.exports = function discussions({
     formal,
     methods: {
       discussionList: list,
+      discussionLink: (p, h, id, project) =>
+        link(p, { harness: h, id, project }),
       discussionCreate: create,
       discussionRename: rename,
       discussionArchive: archive,

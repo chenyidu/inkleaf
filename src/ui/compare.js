@@ -651,11 +651,35 @@ function showHistory(t, r) {
   return r.body
 }
 // One scroll container keeps both columns aligned even across inserted lines and wraps.
-function showSplit(r) {
-  const header = el('div', surface, 'pairHeading')
+function previewProposal(base, next) {
+  const d = el('dialog', document.body, 'proposalPreview')
+  try {
+    const bar = el('div', d, 'aiRow')
+    el('strong', bar, '', '修改预览 · 尚未写入文件')
+    el('button', bar, '', '关闭').onclick = () => d.close()
+    d.onclose = () => d.remove()
+    const r = {
+      text: next,
+      viewText: base,
+      viewLabel: '当前正文',
+      label: '接受后',
+      index: -1,
+    }
+    prepareSplit(r)
+    const rows = showSplit(r, d)
+    d.showModal()
+    rows.querySelector('.delta')?.scrollIntoView({ block: 'center' })
+    rows.focus()
+  } catch (e) {
+    d.remove()
+    throw e
+  }
+}
+function showSplit(r, host = surface) {
+  const header = el('div', host, 'pairHeading')
   el('strong', header, '', '查看 · ' + r.viewLabel).title = viewSelect.title
   el('strong', header, '', '对比 · ' + r.label).title = baseSelect.title
-  const rows = el('div', surface, 'pairRows')
+  const rows = el('div', host, 'pairRows')
   rows.tabIndex = 0
   r.hunks = []
   let offset = 0,

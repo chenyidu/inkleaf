@@ -474,3 +474,8 @@
 #reviewSurface.snapshot .vditor-reset > p:empty {
   min-height: 1lh;
 }
+
+.proposalPreview[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr);width:92vw;height:84vh;background:var(--panel);color:var(--fg);padding:12px;border:1px solid var(--line);border-radius:9px}
+.proposalPreview .aiRow{padding-bottom:10px}
+.proposalPreview::backdrop{background:#0004}
+#diskStatus{cursor:pointer;color:var(--accent)}

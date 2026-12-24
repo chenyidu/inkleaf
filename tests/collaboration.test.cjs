@@ -205,10 +205,36 @@ assert.throws(
     await create(0, 4, 7, '修改第一处')
     await create(1, 0, 4, '修改第二处')
     await create(0, 0, 2, '')
+    await p.waitForSelector('nav button[data-pending="2"]')
+    await p.waitForSelector('.noteSteps:has-text("待处理 2")')
+    await p.check('section .noteTools input')
+    assert(
+      await p.isEnabled('section .noteTools button:has-text("复制审阅指令")'),
+    )
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = (text) => {
+        global.reviewCopy = text
+      }
+    })
+    await p.locator('section .noteRow:has-text("修改第二处") input').uncheck()
+    await p.click('section .noteTools button:has-text("复制审阅指令")')
+    await p.waitForFunction(() =>
+      document.body.innerText.includes('已复制 1 条待处理批注'),
+    )
+    const command = await app.evaluate(() => global.reviewCopy)
+    assert.match(command, /^\$inkleaf-review /)
+    await p.check('section .noteTools input')
+    await p.uncheck('section .noteTools input')
     child = spawn(
       process.execPath,
       [path.join(profile, 'agents', 'mcp', 'codex.cjs')],
-      { stdio: ['pipe', 'pipe', 'inherit'] },
+      {
+        stdio: ['pipe', 'pipe', 'inherit'],
+        env: {
+          ...process.env,
+          CODEX_THREAD_ID: '12345678-0000-4000-8000-000000000000',
+        },
+      },
     )
     const lines = require('node:readline')
       .createInterface({ input: child.stdout })
@@ -246,6 +272,8 @@ assert.throws(
     }
     const { snapshot, comments } = await tool('list_comments')
     assert.equal(comments.length, 2)
+    for (const c of comments)
+      assert.equal(command.includes(c.id), c.comment === '修改第一处')
     assert.equal(
       (await tool('list_comments', { latest: true })).comments[0].comment,
       '修改第二处',
@@ -268,9 +296,20 @@ assert.throws(
     await tool('submit_batch_review', { snapshot, reviews }, true)
     assert.equal((await tool('list_comments')).comments.length, 0)
     assert.equal(fs.readFileSync(file, 'utf8'), original)
+    await p.waitForSelector('.unreadReply')
     for (const [i, value] of ['第一处的新描述', '另一个描述'].entries()) {
       await p.locator('.noteEntry:has-text("待确认")').first().click()
-      if (!i) await p.getByText('接受本批全部', { exact: true }).waitFor()
+      if (!i) {
+        await p.getByText('接受本批全部', { exact: true }).waitFor()
+        await p.getByText('预览本批', { exact: true }).click()
+        await p.waitForSelector('.proposalPreview .pairRow.delta')
+        assert.equal(
+          await p.locator('.proposalPreview .restoreHunk').count(),
+          0,
+        )
+        assert.equal(fs.readFileSync(file, 'utf8'), original)
+        await p.click('.proposalPreview button')
+      }
       await p.getByText('接受并保存', { exact: true }).click()
       await p.waitForFunction((v) => current.savedText.includes(v), value)
       await p.keyboard.press('Escape')
@@ -370,6 +409,18 @@ assert.throws(
     await p.fill('.discussionDialog input', '方案讨论')
     await p.click('.discussionDialog .primary')
     await p.waitForSelector('.discussionTitle:has-text("方案讨论")')
+    assert.match(
+      await p.locator('.discussionResume').getAttribute('title'),
+      /Codex.*12345678-/,
+    )
+    await p.click('.discussionResume')
+    await p.waitForSelector('#ccStatus:has-text("未找到原会话")')
+    assert.equal(
+      await p.inputValue('#ccQuery'),
+      '12345678-0000-4000-8000-000000000000',
+    )
+    assert(await p.isDisabled('#ccGo'))
+    await p.click('#ccHide')
     assert.equal(
       await p.evaluate(
         async () =>

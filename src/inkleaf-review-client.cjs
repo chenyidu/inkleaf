@@ -108,6 +108,16 @@ async function request(name, args) {
       name,
       args,
       session: process.env.INKLEAF_SESSION_ID,
+      ...(name === 'create_draft'
+        ? {
+            project: process.cwd(),
+            thread:
+              path.basename(__filename) === 'codex.cjs' ||
+              path.basename(__filename) === 'inkleaf-review-client.cjs'
+                ? process.env.CODEX_THREAD_ID
+                : process.env.CLAUDE_CODE_SESSION_ID,
+          }
+        : {}),
     }),
     signal: AbortSignal.timeout(22000),
   })

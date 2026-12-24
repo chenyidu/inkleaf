@@ -6,6 +6,7 @@ function sessionState(t) {
   return {
     path: t.path,
     ...indentState(t),
+    folds: t.folds,
     page: t.page,
     caret: t.caret,
     pinned: t.pinned,
@@ -111,6 +112,7 @@ function loadTab(t) {
         {
           ...file,
           mode: meta.mode,
+          folds: meta.folds,
           pinned: t.pinned,
           caret: meta.caret || cfg.carets?.[t.path],
           ...indentState(meta),
