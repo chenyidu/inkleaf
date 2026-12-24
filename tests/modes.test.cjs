@@ -30,10 +30,22 @@ async function start() {
   )
 }
 async function stop() {
-  const closed = app.waitForEvent('close', { timeout: 12000 })
-  await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
-  await closed
+  // Exercise the normal InkLeaf window shutdown after persisting the fixture.
+  // Calling app.exit() inside the debugger can block the same connection.
+  const instance = app
   app = null
+  await Promise.all([
+    instance.waitForEvent('close', { timeout: 12000 }),
+    p
+      .evaluate(() => call('action', 'exit'))
+      .catch((error) => {
+        if (
+          !p.isClosed() &&
+          !/target.*closed|context was destroyed/i.test(error.message)
+        )
+          throw error
+      }),
+  ])
 }
 ;(async () => {
   await start()

@@ -146,6 +146,110 @@ function aiNotes() {
   const preview = el('div', document.body, 'notePeek')
   preview.hidden = true
   let opened, frame
+  const cursor = new WeakMap()
+  let ordered = []
+  function updateCounter(t) {
+    const all = rail.querySelector('.aiNoteAll')
+    if (!all) return
+    const i = ordered.findIndex((m) => m.item === cursor.get(t))
+    all.textContent = '批注 ' + (i < 0 ? '' : i + 1 + '/') + ordered.length
+  }
+  function visit(t, items, m) {
+    if (!m || current !== t) return
+    cursor.set(t, m.item)
+    updateCounter(t)
+    readingLayout.jump(t, m.anchor, () => {
+      if (
+        current !== t ||
+        t.review ||
+        cursor.get(t) !== m.item ||
+        !items.includes(m.item)
+      )
+        return
+      m.jump?.()
+      close()
+      show(m.item, t, items)
+    })
+  }
+  function stepNote(t, items, list, step) {
+    const i = list.findIndex((m) => m.item === cursor.get(t))
+    const start = i < 0 && step < 0 ? 0 : i
+    visit(t, items, list[(start + step + list.length) % list.length])
+  }
+  const filters = new WeakMap()
+  const filterNames = ['全部', '待处理', '待确认', '已解决', '仅高亮']
+  function matches(item, filter) {
+    if (filter === '全部') return true
+    if (filter === '仅高亮')
+      return item.manual && !item.answer && !item.replies?.length
+    return reviewStatus(item) === filter
+  }
+  function followRow(t, items) {
+    if (t !== current || panel !== 4 || !cfg.show) return
+    const item = cursor.get(t)
+    if (
+      item &&
+      items.includes(item) &&
+      !matches(item, filters.get(t) || '全部')
+    ) {
+      filters.delete(t)
+      checked.clear()
+      sidebar(t, items)
+    }
+    const n = ordered.findIndex((m) => m.item === item)
+    const row = section.querySelector('.noteEntry[data-index="' + n + '"]')
+    const previous = section.querySelector('.noteEntry[aria-current]')
+    if (previous !== row) previous?.removeAttribute('aria-current')
+    if (!row) return
+    row.setAttribute('aria-current', 'true')
+    const top = section
+      .querySelector('.noteHeader')
+      .getBoundingClientRect().bottom
+    const bottom = section.getBoundingClientRect().bottom
+    const rect = row.getBoundingClientRect()
+    if (rect.top < top || rect.height > bottom - top)
+      section.scrollTop += rect.top - top
+    else if (rect.bottom > bottom) section.scrollTop += rect.bottom - bottom
+  }
+  function openList(t, items) {
+    if (current !== t) return
+    close()
+    if (document.body.classList.contains('fullscreen')) $('#leaveFull').click()
+    if (!$('#claudePanel').hidden && matchMedia('(max-width: 960px)').matches)
+      $('#ccHide').click()
+    if (!cfg.show) $('#side').click()
+    if (panel !== 4) {
+      panel = 4
+      renderNav()
+    }
+    if (filters.has(t) && (!cursor.get(t) || !items.includes(cursor.get(t)))) {
+      filters.delete(t)
+      checked.clear()
+    }
+    sidebar(t, items)
+    followRow(t, items)
+  }
+  function navigation(t, items) {
+    ordered = [...markers].sort((a, b) => a.offset - b.offset)
+    const bar = el('div', rail, 'noteNav')
+    for (const [step, label] of [
+      [-1, '上一条批注'],
+      [0, '打开左侧批注列表'],
+      [1, '下一条批注'],
+    ]) {
+      const b = el(
+        'button',
+        bar,
+        step ? 'noteArrow' : 'aiNoteAll',
+        step < 0 ? '‹' : step > 0 ? '›' : '',
+      )
+      b.title = label
+      b.setAttribute('aria-label', label)
+      b.onclick = () =>
+        step ? stepNote(t, items, ordered, step) : openList(t, items)
+    }
+    updateCounter(t)
+  }
   async function load(t) {
     if (!t || t.home || t.lazy || t.pages) return
     if (
@@ -194,8 +298,10 @@ function aiNotes() {
   }
   function show(item, t, items) {
     const marker = markers.find((m) => m.item === item)
-    if ((item && !marker) || !markers.length) return
-    const group = item ? marker.group : markers
+    if (!marker) return
+    cursor.set(t, item)
+    updateCounter(t)
+    const group = marker.group
     const unread = group
       .flatMap(({ item }) => item.replies || [])
       .filter((r) => r.codex && r.unread)
@@ -205,36 +311,27 @@ function aiNotes() {
       updateBadge(items)
       sidebar(t, items)
     }
-    const key = item || 'all'
-    if (opened === key) return close()
+    followRow(t, items)
+    if (opened === item) return close()
     preview.hidden = true
-    opened = key
+    opened = item
     card.replaceChildren()
     const head = el('div', card, 'aiRow')
     const multi = group.length > 1
     const first = group[0].item
     const title = multi
-      ? (item ? '此处批注' : '全部批注') + ' · ' + group.length
+      ? '此处批注' + ' · ' + group.length
       : noteKind(first) + (first.text && !group[0].locate ? ' · 未定位' : '')
     el('strong', head, '', title)
     el('button', head, '', '收起').onclick = close
-    const check = multi
-      ? bulkControls(
-          card,
-          t,
-          items,
-          group.map((m) => m.item),
-          new Set(),
-        )
-      : null
     const body = el('div', card, 'aiNoteBody')
     for (const [i, m] of group.entries()) {
       if (m.item.text && group[i - 1]?.key !== m.key)
         el('blockquote', body, '', m.item.visible || m.item.text)
       const record = el('div', body, 'noteRecord')
+      if (m.item === item && multi) record.classList.add('activeNote')
       if (multi) {
-        const label = el('label', record, 'noteChoice')
-        check(label, m.item, i)
+        const label = el('div', record, 'noteKind')
         label.append(
           noteKind(m.item) + (m.item.text && !m.locate ? ' · 未定位' : ''),
         )
@@ -243,6 +340,12 @@ function aiNotes() {
     }
     card.hidden = false
     place()
+    const target = body.querySelector('.activeNote')
+    if (target)
+      body.scrollTop +=
+        target.getBoundingClientRect().top -
+        body.getBoundingClientRect().top -
+        6
   }
   function confirmRemoval(selected) {
     const replies = selected.reduce(
@@ -264,7 +367,7 @@ function aiNotes() {
     if (opened) {
       const key = opened
       close()
-      show(key === 'all' ? null : key, t, items)
+      show(key, t, items)
     }
     schedule()
   }
@@ -416,7 +519,7 @@ function aiNotes() {
     const box = $('#work').getBoundingClientRect()
     const anchor = button.getBoundingClientRect()
     const viewport = rail.getBoundingClientRect()
-    popup.style.maxHeight = Math.max(100, viewport.height - 24) + 'px'
+    popup.style.maxHeight = Math.max(100, viewport.height - 46) + 'px'
     popup.style.maxWidth = Math.min(360, box.width - 50) + 'px'
     if (popup === card) popup.style.width = popup.style.maxWidth
     const width = popup.offsetWidth,
@@ -430,7 +533,7 @@ function aiNotes() {
         : anchor.top - height - 6
     popup.style.left = Math.max(box.left + 6, left) + 'px'
     popup.style.top =
-      Math.max(viewport.top + 6, Math.min(top, viewport.bottom - height - 6)) +
+      Math.max(viewport.top + 34, Math.min(top, viewport.bottom - height - 6)) +
       'px'
   }
   function create(snap = noteSelection(), highlight = false) {
@@ -527,7 +630,8 @@ function aiNotes() {
     el('p', section, '', '选中文字，右键添加批注或仅高亮')
     load(t).catch((e) => notice(e.message))
   }
-  function bulkControls(parent, t, items, subset, selected) {
+  function bulkControls(parent, t, items, subset) {
+    const selected = checked
     const tools = el('div', parent, 'noteTools')
     const label = el('label', tools)
     const all = el('input', label)
@@ -582,7 +686,6 @@ function aiNotes() {
       close()
       for (let i = items.length - 1; i >= 0; i--)
         if (selected.has(items[i])) {
-          checked.delete(items[i])
           items.splice(i, 1)
         }
       selected.clear()
@@ -616,40 +719,59 @@ function aiNotes() {
     }
   }
   function sidebar(t, items) {
-    if (panel !== 4 || !items.length) return
+    if (panel !== 4 || t !== current || !items.length) return
     const scroll = section.scrollTop
     section.replaceChildren()
-    const pending = markers.filter((m) => reviewStatus(m.item) === '待处理')
+    const filter = filters.get(t) || '全部'
+    const header = el('div', section, 'noteHeader')
+    const select = el('select', header, 'noteFilter')
+    select.setAttribute('aria-label', '筛选批注')
+    for (const name of filterNames) {
+      const count = ordered.filter((m) => matches(m.item, name)).length
+      select.add(new Option(name + ' (' + count + ')', name))
+    }
+    select.value = filter
+    select.onchange = () => {
+      filters.set(t, select.value)
+      checked.clear()
+      close()
+      section.scrollTop = 0
+      sidebar(t, items)
+      section.querySelector('.noteFilter')?.focus({ preventScroll: true })
+    }
+    const visible = ordered.filter((m) => matches(m.item, filter))
+    const shown = new Set(visible.map((m) => m.item))
+    for (const item of checked) if (!shown.has(item)) checked.delete(item)
+    const pending = visible.filter((m) => reviewStatus(m.item) === '待处理')
     if (pending.length) {
-      const bar = el('div', section, 'noteSteps')
+      const bar = el('div', header, 'noteSteps')
       el('span', bar, '', '待处理 ' + pending.length)
       for (const [label, step] of [
         ['上一个', -1],
         ['下一个', 1],
       ]) {
-        el('button', bar, '', label).onclick = () => {
-          const i = pending.findIndex((m) => m.item === opened)
-          const m =
-            pending[
-              i < 0
-                ? step > 0
-                  ? 0
-                  : pending.length - 1
-                : (i + step + pending.length) % pending.length
-            ]
-          readingLayout.jump(t, m.anchor, () => {
-            m.jump?.()
-            close()
-            show(m.item, t, items)
-          })
-        }
+        el('button', bar, '', label).onclick = () =>
+          stepNote(t, items, pending, step)
       }
     }
-    const check = bulkControls(section, t, items, items, checked)
-    for (const [i, { item, locate, jump, anchor }] of markers.entries()) {
+    if (!visible.length) {
+      el('p', section, '', '暂无符合条件的批注')
+      return
+    }
+    const check = bulkControls(
+      header,
+      t,
+      items,
+      visible.map((m) => m.item),
+    )
+    for (const [i, m] of ordered.entries()) {
+      const { item, locate } = m
+      if (!shown.has(item)) continue
       const wrapper = el('div', section, 'noteRow')
       check(wrapper, item, i)
       const row = el('button', wrapper, 'noteEntry')
+      row.dataset.index = i
+      if (cursor.get(t) === item) row.setAttribute('aria-current', 'true')
       if (item.replies?.some((r) => r.codex && r.unread))
         el('strong', row, 'unreadReply', '新回复')
       el(
@@ -668,12 +790,7 @@ function aiNotes() {
       )
       if (item.text) el('span', row, '', item.visible || item.text)
       if (item.answer) el('div', row, '', item.answer)
-      row.onclick = () =>
-        readingLayout.jump(t, anchor, () => {
-          jump?.()
-          close()
-          show(item, t, items)
-        })
+      row.onclick = () => visit(t, items, m)
     }
     section.scrollTop = scroll
   }
@@ -682,6 +799,7 @@ function aiNotes() {
     const t = current
     preview.hidden = true
     rail.replaceChildren()
+    ordered = []
     markers = []
     CSS.highlights.delete('readingNotes')
     if (!hasDocument(t) || t.review || t.pages || !t.aiNotes) return
@@ -695,11 +813,6 @@ function aiNotes() {
     const source = usesSource(t) ? t.sourceView : null
     const ranges = []
     const marks = new Highlight()
-    if (items.length) {
-      const all = el('button', rail, 'aiNoteAll', '批注 ' + items.length)
-      all.title = '查看全部批注'
-      all.onclick = () => show(null, t, items)
-    }
     const index =
       items.length && t.body && t.mode !== 'source' ? noteIndex(t.body) : null
     const text = source && items.length ? source.text() : ''
@@ -708,6 +821,7 @@ function aiNotes() {
       let locate,
         anchor,
         jump,
+        offset = Infinity,
         key = item
       if (item.text && source) {
         const from =
@@ -715,6 +829,7 @@ function aiNotes() {
             ? item.at
             : findQuote(text, item.text, item.origin || item.visual)
         if (from >= 0) {
+          offset = from
           key = 'source:' + from + ':' + item.text.length
           if (item.manual) ranges.push({ from, to: from + item.text.length })
           locate = () => source.rangeBox(from, from)
@@ -728,6 +843,7 @@ function aiNotes() {
           const range = index.range(at, needle.length)
           if (item.manual) marks.add(range)
           if (!locate || t.mode === 'split') {
+            if (!Number.isFinite(offset)) offset = at
             key = 'body:' + at + ':' + needle.length
             anchor = range
             locate = () => range.getClientRects()[0]
@@ -746,7 +862,16 @@ function aiNotes() {
       // Group by resolved range, never by the quote alone.
       const group = groups.get(key) || []
       groups.set(key, group)
-      const marker = { item, locate, jump, anchor, key, group, exact: group }
+      const marker = {
+        item,
+        offset,
+        locate,
+        jump,
+        anchor,
+        key,
+        group,
+        exact: group,
+      }
       markers.push(marker)
       group.push(marker)
       if (group.length > 1) continue
@@ -764,6 +889,7 @@ function aiNotes() {
       }
       button.onpointerleave = () => (preview.hidden = true)
     }
+    if (items.length) navigation(t, items)
     if (marks.size) CSS.highlights.set('readingNotes', marks)
     if (source && (ranges.length || t.hasNoteMarks)) {
       source.markNotes(ranges)
@@ -771,7 +897,10 @@ function aiNotes() {
     }
     updateBadge(items)
     if (items.length) sidebar(t, items)
-    else if (panel === 4 && section.querySelector('.noteEntry')) list()
+    else if (panel === 4 && section.querySelector('.noteHeader')) {
+      filters.delete(t)
+      list()
+    }
     layout()
   }
   function layout() {
@@ -854,6 +983,7 @@ function aiNotes() {
     }
     active = current
     checked.clear()
+    ordered = []
     const badge = $('nav button[title="批注"]')
     if (badge) {
       delete badge.dataset.pending

@@ -39,3 +39,9 @@
 
 - 会话 ID 来自明确启动参数、客户端环境或用户选择。缺失时只按目录筛选，禁止猜测最近会话或自动执行。讨论稿关联按 vault.historyKey 存储在用户数据 agents/discussions，不能写入正文、归档或对外列出的草稿。测试需覆盖改名。
 - reviewId 是稳定的审阅选择标识，批量复制只带选中的待处理 ID，不是权限隔离。未读标志不得影响快照。预览复用 prepareSplit、showSplit 的只读宿主，必须校验正文摘要，不能写基线。接受仍经 reviewBaseline 验证磁盘和正文。回归使用 collaboration、notes 和独立 Claude 终端联调。
+
+## 结构性修改的审阅分流
+
+- 两份模板由 review-config.cjs 分发给 Codex、Claude Code 和临时插件。审阅按影响范围分流，结构性批注短答且 edits 为空，完整方案只进同主题讨论稿。当前已有 draftId 时原地迭代。Skill 是行为指引，MCP 不按字数截断回复。
+- list_drafts 不切换文档，create_draft 和 open_document 会切换活动文档。先核对写作能力和同主题稿，读取所需原文并准备内容，再提交一次原文回复，最后打开稿件。非讨论稿无待处理批注后不能再调用 get_document。两步非原子，失败时核对是否已创建，不重复提交。切换后使用目标稿自己的 snapshot，每次 add_comment 后重新取快照。
+- collaboration 回归覆盖短答无 edits、原文件字节不变、旧快照拒绝、提问回复与复用。协议测试不等同于真实模型遵循率验证。

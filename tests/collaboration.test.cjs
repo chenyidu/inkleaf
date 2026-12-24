@@ -297,6 +297,8 @@ assert.throws(
     assert.equal((await tool('list_comments')).comments.length, 0)
     assert.equal(fs.readFileSync(file, 'utf8'), original)
     await p.waitForSelector('.unreadReply')
+    await p.selectOption('.noteFilter', '待确认')
+    assert.equal(await p.locator('.noteEntry').count(), 2)
     for (const [i, value] of ['第一处的新描述', '另一个描述'].entries()) {
       await p.locator('.noteEntry:has-text("待确认")').first().click()
       if (!i) {
@@ -325,6 +327,9 @@ assert.throws(
       )
     })
     assert.deepEqual(baselines, [original])
+    await p.selectOption('.noteFilter', '已解决')
+    assert.equal(await p.locator('.noteEntry').count(), 2)
+    await p.selectOption('.noteFilter', '全部')
     await p.locator('.noteEntry:has-text("已解决")').first().click()
     await p.getByText('重新打开', { exact: true }).click()
     const next = await tool('list_comments')
@@ -366,13 +371,38 @@ assert.throws(
       '.agents/skills/inkleaf-writing/SKILL.md',
     )
     assert.match(fs.readFileSync(writingSkill, 'utf8'), /create_draft/)
-    const content = '# 技术讨论\n\n缓存策略待定。'
+    // A structural proposal travels in a draft, never in the original reply.
+    const sourceBefore = fs.readFileSync(file)
+    await create(0, 2, 4, '合并两节并讨论缓存策略')
+    const structure = await tool('list_comments')
+    assert.equal(structure.comments.length, 1)
+    assert.equal(
+      (await tool('get_active_document')).snapshot,
+      structure.snapshot,
+    )
+    await tool('get_document', { snapshot: structure.snapshot })
+    assert.equal((await tool('list_drafts')).length, 0)
+    const content = '# 技术讨论\n\n## 合并后的流程\n\n缓存策略待定。'
+    const reply = '建议合并两节，后续在《技术讨论》中确认。'
+    await tool('submit_batch_review', {
+      snapshot: structure.snapshot,
+      reviews: [{ id: structure.comments[0].id, reply, edits: [] }],
+    })
+    const savedReply = await p.evaluate(async () =>
+      (await call('aiNotes', current.path)).at(-1).replies.at(-1),
+    )
+    assert.equal(savedReply.text, reply)
+    assert.deepEqual(savedReply.edits, [])
+    assert.equal((await tool('list_comments')).comments.length, 0)
     await tool('create_draft', { title: '../禁止', content }, true)
     const draft = await tool('create_draft', { title: '技术讨论', content })
     assert.equal(draft.draftId, '技术讨论.md')
     assert.equal((await tool('list_drafts')).length, 1)
     await tool('create_draft', { title: '技术讨论', content }, true)
     const active = await tool('get_active_document')
+    assert.equal(active.draftId, draft.draftId)
+    await tool('get_document', { snapshot: structure.snapshot }, true)
+    assert.deepEqual(fs.readFileSync(file), sourceBefore)
     assert.equal(
       await tool('get_document', { snapshot: active.snapshot }),
       content,
@@ -430,7 +460,10 @@ assert.throws(
       1,
     )
     await tool('open_document', { path: file })
+    assert.deepEqual(fs.readFileSync(file), sourceBefore)
+    assert.equal((await tool('list_comments')).comments.length, 0)
     await tool('open_document', { draftId: '方案讨论.md' })
+    assert.equal((await tool('list_drafts')).length, 1)
     assert.equal((await tool('list_comments')).comments.length, 1)
     const renamed = await tool('get_active_document')
     const target = path.join(root, '正式文档.md')

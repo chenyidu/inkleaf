@@ -72,13 +72,28 @@ body {
 #work:has(.aiNoteMark) .docPane[data-mode='source']:not(.textFile) .cm-line {
   padding-right: 44px;
 }
-.aiNoteRail .aiNoteAll {
+.aiNoteRail .noteNav {
+  position: absolute;
+  right: 0;
   top: 2px;
-  width: 26px;
-  height: 30px;
-  padding: 0;
-  line-height: 13px;
-  white-space: normal;
+  display: flex;
+  background: var(--panel);
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--line);
+  white-space: nowrap;
+}
+.aiNoteRail .noteNav button {
+  position: static;
+  border: none;
+  height: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.noteNav .noteArrow { width: 26px; font-size: 19px }
+.aiNoteRail .noteNav button:hover { background: var(--hover) }
+.noteRecord.activeNote {
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--active);
+  padding-left: 8px;
 }
 .aiNoteCard {
   display: flex;
@@ -93,10 +108,6 @@ body {
   overflow-wrap: anywhere;
   user-select: text;
   line-height: 1.7;
-}
-.aiNoteCard .noteTools {
-  position: static;
-  padding: 0 0 6px;
 }
 .noteRecord + .noteRecord {
   margin-top: 8px;
@@ -127,13 +138,12 @@ body {
 .aiNoteCard .noteActions {
   flex-wrap: wrap;
 }
-.noteChoice {
+.noteKind {
   display: flex;
   align-items: center;
   gap: 5px;
   color: var(--muted);
   font-size: 12px;
-  cursor: pointer;
   margin-bottom: 4px;
 }
 .aiNoteCard .aiRow {
@@ -221,21 +231,36 @@ body {
   align-items: center;
   gap: 5px;
 }
-.noteTools {
+.noteHeader {
   position: sticky;
   top: -11px;
   z-index: 1;
   background: var(--panel);
-  padding: 5px 0;
+  padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
+.noteFilter {
+  width: 100%;
+  height: 30px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 5px;
+  padding-inline: 6px;
+  margin-bottom: 4px;
+}
+.noteRow:has([aria-current="true"]) {
+  background: var(--active);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.noteEntry[aria-current="true"] small { color: var(--accent) }
 .noteTools label {
   display: flex;
   align-items: center;
   gap: 5px;
   cursor: pointer;
 }
-:is(.noteTools, .noteRow, .noteChoice) input[type='checkbox'] {
+:is(.noteTools, .noteRow) input[type='checkbox'] {
   flex: none;
   margin: 0 2px;
   width: 14px;
