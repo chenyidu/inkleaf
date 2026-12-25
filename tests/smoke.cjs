@@ -33,6 +33,9 @@ async function launch(args) {
     timeout: 12000,
   })
   page = await app.firstWindow()
+  // Match the default desktop layout even on a 1024-wide CI runner.
+  // The slider and the minimum split-pane width depend on the viewport.
+  await page.setViewportSize({ width: 1260, height: 850 })
   page.setDefaultTimeout(5000)
   page.on('pageerror', (e) => {
     errors.push(e.message)
