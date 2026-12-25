@@ -209,15 +209,21 @@ const original = fs.readFileSync(md)
       [custom, noext].sort(),
     )
     await p.evaluate(
-      (id) =>
-        call('applyBatch', id, [
-          [0, [0]],
-          [1, [0]],
-        ]),
+      async (id) =>
+        call(
+          'finishBatch',
+          await call('applyBatch', id, [
+            [0, [0]],
+            [1, [0]],
+          ]),
+          true,
+        ),
       batch.id,
     )
     assert.equal(fs.readFileSync(custom, 'utf8'), '\ufeffreplaced\r\n')
-    await p.evaluate(() => call('undoBatch'))
+    await p.evaluate(async () =>
+      call('finishBatch', await call('undoBatch'), true),
+    )
     assert.equal(fs.readFileSync(custom, 'utf8'), '\ufeffbatchToken\r\n')
     for (const file of [bat, noext, dotfile, custom]) {
       await open(file)

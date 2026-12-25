@@ -1,6 +1,5 @@
 const fs = require('node:fs/promises'),
-  path = require('node:path'),
-  os = require('node:os')
+  path = require('node:path')
 const session = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.jsonl$/i
 // Claude's local format is optional. Read bounded edges only; never return a transcript.
 async function summary(row) {
@@ -70,12 +69,7 @@ async function summary(row) {
     await fd?.close()
   }
 }
-module.exports = async function history(
-  cwd,
-  all,
-  home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
-  harness = 'claude',
-) {
+async function catalog(home, harness) {
   const codex = harness === 'codex'
   const root = path.join(home, codex ? 'sessions' : 'projects')
   const entries = async (dir) =>
@@ -131,12 +125,60 @@ module.exports = async function history(
     }
   }
   await scan(root, codex ? 3 : 1)
-  files.sort((a, b) => b.time - a.time)
-  const rows = []
-  for (let i = 0; i < files.length && rows.length < 300; i += 8) {
-    for (const item of await Promise.all(files.slice(i, i + 8).map(summary))) {
-      if (item && (all || !path.relative(cwd, item.project))) rows.push(item)
+  files.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id))
+  return { files, busy }
+}
+
+// Keep one snapshot per open history panel. Scan summaries eight at a time
+// and stop after one extra match. Changing the query cancels obsolete reads.
+module.exports = function historyReader() {
+  let snapshot,
+    generation = 0,
+    key
+  return async function search(cwd, all, home, harness, options = {}) {
+    const { query = '', offset = 0, refresh = false } = options
+    if (
+      typeof query !== 'string' ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      typeof refresh !== 'boolean'
+    )
+      throw Error('历史会话查询参数无效')
+    const token = ++generation
+    const source = JSON.stringify([home, harness])
+    if (!snapshot || refresh || key !== source) {
+      key = source
+      snapshot = catalog(home, harness)
     }
+    const { files, busy } = await snapshot
+    const term = query.trim().toLowerCase()
+    const words = term.split(/\s+/)
+    const exact = session.test(term + '.jsonl')
+    const rows = []
+    let skip = offset
+    const candidates = exact
+      ? files.filter((f) => f.id.toLowerCase() === term)
+      : files
+    for (let i = 0; i < candidates.length; i += 8) {
+      if (generation !== token) return
+      const batch = candidates.slice(i, i + 8)
+      const items = await Promise.all(batch.map((f) => (f.item ??= summary(f))))
+      for (const item of items) {
+        if (!item || (!all && path.relative(cwd, item.project))) continue
+        if (term && !exact) {
+          const text = [item.title, item.project, item.id]
+            .join(' ')
+            .toLowerCase()
+          if (!words.every((word) => text.includes(word))) continue
+        }
+        if (skip) {
+          skip--
+          continue
+        }
+        if (rows.length === 50) return { rows, more: true }
+        rows.push({ ...item, busy: busy.has(item.id) })
+      }
+    }
+    if (generation === token) return { rows, more: false }
   }
-  return rows.slice(0, 300).map((row) => ({ ...row, busy: busy.has(row.id) }))
 }

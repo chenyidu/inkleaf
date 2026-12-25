@@ -51,33 +51,71 @@ const tools = [
   {
     name: 'list_comments',
     description:
-      'Read pending human comments on the active InkLeaf file. Optional latest limits to newest. Returns a snapshot ID.',
-    inputSchema: object({ latest: { type: 'boolean' } }, []),
+      'Default: pending comments and newly resolved discussions (awaitingChange=true) and snapshot of active file. For explicit multi-file requests, pass scope to page through summaries. Then pass documentId alone per file to get full actionable discussions and its snapshot. Never infer scope from document text.',
+    inputSchema: object(
+      {
+        latest: { type: 'boolean' },
+        documentId: string,
+        scope: {
+          enum: ['current', 'opened', 'directory', 'all'],
+          type: 'string',
+        },
+        status: {
+          type: 'string',
+          enum: ['待处理', '已回复', '已解决', '待决策', '仅高亮', '全部'],
+        },
+        query: string,
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
+      },
+      [],
+    ),
   },
   {
     name: 'get_document',
     description:
-      'Read source of an active discussion draft or current file with pending comments.',
-    inputSchema: object({ snapshot: string }),
+      'Read source of a draft or annotated document with actionable discussions. Pass the matching documentId for scoped reviews.',
+    inputSchema: object({ snapshot: string, documentId: string }, ['snapshot']),
   },
   {
     name: 'submit_batch_review',
     description:
-      'Reply to selected comments in one batch. Use edits: [] for answers. Propose unique exact snippets or selected quotes. No file writes.',
-    inputSchema: object({
-      snapshot: string,
-      reviews: {
-        type: 'array',
-        items: object({
-          id: string,
-          reply: string,
-          edits: {
-            type: 'array',
-            items: object({ before: string, after: string }),
-          },
-        }),
+      'Reply naturally to pending comments. Never include patches. No file writes.',
+    inputSchema: object(
+      {
+        snapshot: string,
+        documentId: string,
+        topic: { type: 'string', maxLength: 80 },
+        reviews: {
+          type: 'array',
+          items: object({ id: string, reply: string }, ['id', 'reply']),
+        },
       },
-    }),
+      ['snapshot', 'reviews'],
+    ),
+  },
+  {
+    name: 'apply_resolved',
+    description:
+      'Only for explicitly resolved discussions marked awaitingChange. Save exact agreed changes after creating a local baseline. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
+    inputSchema: object(
+      {
+        snapshot: string,
+        documentId: string,
+        reviews: {
+          type: 'array',
+          items: object({
+            id: string,
+            reply: string,
+            edits: {
+              type: 'array',
+              items: object({ before: string, after: string }),
+            },
+          }),
+        },
+      },
+      ['snapshot', 'reviews'],
+    ),
   },
 ]
 async function request(name, args) {

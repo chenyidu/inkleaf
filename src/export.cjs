@@ -37,12 +37,13 @@ module.exports = (win) => ({
     })
     if (result.canceled) return
     const dest = result.filePath
+    const publish = require('./export-files.cjs')(dest)
     const done = (message) => {
       shell.showItemInFolder(dest)
       return message
     }
     if (format === 'html') {
-      await fs.promises.writeFile(dest, html)
+      await publish([dest], () => html)
       return done('已导出 HTML')
     }
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'ink-export-'))
@@ -68,13 +69,12 @@ module.exports = (win) => ({
       )
       if (format === 'docx') {
         const data = await require('./word.cjs')(view)
-        await fs.promises.writeFile(dest, data)
+        await publish([dest], () => data)
         return done('已导出 Word')
       }
       if (format === 'pdf') {
-        await fs.promises.writeFile(
-          dest,
-          await wc.printToPDF({ pageSize: 'A4', printBackground: true }),
+        await publish([dest], () =>
+          wc.printToPDF({ pageSize: 'A4', printBackground: true }),
         )
         return done('已导出 PDF')
       }
@@ -89,9 +89,7 @@ module.exports = (win) => ({
               )
             : dest,
         )
-      if (files.slice(1).some((f) => fs.existsSync(f)))
-        throw Error('分图文件已存在，请换一个文件名')
-      for (const [i, f] of files.entries()) {
+      await publish(files, async (i) => {
         const h = Math.min(step, height - i * step)
         view.setContentSize(1000, Math.max(1, h))
         await wc.executeJavaScript(
@@ -101,8 +99,8 @@ module.exports = (win) => ({
         )
         const img = await wc.capturePage({ x: 0, y: 0, width: 1000, height: h })
         if (img.isEmpty()) throw Error('生成图片失败')
-        await fs.promises.writeFile(f, img.toPNG(), { flag: i ? 'wx' : 'w' })
-      }
+        return img.toPNG()
+      })
       return done('已导出 ' + files.length + ' 张 PNG')
     } finally {
       view.destroy()

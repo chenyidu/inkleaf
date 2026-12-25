@@ -1,5 +1,7 @@
 # 项目知识库
 
+审阅专项见[性能记录](../../docs/architecture/review-performance.md)，运行 `npm run performance:review`。
+
 先按目标找实现，再核对测试与笔记。多项改动合并选组，执行方式见[测试约定](../../tests/AGENTS.md)。
 
 | 修改目标 | 主要入口 | 测试入口（组名见 tests/AGENTS.md） |
@@ -10,7 +12,7 @@
 | [多客户端增量接入与批量审阅](ai.md) | `src/codex-review.cjs`、`src/review-config.cjs`、[Skill 模板](../../src/ui/inkleaf-review.md)、`src/inkleaf-review-client.cjs`、`src/ui/note-review.js`、`ai-notes.js` | `agent-config.test.cjs`、`collaboration.test.cjs` |
 | [运行日志及诊断](workspace.md) | `src/logs.cjs`、`src/main.cjs`、`src/ui/studio.js` | `logs.test.cjs` |
 | [自动更新](../notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
-| 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js`、`src/ui/session.js` | `session.test.cjs`、`smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
+| 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js`、`src/ui/session.js`、`src/session-store.cjs` | `session.test.cjs`、`session-store.test.cjs`、`smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航、阅读进度、阅读批注、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`ai-notes.js`、`src/notes.cjs`、`src/ui/note-settings.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs`、`notes.test.cjs` |
 | 四种模式、外观、阅读排版、[代码行号](../notes/code-line-numbers.md)、滚动定位 | `src/ui/index.html`、`app.js`、`appearance.js`、`source.js`、`source.css`、`position.js` | `modes.test.cjs`、`text.test.cjs` |
@@ -19,9 +21,9 @@
 | [TIP、操作指引与快捷键分层](../notes/operation-guidance.md)、中文右键菜单 | `src/ui/tips.js`、`guide.js`、`guide.css`、`productivity.js`、`navigation.js`、`src/main.cjs` | `productivity.test.cjs`、`modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
 | [即时模式行内源码](readonly-preview.md) | `src/ui/inline.js`、`source.js`、`author.js`、`position.js` | `inline.test.cjs`、`reading.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
-| [版本创建、备份管理、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
+| [版本创建、备份管理、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`reliability.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
-| [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`text.test.cjs` |
+| [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`src/ui/matching.js`、`src/export-files.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`reliability.test.cjs`、`text.test.cjs` |
 | 标题、粘贴图片、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs`、`productivity.test.cjs` |
 | [启动性能](../../docs/architecture/session-startup.md)、[内存实测与原始数据](../../docs/architecture/reading-memory.md)、[阅读性能](../../docs/architecture/reading-performance.md)、[跨段跳转](../../docs/architecture/reading-jumps.md)、延迟渲染与包体 | `performance.js`、`reading-layout.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`npm run performance:reading`、`npm run performance:jumps`、`npm run performance:memory`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
 | 查找、替换和匹配 | `src/ui/find.js`、`matching.js`、`workspace.js` | `find.test.cjs`、`workspace.test.cjs` |

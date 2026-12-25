@@ -205,7 +205,12 @@ async function checkTypography() {
   await p.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await p.mouse.down()
   await p.mouse.move(grip.x + grip.width / 2 - 30, grip.y + grip.height / 2)
+  await p.waitForSelector('#widthGrip.dragging', { timeout: 2000 })
+  const guideSize = () =>
+    p.evaluate(() => getComputedStyle(current.sourceBox).backgroundSize)
+  assert.equal(await guideSize(), '1px 8px')
   await p.mouse.up()
+  assert.notEqual(await guideSize(), '1px 8px')
   assert.equal(await p.evaluate(() => current.sourceBox.clientWidth), 528)
   await p.click('#settings')
   await p.fill('#opt-width-number', '500')
@@ -634,7 +639,14 @@ async function checkTypography() {
   await p.selectOption('#spaceScope', 'all')
   await p.click('[data-space=tabs]')
   assert.equal(await text(), '\t\ta\t\t\t\tb\n\t\tc\t\t\t\td')
-  await p.selectOption('#whitespace', 'more')
+  // A previous dialog's close event may arrive between the next option
+  // change and the animation frame that shows the dialog again.
+  await p.evaluate(() => {
+    const menu = $('#whitespace')
+    menu.value = 'more'
+    menu.dispatchEvent(new Event('change', { bubbles: true }))
+    $('#spaces').dispatchEvent(new Event('close'))
+  })
   await p.click('[data-space=spaces]')
   assert.equal(await text(), '  a\t\t\t\tb\n  c\t\t\t\td')
   const spacing = file('spacing.txt')

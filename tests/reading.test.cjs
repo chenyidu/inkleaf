@@ -136,6 +136,153 @@ async function checkBlockPanes(page) {
     '新增段落\n\n' + md,
   )
 }
+async function wheelInMargins(page) {
+  const points = await page.evaluate(() => {
+    const t = current
+    const pane = t.review ? observed : t.mode === 'split' ? t.body : t.scroll
+    const region = (
+      t.review ? $('#work') : t.node || t.pane
+    ).getBoundingClientRect()
+    const box = pane.getBoundingClientRect()
+    const left = region.left + 10
+    const right = region.right - 22
+    if (box.left <= left || box.right >= right)
+      throw Error('expected wide margins')
+    return {
+      left,
+      right,
+      y: box.top + box.height * 0.35,
+      start: pane.scrollTop,
+    }
+  })
+  const { start } = points
+  await page.mouse.move(points.left, points.y)
+  await page.mouse.wheel(0, 240)
+  await page.waitForFunction((before) => {
+    const t = current
+    const s = t.review ? observed : t.mode === 'split' ? t.body : t.scroll
+    return (
+      Math.abs(s.scrollTop - before - 240) < 3 &&
+      (t.mode !== 'split' || t.scroll.scrollTop > 0)
+    )
+  }, start)
+  await page.mouse.move(points.right, points.y)
+  await page.mouse.wheel(0, -240)
+  await page.waitForFunction((before) => {
+    const t = current
+    const s = t.review ? observed : t.mode === 'split' ? t.body : t.scroll
+    return Math.abs(s.scrollTop - before) < 3
+  }, start)
+}
+async function checkDocumentScroll(page) {
+  const file = path.join(dir, 'rail.md')
+  const md = Array.from({ length: 200 }, (_, i) => '段落 ' + i).join('\n\n')
+  fs.writeFileSync(file, md)
+  await page.evaluate((f) => openFiles([f]), file)
+  await page.evaluate(() => {
+    cfg.width = 280
+    cfg.wide = false
+    apply()
+  })
+  const rail = page.locator('#documentScroll')
+  await rail.waitFor()
+  for (const mode of ['edit', 'source', 'split', 'reading']) {
+    await page.evaluate((mode) => setMode(current, mode), mode)
+    await page.waitForFunction(() => {
+      const pane = current.mode === 'split' ? current.body : current.scroll
+      return (
+        Math.abs(
+          $('#documentScroll').getBoundingClientRect().top -
+            pane.getBoundingClientRect().top,
+        ) < 2 && !current.settling
+      )
+    })
+    if (mode === 'reading')
+      assert.equal(await page.evaluate(() => current.body.scrollTop), 0,
+        'Switching immediately after a split preview seek must preserve the top')
+    if (mode !== 'source') await wheelInMargins(page)
+    const track = await rail.boundingBox()
+    const x = track.x + track.width / 2
+    await page.mouse.click(x, track.y + track.height / 2)
+    await page.waitForFunction(() => {
+      const s = current.mode === 'split' ? current.body : current.scroll
+      return (
+        Math.abs(s.scrollTop / (s.scrollHeight - s.clientHeight) - 0.5) <
+          0.03 &&
+        Math.abs(Number($('#documentScroll').getAttribute('aria-valuenow')) - 50) < 3 &&
+        (current.mode !== 'split' || current.sourceView.scroll.scrollTop > 0)
+      )
+    })
+    const thumb = await rail.locator('span').boundingBox()
+    await page.mouse.move(x, thumb.y + thumb.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x - 40, track.y + track.height, { steps: 6 })
+    await page.mouse.up()
+    await page.waitForFunction(() => {
+      const s = current.mode === 'split' ? current.body : current.scroll
+      return (
+        s.scrollHeight - s.clientHeight - s.scrollTop < 3 &&
+        $('#documentScroll').getAttribute('aria-valuenow') === '100'
+      )
+    })
+    // Switching modes can shift the tab strip by two pixels. Resolve the
+    // current rail position again rather than clicking the old tab-strip edge.
+    await rail.click({ position: { x: 6, y: 1 } })
+    await page.waitForFunction(
+      () => $('#documentScroll').getAttribute('aria-valuenow') === '0',
+    )
+    assert.equal(await page.evaluate(() => current.dirty), false)
+  }
+  await page.click('#aiToggle')
+  await page.waitForSelector('#claudePanel')
+  assert.ok(
+    await page.evaluate(
+      () =>
+        $('#documentScroll').getBoundingClientRect().right <=
+        $('#claudeGrip').getBoundingClientRect().left,
+    ),
+  )
+  await page.click('#aiToggle')
+  await page.evaluate(async () => {
+    const id = await call(
+      'snapshot',
+      current.path,
+      documentValue(current).replace('段落 90', '不同的段落'),
+      '对照',
+    )
+    await compare(id)
+  })
+  await page.waitForSelector('#diffRail button')
+  await wheelInMargins(page)
+  assert.ok(
+    await page.evaluate(
+      () =>
+        $('#diffRail button').getBoundingClientRect().right <=
+        $('#documentScroll').getBoundingClientRect().left,
+    ),
+  )
+  await page.click('#reviewSplit')
+  await page.waitForSelector('.pairRows')
+  await page.waitForFunction(
+    () =>
+      Math.abs(
+        $('#documentScroll').getBoundingClientRect().top -
+          $('.pairRows').getBoundingClientRect().top,
+      ) < 2,
+  )
+  await rail.click()
+  await page.waitForFunction(() => $('.pairRows').scrollTop > 500)
+  await page.evaluate(() => endReview(current))
+  const plain = path.join(dir, 'rail.txt')
+  fs.writeFileSync(plain, md)
+  await page.evaluate((f) => openFiles([f]), plain)
+  await page.waitForFunction(() => current.scroll.scrollHeight > 2000)
+  await wheelInMargins(page)
+  const small = path.join(dir, 'tiny.txt')
+  fs.writeFileSync(small, 'short')
+  await page.evaluate((f) => openFiles([f]), small)
+  await rail.waitFor({ state: 'hidden' })
+}
 let app
 ;(async () => {
   app = await _electron.launch({
@@ -174,7 +321,10 @@ let app
   await chart.waitFor({ state: 'visible', timeout: 10000 })
   await page.locator('.vditor:visible a').first().hover()
   await page.waitForSelector('#inkHint:visible')
-  assert.equal(await page.textContent('#inkHint'), '单击编辑链接，Ctrl+单击打开')
+  assert.equal(
+    await page.textContent('#inkHint'),
+    '单击编辑链接，Ctrl+单击打开',
+  )
   assert.equal(await page.locator('.inkInline').count(), 0)
   // Vditor also schedules its own link panel for a caret inside a link.
   await page.evaluate(() => {
@@ -183,7 +333,9 @@ let app
   })
   await page.keyboard.press('Shift')
   await page.waitForFunction(
-    () => current.editor.vditor.wysiwyg.popover.querySelectorAll('input').length === 3,
+    () =>
+      current.editor.vditor.wysiwyg.popover.querySelectorAll('input').length ===
+      3,
   )
   assert(await page.isHidden('.vditor:visible .vditor-wysiwyg > .vditor-panel'))
   const linkField = page.locator('.inkInline .inlineSource')
@@ -404,6 +556,7 @@ let app
   assert(await page.evaluate(() => current.editor.getValue().includes('改动')))
   assert(!fs.readFileSync(file, 'utf8').includes('改动'))
   await checkBlockPanes(page)
+  await checkDocumentScroll(page)
   console.log('PASS reading, editing links, Mermaid preview and block panes')
 })()
   .catch((e) => {

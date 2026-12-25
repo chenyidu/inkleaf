@@ -5,7 +5,7 @@ const fs = require('node:fs'),
 const { dialog, shell } = require('electron')
 const { hash } = require('./versions.cjs')
 const { load, encode } = require('./files.cjs')
-function atomic(vault, p, bytes, expected) {
+function atomic(vault, p, bytes, expected, physical) {
   const tmp = p + '.' + randomUUID() + '.tmp'
   try {
     fs.writeFileSync(tmp, bytes, {
@@ -14,11 +14,16 @@ function atomic(vault, p, bytes, expected) {
       mode: fs.statSync(p).mode,
     })
     if (
+      !physical ||
+      vault.identity(p) !== physical ||
       fs.lstatSync(p).isSymbolicLink() ||
       !fs.readFileSync(p).equals(expected)
     )
       throw Error('文件已变化 ' + p)
-    vault.replace(p, tmp, p)
+    const next = vault.identity(tmp)
+    if (vault.identity(p) !== physical) throw Error('文件已被替换 ' + p)
+    vault.replace(p, tmp, p, physical)
+    return next
   } finally {
     require('./unlink.cjs')(tmp)
   }
@@ -27,6 +32,7 @@ module.exports = ({ win, originals, vault, roots }) => {
   const workers = new Map()
   let latest,
     undo = [],
+    pending,
     custom
   const opened = (p) =>
     Array.from(originals.keys()).some(
@@ -77,30 +83,60 @@ module.exports = ({ win, originals, vault, roots }) => {
       })
     })
   }
-  function commit(changes) {
+  function rollback(done) {
+    const failed = [],
+      restored = []
+    for (const c of [...done].reverse()) {
+      try {
+        if (opened(c.p)) throw Error('已打开')
+        const physical = atomic(vault, c.p, c.before, c.after, c.written)
+        const old = undo.find((u) => u.p === c.p && u.physical === c.physical)
+        if (old) old.physical = physical
+        restored.push(c.p)
+      } catch {
+        failed.push(c.p)
+      }
+    }
+    const summary = restored.length ? '已回滚 ' + restored.join('、') : ''
+    if (failed.length) throw Error(summary + ' 请人工核对 ' + failed.join('、'))
+    return summary
+  }
+  function commit(changes, reversing) {
+    if (pending) throw Error('上次批量操作尚未完成')
     for (const item of changes) {
-      if (opened(item.p) || !fs.readFileSync(item.p).equals(item.before))
+      if (
+        opened(item.p) ||
+        !item.physical ||
+        vault.identity(item.p) !== item.physical ||
+        !fs.readFileSync(item.p).equals(item.before)
+      )
         throw Error('文件已打开或已变化，请重新搜索 ' + item.p)
     }
     const done = []
     try {
       for (const c of changes) {
-        atomic(vault, c.p, c.after, c.before)
+        c.written = atomic(vault, c.p, c.after, c.before, c.physical)
         done.push(c)
       }
     } catch (error) {
-      const failed = []
-      for (const c of done.reverse())
-        try {
-          atomic(vault, c.p, c.before, c.after)
-        } catch {
-          failed.push(c.p)
-        }
-      if (failed.length)
-        throw Error('回滚失败，请检查文件并从备份恢复 ' + failed.join('、'))
-      throw error
+      throw Error(error.message + ' ' + rollback(done))
+    }
+    const id = randomUUID()
+    pending = { id, changes, reversing }
+    return id
+  }
+  function cancelPending() {
+    if (!pending) return
+    const { changes } = pending
+    pending = null
+    try {
+      rollback(changes)
+    } catch (error) {
+      console.warn('批量操作异常中断', error.message)
     }
   }
+  win?.webContents?.on('render-process-gone', cancelPending)
+  win?.webContents?.on('destroyed', cancelPending)
   return {
     directoryRoot: (scope, file) => {
       if (!['git', 'folder'].includes(scope)) throw Error('请选择目录')
@@ -134,27 +170,42 @@ module.exports = ({ win, originals, vault, roots }) => {
         if (entry.open) continue
         const p = entry.path,
           file = load(p)
-        if (!file.bytes || hash(file.bytes) !== entry.hash)
+        if (
+          !entry.identity ||
+          vault.identity(p) !== entry.identity ||
+          !file.bytes ||
+          hash(file.bytes) !== entry.hash
+        )
           throw Error('磁盘已变更 ' + p)
         let text = file.text.replace(/\r\n?/g, '\n')
         for (const j of indices.slice().reverse()) {
           const m = entry.matches[j]
           text = text.slice(0, m.from) + m.insert + text.slice(m.to)
         }
-        changes.push({ p, before: file.bytes, after: encode(text, file).bytes })
+        changes.push({
+          p,
+          physical: entry.identity,
+          before: file.bytes,
+          after: encode(text, file).bytes,
+        })
       }
-      commit(changes)
-      undo = changes.map(({ p, before, after }) => ({
-        p,
-        before: after,
-        after: before,
-      }))
       latest = null
-      return undo.map((c) => c.p)
+      return commit(changes, false)
     },
-    undoBatch: () => {
-      commit(undo)
-      undo = []
+    undoBatch: () => commit(undo, true),
+    finishBatch(id, accept) {
+      if (!pending || pending.id !== id) throw Error('无效替换批次')
+      const { changes, reversing } = pending
+      pending = null
+      if (!accept) return rollback(changes)
+      undo = reversing
+        ? []
+        : changes.map(({ p, before, after, written }) => ({
+            p,
+            physical: written,
+            before: after,
+            after: before,
+          }))
     },
   }
 }

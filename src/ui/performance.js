@@ -74,6 +74,7 @@
     const i = tabs.indexOf(t)
     if (
       !cfg.energySaving ||
+      t.keepActive ||
       i < 0 ||
       t === current ||
       !t.path ||
@@ -166,12 +167,18 @@
     delete t.idleSince
     delete t.idleTimer
   }
-  function armIdle(t) {
+  function armIdle(t, since) {
     cancelIdle(t)
-    if (!cfg.energySaving || !hasDocument(t) || t.lazy) return
-    t.idleSince = performance.now()
+    if (!cfg.energySaving || t.keepActive || !hasDocument(t) || t.lazy) return
+    const now = performance.now()
+    t.idleSince = since ?? now
     schedulePressure()
-    t.idleTimer = setTimeout(checkIdle, 180000)
+    const delay =
+      Math.max(1, Math.min(120, Number(cfg.idleMinutes) || 3)) * 60000
+    t.idleTimer = setTimeout(
+      checkIdle,
+      Math.max(0, delay - (now - t.idleSince)),
+    )
     function checkIdle() {
       if (
         !cfg.energySaving ||
@@ -208,7 +215,7 @@
   window.configureEnergySaving = () => {
     clearTimeout(pressureTimer)
     pressureTimer = null
-    for (const t of tabs) if (t !== current) armIdle(t)
+    for (const t of tabs) if (t !== current) armIdle(t, t.idleSince)
     drawTabs()
   }
   window.inkIdle = (t) => {

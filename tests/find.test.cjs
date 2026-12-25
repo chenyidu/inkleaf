@@ -139,6 +139,55 @@ async function stop() {
       assert.ok(await p.evaluate(() => document.activeElement === replaceBox))
     }
   }
+  await p.keyboard.press('Escape')
+  const large = path.join(temp, 'dense.txt')
+  const dense = 'a b c ' + 'xyz a b c '.repeat(60) + '\n'
+  fs.writeFileSync(large, dense.repeat(300))
+  await p.evaluate((f) => openFiles([f]), large)
+  await p.keyboard.press('Control+h')
+  await p.evaluate(() => {
+    queryBox.value = 'a'
+    find()
+    queryBox.value = 'xyz'
+    find()
+  })
+  await expected('1 / 18000')
+  await p.click('#prev')
+  await expected('18000 / 18000')
+  await p.waitForSelector('.cm-hit-active')
+  assert.ok((await p.locator('.cm-hit').count()) < 3000)
+  await p.fill('#replacement', 'DONE')
+  await p.click('#all')
+  await expected('0 / 0')
+  assert.equal((await value()).match(/DONE/g).length, 18000)
+  await p.keyboard.press('Escape')
+  const rendered = path.join(temp, 'rendered.md')
+  fs.writeFileSync(
+    rendered,
+    'Example text '.repeat(5).concat('\n\n').repeat(700),
+  )
+  await p.evaluate((f) => openFiles([{ path: f, mode: 'reading' }]), rendered)
+  await p.keyboard.press('Control+f')
+  await p.fill('#query', 'Example')
+  await expected('1 / 3500')
+  await p.click('#prev')
+  await p.waitForFunction(
+    () =>
+      current.body.scrollTop > 500 && CSS.highlights.get('found')?.size === 1,
+  )
+  assert.ok(
+    await p.evaluate(() => CSS.highlights.get('otherMatches').size < 500),
+  )
+  await p.evaluate(() => {
+    queryBox.value = 'text'
+    find()
+    hideFind()
+  })
+  assert.ok(
+    await p.evaluate(
+      () => !regexWorker && !results.length && !CSS.highlights.has('found'),
+    ),
+  )
   assert(!errors.length)
   console.log('PASS find and replace')
 })()

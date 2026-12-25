@@ -42,7 +42,12 @@ import {
   unfoldEffect,
 } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
-import { Decoration, highlightWhitespace, keymap } from '@codemirror/view'
+import {
+  Decoration,
+  highlightWhitespace,
+  keymap,
+  ViewPlugin,
+} from '@codemirror/view'
 
 const streamLanguage = (parser) => () => StreamLanguage.define(parser)
 const parsers = {
@@ -117,14 +122,48 @@ const reviewLines = StateField.define({
   },
   provide: (field) => EditorView.decorations.from(field),
 })
-const hits = StateField.define({
-  create: () => Decoration.none,
-  update(value, tr) {
-    for (const e of tr.effects) if (e.is(showHits)) return e.value
-    return tr.docChanged ? Decoration.none : value
+// Keep the complete result set outside CodeMirror's decoration tree.
+const hits = ViewPlugin.fromClass(
+  class {
+    decorations = Decoration.none
+    update(u) {
+      if (u.docChanged) this.data = null
+      let redraw = u.viewportChanged || u.docChanged
+      for (const tr of u.transactions)
+        for (const effect of tr.effects)
+          if (effect.is(showHits)) {
+            this.data = effect.value
+            redraw = true
+          }
+      if (!redraw) return
+      const marks = []
+      if (this.data) {
+        const { matches, index } = this.data
+        let cursor = 0
+        for (const range of u.view.visibleRanges) {
+          let end = matches.length
+          while (cursor < end) {
+            const mid = (cursor + end) >>> 1
+            if (matches.at(mid).to <= range.from) cursor = mid + 1
+            else end = mid
+          }
+          for (; cursor < matches.length; cursor++) {
+            const { from, to } = matches.at(cursor)
+            if (from >= range.to) break
+            if (to > from)
+              marks.push(
+                Decoration.mark({
+                  class: cursor === index ? 'cm-hit-active' : 'cm-hit',
+                }).range(from, to),
+              )
+          }
+        }
+      }
+      this.decorations = Decoration.set(marks)
+    }
   },
-  provide: (field) => EditorView.decorations.from(field),
-})
+  { decorations: (p) => p.decorations },
+)
 
 const colors = HighlightStyle.define([
   { tag: tags.heading, color: 'var(--accent)', fontWeight: 'bold' },
@@ -312,6 +351,21 @@ export function mount(
       if (head > view.state.doc.length) return null
       return view.coordsAtPos(head, backward ? 1 : -1)
     },
+    noteRects(from, to) {
+      const rects = []
+      for (const span of view.visibleRanges) {
+        const a = Math.max(span.from, from),
+          b = Math.min(span.to, to)
+        if (a >= b) continue
+        const start = view.domAtPos(a),
+          end = view.domAtPos(b)
+        const range = document.createRange()
+        range.setStart(start.node, start.offset)
+        range.setEnd(end.node, end.offset)
+        rects.push(...range.getClientRects())
+      }
+      return rects
+    },
     rangeBox(from, to) {
       if (to > view.state.doc.length) return null
       const first = view.coordsAtPos(from, 1)
@@ -330,8 +384,10 @@ export function mount(
     insertTemplate: (markdown, inline) =>
       insertMarkdown(view, markdown, inline),
     markNotes(ranges) {
-      const marks = ranges.map(({ from, to }) =>
-        Decoration.mark({ class: 'readingMark' }).range(from, to),
+      const marks = ranges.map(({ from, to, resolved }) =>
+        Decoration.mark({
+          class: resolved ? 'readingMark resolvedMark' : 'readingMark',
+        }).range(from, to),
       )
       view.dispatch({ effects: showNotes.of(Decoration.set(marks, true)) })
     },
@@ -343,18 +399,9 @@ export function mount(
       view.dispatch({ effects })
     },
     highlightMatches(matches, index, scroll) {
-      const marks = []
-      for (const [i, { from, to }] of matches.entries()) {
-        if (to > from)
-          marks.push(
-            Decoration.mark({
-              class: i === index ? 'cm-hit-active' : 'cm-hit',
-            }).range(from, to),
-          )
-      }
-      const effects = [showHits.of(Decoration.set(marks))]
-      if (scroll && matches[index]) {
-        const { from, to } = matches[index]
+      const effects = [showHits.of(matches.length ? { matches, index } : null)]
+      if (scroll && matches.at(index)) {
+        const { from, to } = matches.at(index)
         foldedRanges(view.state).between(from, to, (a, b) => {
           effects.push(unfoldEffect.of({ from: a, to: b }))
         })
@@ -395,7 +442,10 @@ export function mount(
         const to = view.state.doc.line(number + count - 1).to
         if (to > from)
           marks.push(
-            Decoration.mark({ class: 'cm-review-' + kind }).range(from, to),
+            Decoration.mark({
+              class: 'cm-review-' + kind,
+              attributes: { 'data-diff-line': String(number) },
+            }).range(from, to),
           )
       }
       view.dispatch({ effects: showReview.of(Decoration.set(marks)) })

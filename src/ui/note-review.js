@@ -5,42 +5,188 @@ function reviewStatus(item) {
   if (item.decision && !item.replies?.length) return '待决策'
   const last = item.replies?.at(-1)
   if (!last?.codex || item.pending) return '待处理'
-  if (last.edits.length && !last.status) return '待确认'
   return '已回复'
 }
 function reopenNote(item) {
   item.pending = true
   item.resolved = false
+  delete item.awaitingChange
   item.updated = Date.now()
   for (const r of item.replies || [])
     if (r.edits?.length && !r.status) r.status = '已重新讨论'
 }
+const noteScopes = {
+  current: '当前文件',
+  opened: '已打开文件',
+  directory: '当前目录',
+  all: '全部文件',
+}
+function noteMatch(item, filter) {
+  if (filter === '全部') return true
+  if (filter === '待 Agent 处理')
+    return !!(item.resolved && item.awaitingChange)
+  if (filter === '仅高亮')
+    return item.manual && !item.answer && !item.replies?.length
+  return reviewStatus(item) === filter
+}
+function noteSearch(item, path, query) {
+  return (
+    !query ||
+    [
+      path,
+      item.text,
+      item.visible,
+      item.answer,
+      ...(item.replies || []).flatMap((r) => [r.text, r.topic]),
+    ].some((v) => v?.toLowerCase().includes(query))
+  )
+}
+function noteTab(id) {
+  return tabs.find(
+    (t) =>
+      t.noteIdentity &&
+      'file-' + t.noteIdentity + '.notes' === id &&
+      !t.lazy &&
+      hasDocument(t),
+  )
+}
+function reviewIds(items, revision) {
+  for (const [index, item] of items.entries())
+    if (item.manual) item.reviewId ??= revision + ':' + index
+}
+async function noteGroups(scope, directoryFile) {
+  const active = current?.path
+  const groups = await call(
+    'noteGroups',
+    scope,
+    scope === 'directory' ? (directoryFile ?? active) : active,
+    tabs.map((t) => t.path).filter(Boolean),
+  )
+  if (
+    (scope === 'current' || scope === 'directory') &&
+    current?.path !== active
+  )
+    throw Error('当前目录已变化，请重新查询')
+  for (const group of groups) {
+    if (group.status !== 'linked') continue
+    const t = noteTab(group.id)
+    if (t?.aiNotes && t.aiNotesIdentity === t.noteIdentity) {
+      const live = await t.aiNotes
+      group.live = t
+      group.items = live
+    }
+    reviewIds(group.items, group.revision)
+  }
+  return groups
+}
+let lastCatalogPage
+async function noteCatalogPage({
+  scope,
+  status,
+  query = '',
+  offset = 0,
+  limit = 50,
+  latest,
+}) {
+  if (
+    !Number.isInteger(offset) ||
+    offset < 0 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100 ||
+    typeof query !== 'string'
+  )
+    throw Error('分页或搜索参数无效')
+  if (['directory', 'current'].includes(scope) && !current?.path)
+    throw Error('请先打开已保存的文档')
+  const term = query.trim().toLowerCase()
+  const groups = await noteGroups(scope)
+  // File status can change outside the app. Validate the view before reusing
+  // its sort order, including in-memory changes not persisted to disk yet.
+  const key = JSON.stringify([
+    scope,
+    term,
+    status,
+    groups.map((g) => [
+      g.id,
+      g.revision,
+      g.status,
+      g.path,
+      g.live ? g.items : null,
+    ]),
+  ])
+  let rows = lastCatalogPage?.key === key ? lastCatalogPage.rows : null
+  if (!rows) {
+    rows = []
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (
+          !(status
+            ? noteMatch(item, status)
+            : reviewStatus(item) === '待处理' ||
+              (item.resolved && item.awaitingChange)) ||
+          !noteSearch(item, group.path, term)
+        )
+          continue
+        const linked = group.status === 'linked'
+        rows.push({
+          documentId: linked ? group.id : undefined,
+          file: group.path || '旧版批注',
+          availability: group.status,
+          id: item.reviewId,
+          status: reviewStatus(item) || noteKind(item),
+          awaitingChange: !!(item.resolved && item.awaitingChange),
+          time: item.updated || item.time || 0,
+          version: item.version?.label,
+          topic: item.replies?.at(-1)?.topic,
+          quote: (item.visible || item.text || '').slice(0, 300),
+          comment: (item.answer || '').slice(0, 500),
+          replies: item.replies?.length || 0,
+        })
+      }
+    }
+    rows.sort((a, b) => b.time - a.time)
+    lastCatalogPage =
+      rows.length <= 10000 && key.length < 2000000 ? { key, rows } : null
+  }
+  const end = offset + (latest ? 1 : limit)
+  return {
+    scope,
+    total: rows.length,
+    comments: rows.slice(offset, end),
+    nextOffset: !latest && end < rows.length ? end : null,
+  }
+}
 function attachReview(load, refresh) {
   let inspection
-  function inspect(t, items) {
-    const doc = documentValue(t)
+  function inspect(t, items, doc = t.detached ? t.doc : documentValue(t)) {
     const comments = [],
-      threads = []
+      threads = [],
+      locate = quoteLookup(t.detached ? t : items, doc)
     for (const [index, item] of items.entries()) {
       const status = reviewStatus(item)
       if (!status) continue
       item.reviewId ??= crypto.randomUUID()
       const thread = {
         status,
+        awaitingChange: !!(item.resolved && item.awaitingChange),
         id: item.reviewId,
         quote: item.text,
-        at: findQuote(doc, item.text, item.origin),
-        comment: item.answer,
+        at: item.version ? -1 : locate(item, item.text, item.origin),
+        comment: item.version
+          ? '[历史版本 · ' + item.version.label + '] ' + item.answer
+          : item.answer,
         decision: !!item.decision,
         time: item.updated || item.time || index,
         discussion: (item.replies || []).map((r) => ({
           role: r.codex ? 'Agent' : '用户',
           text: r.text,
+          topic: r.topic,
           status: r.status,
         })),
       }
       threads.push(thread)
-      if (status === '待处理') comments.push(thread)
+      if (status === '待处理' || thread.awaitingChange) comments.push(thread)
     }
     return { doc, comments, threads, p: t.path, identity: t.noteIdentity }
   }
@@ -51,14 +197,44 @@ function attachReview(load, refresh) {
         await discussions.open(data)
         return call('reviewResponse', id, true)
       }
-      const t = current
+      if (kind === 'catalog')
+        return call('reviewResponse', id, await noteCatalogPage(data))
+      const target = data?.documentId
+      let t = current
+      if (target) {
+        t = noteTab(target)
+        if (!t) {
+          t =
+            kind === 'deliver'
+              ? inspection?.t
+              : await call('reviewTarget', target)
+          if (
+            !t?.detached ||
+            noteTab(target) ||
+            'file-' + t.noteIdentity + '.notes' !== target
+          )
+            throw Error('文件状态已变化，请重新读取')
+          reviewIds(t.items, t.revision)
+        }
+      }
+      const blocked = () =>
+        !t.detached &&
+        (!hasDocument(t) ||
+          t.pages ||
+          (t.review && (!target || pendingRestore(t) || t.review.busy)))
+      const active = () =>
+        target
+          ? t.detached
+            ? !noteTab(target)
+            : t === noteTab(target)
+          : t === current
       // Atomic saves can briefly trigger a redundant file watcher check.
       const until = performance.now() + 1500
-      while (t === current && t?.reloading && performance.now() < until)
+      while (active() && t?.reloading && performance.now() < until)
         await new Promise((resolve) => setTimeout(resolve, 25))
       if (
-        t !== current ||
-        !canStartEdit(t) ||
+        !active() ||
+        blocked() ||
         !t.path ||
         t.reloading ||
         t.external ||
@@ -66,13 +242,26 @@ function attachReview(load, refresh) {
         t.saving
       )
         throw Error('请打开已保存的目标文档，退出版本对比并处理外部变更')
-      const items = await load(t)
-      if (!items || t !== current || t.aiNotesPath !== t.path || t.review)
+      if (t.reviewPending) {
+        await call('retryReview', t.path)
+        t.reviewPending = false
+      }
+      const items = t.detached ? t.items : await load(t)
+      if (target && !t.detached && items.some((n) => n.manual && !n.reviewId)) {
+        const row = await call('reviewTarget', target)
+        reviewIds(items, row.revision)
+      }
+      if (
+        !items ||
+        !active() ||
+        (!t.detached && t.aiNotesPath !== t.path) ||
+        blocked()
+      )
         throw Error('活动文件已变化')
       const value = inspect(t, items)
       if (kind === 'inspect') {
         const nonce = crypto.randomUUID()
-        if (data) {
+        if (data.keep) {
           inspection = { nonce, t, items, value }
           setTimeout(() => {
             if (inspection?.nonce === nonce) inspection = null
@@ -142,15 +331,153 @@ function attachReview(load, refresh) {
           item,
           reply: {
             text: r.reply,
-            edits: r.edits,
-            revision: r.revision,
-            batch: data.batch,
+            topic: data.topic,
             codex: true,
             unread: true,
             time: Date.now(),
           },
         }
       })
+      if (data.applying) {
+        // All offsets refer to the same source, even when replacements change length.
+        const edits = data.results
+          .flatMap((r) => r.edits)
+          .sort((a, b) => a.from - b.from)
+        const base = value.doc
+        const parts = []
+        let end = 0
+        for (const e of edits) {
+          if (e.from < end || !base.startsWith(e.before, e.from))
+            throw Error('原文已变更')
+          parts.push(base.slice(end, e.from), e.after)
+          end = e.from + e.before.length
+        }
+        const next = parts.join('') + base.slice(end)
+        if (edits.length && base === next)
+          throw Error('修改互相抵消，请重新核对')
+        const check = () => {
+          if (
+            !active() ||
+            changes.some(
+              (c) =>
+                !items.includes(c.item) ||
+                !c.item.resolved ||
+                !c.item.awaitingChange,
+            ) ||
+            (!t.detached &&
+              (t.path !== value.p ||
+                t.noteIdentity !== value.identity ||
+                t.review ||
+                t.dirty ||
+                t.savedText !== base ||
+                t.saving ||
+                t.reloading ||
+                t.external ||
+                t.trashing ||
+                t.switchingLanguage ||
+                documentValue(t) !== base ||
+                JSON.stringify(inspect(t, items).threads) !==
+                  JSON.stringify(value.threads)))
+          )
+            throw Error('请先保存正文、退出对比并重新核对批注')
+        }
+        check()
+        const locate = quoteLookup(t.detached ? t : items, base)
+        const revised = items.map((item) => {
+          const change = changes.find((c) => c.item === item)
+          const patch = {}
+          if (change)
+            Object.assign(patch, {
+              awaitingChange: false,
+              pending: false,
+              replies: [...(item.replies || []), change.reply],
+            })
+          if (edits.length && item.text && !item.version) {
+            const at = locate(item, item.text, item.origin)
+            const exact = edits.find(
+              (e) => e.from === at && e.before === item.text,
+            )
+            if (exact?.after)
+              Object.assign(patch, {
+                text: exact.after,
+                visible: undefined,
+                visual: undefined,
+              })
+            const pos = edits.reduce(
+              (p, e) =>
+                p + (e.from < at ? e.after.length - e.before.length : 0),
+              at,
+            )
+            const text = patch.text || item.text
+            if (at >= 0 && pos >= 0 && next.startsWith(text, pos))
+              patch.origin = noteContext(next, pos, text.length)
+          }
+          return patch
+        })
+        if (t.detached) {
+          await call('reviewTarget', target, t.revision, {
+            doc: base,
+            next: edits.length ? next : undefined,
+            items: items.map((item, i) => ({ ...item, ...revised[i] })),
+          })
+        } else {
+          t.acceptingReview = true
+          try {
+            if (edits.length) {
+              await call(
+                'reviewBaseline',
+                t.path,
+                base,
+                data.results[0].revision,
+              )
+              check()
+              studio.edit(t, base, next)
+              if (
+                documentValue(t) !== next ||
+                !(await window.save(
+                  t,
+                  false,
+                  true,
+                  items.map((item, i) => ({ ...item, ...revised[i] })),
+                ))
+              )
+                throw Error('已创建基线，保存未完成，请核对正文，勿重复执行')
+            }
+            if (
+              t.path !== value.p ||
+              documentValue(t) !== next ||
+              JSON.stringify(inspect(t, items, base).threads) !==
+                JSON.stringify(value.threads)
+            )
+              throw Error('文档已变更，请核对保存结果')
+            if (!edits.length)
+              await call(
+                'aiNotes',
+                t.path,
+                items.map((item, i) => ({ ...item, ...revised[i] })),
+                t.noteIdentity,
+              )
+            items.forEach((item, i) => Object.assign(item, revised[i]))
+            if (t.reviewPending) {
+              refresh(t, items)
+              throw Error('正文已保存，批注同步失败。重新读取时仅重试同步批注')
+            }
+          } finally {
+            delete t.acceptingReview
+          }
+        }
+        if (t.detached && noteTab(target)) readingNotes.invalidate([t.path])
+        refresh(t, items)
+        notice(
+          edits.length
+            ? '已创建修改前基线并保存 Agent 修改'
+            : '已处理讨论，无需修改正文',
+        )
+        return call('reviewResponse', id, {
+          received: changes.length,
+          saved: !!edits.length,
+        })
+      }
       const copy = items.map((item) => {
         const change = changes.find((c) => c.item === item)
         return change
@@ -161,7 +488,9 @@ function attachReview(load, refresh) {
             }
           : item
       })
-      const writing = call('aiNotes', t.path, copy, t.noteIdentity)
+      const writing = t.detached
+        ? call('reviewTarget', target, t.revision, { doc: t.doc, items: copy })
+        : call('aiNotes', t.path, copy, t.noteIdentity)
       for (const { item, reply } of changes) {
         item.pending = false
         ;(item.replies ??= []).push(reply)
@@ -175,6 +504,10 @@ function attachReview(load, refresh) {
         }
         throw e
       }
+      if (t.detached) {
+        const tab = noteTab(target)
+        if (tab) readingNotes.invalidate([tab.path])
+      }
       refresh(t, items)
       notice('已收到 ' + changes.length + ' 条 Agent 回复')
       await call('reviewResponse', id, { received: changes.length })
@@ -183,168 +516,6 @@ function attachReview(load, refresh) {
     }
   })
 }
-function proposal(row, t, item, reply, items, valid, refresh) {
-  if (!reply.edits.length) return
-  for (const { from, before, after } of reply.edits) {
-    el('small', row, '', '原文 · 字符位置 ' + (from + 1))
-    el('pre', row, 'noteBefore', before)
-    el('small', row, '', '建议')
-    el('pre', row, 'noteAfter', after || '（删除）')
-  }
-  if (reply.status) {
-    el('small', row, '', reply.status)
-    return
-  }
-  const batch = () =>
-    items.flatMap((n) =>
-      (n.replies || [])
-        .filter((r) => r.batch === reply.batch && r.edits?.length && !r.status)
-        .map((r) => ({ item: n, reply: r })),
-    )
-  const actions = el('div', row, 'aiRow')
-  el('button', actions, '', '预览修改').onclick = () => apply(false, true)
-  if (batch().length > 1)
-    el('button', actions, '', '预览本批').onclick = () => apply(true, true)
-  const accept = el('button', actions, 'primary', '接受并保存')
-  const reject = el('button', actions, '', '拒绝')
-  reject.onclick = () => {
-    if (!t.acceptingReview) {
-      reply.status = '已拒绝'
-      refresh()
-    }
-  }
-  accept.title = '创建本地基线后应用建议并保存全文'
-  accept.onclick = () => apply(false)
-  if (batch().length > 1)
-    el('button', actions, '', '接受本批全部').onclick = () => apply(true)
-  async function apply(all, preview = false) {
-    if (t.acceptingReview) return
-    t.acceptingReview = true
-    try {
-      const group = batch()
-      const selected = all ? group : group.filter((c) => c.reply === reply)
-      if (!selected.length) return
-      function check() {
-        if (
-          t !== current ||
-          !valid() ||
-          !canStartEdit(t) ||
-          t.external ||
-          t.saving ||
-          t.saveError ||
-          t.composing ||
-          t.reloading ||
-          t.switchingLanguage ||
-          t.trashing ||
-          group.some(
-            (c) =>
-              !items.includes(c.item) ||
-              !c.item.replies.includes(c.reply) ||
-              c.reply.status ||
-              c.reply.revision !== reply.revision,
-          )
-        )
-          throw Error('文档或批注变化，请重新核对')
-      }
-      check()
-      const edits = selected
-        .flatMap((c) => c.reply.edits)
-        .sort((a, b) => a.from - b.from)
-      if (
-        !preview &&
-        all &&
-        !confirm(
-          '接受本批 ' +
-            selected.length +
-            ' 条建议并保存全文？\n\n' +
-            edits
-              .map((e) => e.before + ' → ' + (e.after || '（删除）'))
-              .join('\n\n'),
-        )
-      )
-        return
-      if (
-        !preview &&
-        t.dirty &&
-        !confirm('接受后将一并保存当前未保存的编辑，是否继续？')
-      )
-        return
-      const base = documentValue(t)
-      let next = base
-      for (const { from, before, after } of [...edits].reverse()) {
-        if (!base.startsWith(before, from))
-          throw Error('原文已变更，请重新审阅')
-        next = next.slice(0, from) + after + next.slice(from + before.length)
-      }
-      if (preview) {
-        const hash = await crypto.subtle.digest(
-          'SHA-256',
-          new TextEncoder().encode(base),
-        )
-        if (
-          Array.from(new Uint8Array(hash), (v) =>
-            v.toString(16).padStart(2, '0'),
-          ).join('') !== reply.revision
-        )
-          throw Error('文档已变化，请重新审阅')
-        check()
-        return previewProposal(base, next)
-      }
-      const revision = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(next)),
-        ),
-        (v) => v.toString(16).padStart(2, '0'),
-      ).join('')
-      check()
-      const baseline = await call(
-        'reviewBaseline',
-        t.path,
-        base,
-        reply.revision,
-        reply.baseline,
-      )
-      check()
-      studio.edit(t, base, next)
-      const shift = (at) =>
-        at +
-        edits
-          .filter((e) => e.from < at)
-          .reduce((d, e) => d + e.after.length - e.before.length, 0)
-      for (const c of group) {
-        const at = findQuote(base, c.item.text, c.item.origin)
-        const edit = edits.find(
-          (e) => e.from === at && e.before === c.item.text,
-        )
-        if (edit?.after) {
-          c.item.text = edit.after
-          delete c.item.visible
-          delete c.item.visual
-        }
-        if (at >= 0 && next.startsWith(c.item.text, shift(at)))
-          c.item.origin = noteContext(next, shift(at), c.item.text.length)
-        if (selected.includes(c)) {
-          c.item.resolved = true
-          c.reply.status = '已应用，待保存'
-        } else {
-          for (const e of c.reply.edits) e.from = shift(e.from)
-          Object.assign(c.reply, { revision, baseline })
-        }
-      }
-      const saved =
-        documentValue(t) === next && (await window.save(t, false, true))
-      for (const c of selected)
-        c.reply.status = saved ? '已接受并保存' : '已应用，请核对并手动保存'
-      notice(saved ? '已保留批次基线并保存' : '自动保存未完成，请核对文件变化')
-      if (valid()) refresh()
-    } catch (e) {
-      notice(e.message)
-    } finally {
-      delete t.acceptingReview
-    }
-  }
-}
-
 ;(() => {
   const box = $('#reviewFields'),
     prefs = $('#prefs'),
@@ -556,7 +727,7 @@ function proposal(row, t, item, reply, items, valid, refresh) {
     }
     popup(header, '本地协作服务', () =>
       line(
-        '允许已配置的客户端访问待审正文、批注及讨论稿。安装 MCP 自动开启。关闭常驻服务不影响本次终端的临时协作。',
+        '允许已配置的客户端按范围查询本机批注，读取待审正文及讨论稿。安装 MCP 自动开启。关闭常驻服务不影响本次终端的临时协作。',
       ),
     )
     const table = el('table', box, 'agentMatrix'),

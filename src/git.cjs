@@ -34,6 +34,67 @@ async function compareBase(file, revision, page) {
   const cwd = path.dirname(file),
     name = path.basename(file),
     exe = gitExecutable()
+  const git = gitRunner(cwd, exe)
+  const [staged, ref] = await Promise.all([
+    git('ls-files', '--stage', '-z', '--', name),
+    git('rev-parse', '--revs-only', 'HEAD'),
+  ])
+  const index = staged.match(/^\d+ ([a-f0-9]+) 0\t/)
+  const head = ref.trim()
+  async function blobAt(id) {
+    if (!hash.test(id)) return null
+    const entry = await git('ls-tree', '-z', id, '--', name)
+    return entry.match(/^\d+ blob ([a-f0-9]+)\t/)?.[1]
+  }
+  const committed = await blobAt(head)
+  if (!staged && !committed) throw Error('该文件尚未由 Git 跟踪。')
+  const conflict = !!staged && !index
+  if (revision === 'index' && conflict)
+    throw Error('文件有未解决的合并冲突，暂存区没有单一版本。')
+  const oid =
+    revision === 'index'
+      ? index?.[1]
+      : revision === 'HEAD'
+        ? committed
+        : await blobAt(revision)
+  // Read the immutable blob and history at the resolved commit together.
+  const [bytes, log] = await Promise.all([
+    oid ? git('cat-file', 'blob', oid) : null,
+    hash.test(head) && revision === 'HEAD'
+      ? git(
+          'log',
+          '-20',
+          '--no-show-signature',
+          '--format=%H%x09%aI%x09%s',
+          head,
+          '--',
+          name,
+        )
+      : '',
+  ])
+  const text = bytes ? decodeHistory(bytes, page) : ''
+  const history = []
+  if (log) {
+    for (const line of log.split('\n')) {
+      const [id, date, ...title] = line.split('\t')
+      if (hash.test(id))
+        history.push({ id, date, title: title.join(' ').slice(0, 100) })
+    }
+  }
+  const latest = history.shift()
+  return {
+    head,
+    latest,
+    history,
+    conflict,
+    stagedChange: !!index && index[1] !== committed,
+    missing: !oid,
+    text,
+  }
+}
+module.exports = compareBase
+
+function gitRunner(cwd, exe) {
   const env = {
     ...process.env,
     LC_ALL: 'C',
@@ -88,54 +149,49 @@ async function compareBase(file, revision, page) {
       )
     }
   }
-  const staged = await git('ls-files', '--stage', '-z', '--', name)
-  const index = staged.match(/^\d+ ([a-f0-9]+) 0\t/)
-  const head = (await git('rev-parse', '--revs-only', 'HEAD')).trim()
-  async function blobAt(id) {
-    if (!hash.test(id)) return null
-    const entry = await git('ls-tree', '-z', id, '--', name)
-    return entry.match(/^\d+ blob ([a-f0-9]+)\t/)?.[1]
-  }
-  const committed = await blobAt(head)
-  if (!staged && !committed) throw Error('该文件尚未由 Git 跟踪。')
-  const conflict = !!staged && !index
-  if (revision === 'index' && conflict)
-    throw Error('文件有未解决的合并冲突，暂存区没有单一版本。')
-  const oid =
-    revision === 'index'
-      ? index?.[1]
-      : revision === 'HEAD'
-        ? committed
-        : await blobAt(revision)
-  const text = oid
-    ? decodeHistory(await git('cat-file', 'blob', oid), page)
-    : ''
-  const history = []
-  if (hash.test(head) && revision === 'HEAD') {
-    const log = await git(
-      'log',
-      '-20',
-      '--no-show-signature',
-      '--format=%H%x09%aI%x09%s',
-      head,
-      '--',
-      name,
-    )
-    for (const line of log.split('\n')) {
-      const [id, date, ...title] = line.split('\t')
-      if (hash.test(id))
-        history.push({ id, date, title: title.join(' ').slice(0, 100) })
-    }
-  }
-  const latest = history.shift()
-  return {
-    head,
-    latest,
-    history,
-    conflict,
-    stagedChange: !!index && index[1] !== committed,
-    missing: !oid,
-    text,
-  }
+
+  return git
 }
-module.exports = compareBase
+// One status query per directory batch. Only return labels for displayed paths.
+module.exports.changes = async function changes(folder, files) {
+  if (!path.isAbsolute(folder) || !Array.isArray(files) || !files.length)
+    return []
+  const git = gitRunner(folder, gitExecutable())
+  const prefix = (await git('rev-parse', '--show-prefix')).replace(/\r?\n$/, '')
+  const wants = new Set(files.map((p) => path.resolve(p).toLowerCase()))
+  const args = []
+  let size = 0
+  const result = []
+  async function scan() {
+    if (!args.length) return
+    const raw = await git(
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--no-renames',
+      '--untracked-files=all',
+      '--',
+      ...args,
+    )
+    for (const entry of raw.split('\0')) {
+      if (!entry) continue
+      if (!entry.slice(3).startsWith(prefix)) continue
+      const key = path
+        .resolve(folder, entry.slice(3 + prefix.length))
+        .toLowerCase()
+      if (wants.has(key)) result.push([key, entry.slice(0, 2)])
+    }
+    args.length = 0
+    size = 0
+  }
+  for (const p of files) {
+    const rel = path.relative(folder, p)
+    if (!rel || path.isAbsolute(rel) || rel.startsWith('..' + path.sep))
+      continue
+    if (size + rel.length > 22000) await scan()
+    args.push(rel)
+    size += rel.length + 3
+  }
+  await scan()
+  return result
+}

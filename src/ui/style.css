@@ -260,6 +260,53 @@ main {
   min-height: 0;
   position: relative;
 }
+/* Keep the document centered. Use its outside padding for the rail. */
+#work {
+  --rail-edge: 12px;
+  --grip-edge: var(--rail-edge);
+}
+body:has(#claudePanel:not([hidden])):not(.fullscreen) #work {
+  --rail-edge: 16px;
+}
+#work:has(#diffRail:not(:empty)) {
+  --grip-edge: calc(var(--rail-edge) + 15px);
+}
+#work .docPane:not(.textFile)[data-mode='source'] .sourceBox,
+#work #reviewSurface.sideBySide {
+  padding-right: var(--rail-edge);
+}
+#documentScroll {
+  position: absolute;
+  right: calc(var(--rail-edge) - 12px);
+  width: 12px;
+  z-index: 10;
+  touch-action: none;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 5%, transparent);
+}
+#documentScroll > span {
+  display: block;
+  margin: 0 3px;
+  border-radius: 8px;
+  background: var(--muted);
+  opacity: 0.52;
+  cursor: grab;
+}
+#documentScroll:is(:hover, :focus-visible, :active) > span {
+  margin: 0 1px;
+  opacity: 0.85;
+}
+#documentScroll:active > span {
+  cursor: grabbing;
+  background: var(--accent);
+}
+#documentScroll:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+@media print {
+  #documentScroll { display: none; }
+}
 #home {
   height: 100%;
   display: flex;
@@ -691,11 +738,14 @@ select {
   --preview-width: 100%;
   top: 50%;
   transform: translateY(-50%);
-  height: 84px;
+  height: 44px;
   width: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
   right: max(
-    10px,
-    calc((var(--preview-width) - var(--width) - 88px) / 2 + 10px)
+    var(--grip-edge),
+    calc((var(--preview-width) - var(--width) - 88px) / 2 - 16px)
   );
   z-index: 4;
 }
@@ -703,10 +753,9 @@ select {
   --preview-width: 50%;
 }
 .wide #widthGrip {
-  right: 10px;
+  right: var(--grip-edge);
 }
-#grip::after,
-#widthGrip::after {
+#grip::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -719,17 +768,39 @@ select {
   opacity: 0.32;
 }
 
-#widthGrip::after {
-  left: 9px;
-  width: 4px;
-  height: 46px;
-  opacity: 0.48;
-}
-#grip:hover::after,
-#widthGrip:hover::after,
-#widthGrip:active::after {
+#grip:hover::after {
   background: var(--accent);
   opacity: 1;
+}
+#widthGrip svg {
+  box-sizing: content-box;
+  width: 8px;
+  height: 14px;
+  padding: 6px;
+  border-radius: 6px;
+  pointer-events: none;
+  opacity: 0.55;
+}
+#widthGrip:is(:hover, .dragging) svg {
+  color: var(--fg);
+  background: var(--active);
+  opacity: 1;
+}
+/* Paint in the padding so the guide follows the actual content box
+   without measuring the editor or inserting anything into the document. */
+#work:has(> #widthGrip.dragging) :is(
+  .vditor-wysiwyg > .vditor-reset,
+  #reviewSurface.snapshot .vditor-reset,
+  .textFile .sourceBox
+) {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--accent) 65%, transparent) 50%,
+    transparent 50%
+  );
+  background-origin: content-box;
+  background-position: right -4px top;
+  background-size: 1px 8px;
+  background-repeat: repeat-y;
 }
 #settingsScroll input[type='number'] {
   width: 78px;
@@ -1157,3 +1228,11 @@ nav button {min-width:0;padding-inline:3px}
 .commandPalette button.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .commandPalette kbd{opacity:.72}
 .commandPalette>div:empty::after{content:'没有匹配的命令';display:block;padding:10px}
+
+.fileResults .gitChange {
+  margin-left:auto; flex:none; font-size:11px; color:var(--muted); padding:2px 5px; border-radius:4px;
+}
+.fileResults .gitChange[role=button] {
+  color:var(--accent); background:color-mix(in srgb,var(--accent) 10%, transparent);
+}
+.fileResults .gitChange[role=button]:hover { box-shadow:inset 0 0 0 1px currentColor }

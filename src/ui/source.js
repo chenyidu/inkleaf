@@ -198,7 +198,14 @@ function setMode(t, mode, focus = true) {
   if (readonly) {
     t.editor.blur()
     t.editor.disabled()
-  } else t.editor.enable()
+  } else {
+    t.editor.enable()
+    if (t.deferInitialUndo) {
+      delete t.deferInitialUndo
+      // Source edits may already have established a baseline via project().
+      if (!t.editor.vditor.undo.wysiwyg.undoStack.length) t.editor.clearStack()
+    }
+  }
   t.node.classList.toggle('readonly', readonly)
   t.body.tabIndex = 0
   t.body.setAttribute('aria-readonly', String(readonly))

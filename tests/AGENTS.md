@@ -9,7 +9,7 @@
 | 改动 | 推荐命令 |
 | --- | --- |
 | 查看当前分组，无需启动应用 | `npm test -- --list` |
-| 基础交互、会话、保存 | `npm test -- smoke session` |
+| 基础交互、会话、保存 | `npm test -- smoke session session-store` |
 | 文件读写、类型、页签 | `npm test -- text general tabs` |
 | 即时模式行内编辑 | `npm test -- inline reading` |
 | 人工批注、高亮和 AI 批注 | `npm test -- notes ai agent-config collaboration` |
@@ -17,7 +17,7 @@
 | 工具栏、表格、查找 | `npm test -- toolbar table find` |
 | 图表、缩放和公式 | `npm test -- templates mermaid` |
 | 编辑效率、设置、操作指引、运行诊断 | `npm test -- productivity logs` |
-| 版本、工作区与导出 | `npm test -- git workspace` |
+| 版本、工作区与导出 | `npm test -- git workspace reliability` |
 | AI 终端或自动更新 | `npm test -- ai` 或 `npm test -- updates` |
 
 - Windows 专用工作集测试用 `npm run performance:memory`，需要 x64 Python 3，参数和结果字段见[内存记录](../docs/architecture/reading-memory.md)。该测试独立于常规回归，保持窗口前台并串行执行。
@@ -47,8 +47,16 @@ git status -sb
 
 在已安装 Claude Code 的 Windows x64 环境单独运行 `node tests/claude-terminal.cjs`，使用隔离的 Claude 配置、虚构文档和回环模型。设置 INK_BIN 可切到打包版。与其余 UI 组串行执行，线上模型需独立授权。
 
+## Windows 快速检查
+
+[Windows 工作流](../.github/workflows/windows.yml)在 master 推送、拉取请求和手动触发时运行 `npm test -- session-store reliability smoke session`。源码运行器先检查知识库，纯模块和桌面交互串行执行。工作流只有读取仓库的权限，不安装到用户机器，不发布。正式发版仍按分发约定执行完整回归。
+
+Git 组按仓库与版本读取、启动、版本切换、局部恢复、标识滚动、文本和分页输出耗时。每段单列测试准备仓库所用的同步 Git 命令耗时，交互阶段仍包含应用请求和页面等待。
+
 ## 测试质量
 
 - 缺陷优先补可复现的断言。使用 Playwright、临时文件和独立的 `--user-data-dir`。替换系统对话框、回收站、外部服务和更新安装动作。涉及焦点、剪贴板或窗口时严禁并发，不干扰已安装客户端。
 - 等待具体状态，核对磁盘字节、正文、焦点或实际渲染结果。超时先定位原因，避免吞掉异常、固定休眠或无条件重试。仅在测试防抖、超时或禁止发生的事件时保留必要观察窗口。
 - 依据进程退出码与最终汇总判定，失败记录组名和首个异常。修复后重跑受影响的组，发布前确认最终版本覆盖所需全部组。分开记录源码、打包、实际安装和在线验证，不能用模拟结果代替真实升级。
+
+审阅性能使用 `npm run performance:review`。以 INK_BASELINE、INK_BIN 指定两版解包程序，INK_ROUNDS=3，交替串行运行，避免同时启动其他窗口测试或进行打包。数据口径和样本见[审阅性能](../docs/architecture/review-performance.md)。

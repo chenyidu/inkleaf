@@ -1,6 +1,6 @@
 #diffRail {
   position: absolute;
-  inset: 6px 1px 6px auto;
+  inset: 6px calc(var(--rail-edge) + 3px) 6px auto;
   width: 9px;
   z-index: 6;
   pointer-events: none;
@@ -9,6 +9,7 @@
   position: absolute;
   pointer-events: auto;
   width: 100%;
+  min-width: 0;
   height: 6px;
   padding: 0;
   transform: translateY(-50%);

@@ -6,6 +6,7 @@ const findBar = $('#find'),
 function multiFileFind() {
   return findScope.value !== 'current'
 }
+let clearWindow, foundBlocks
 let results = [],
   pos = 0,
   sourceWithHits,
@@ -13,6 +14,8 @@ let results = [],
   searchedValue,
   regexWorker,
   regexTimeout,
+  idleWorker,
+  workerExpiry,
   replacing = false
 function stopFind() {
   clearTimeout(findTimer)
@@ -21,6 +24,9 @@ function stopFind() {
   regexWorker = null
 }
 function clearHits() {
+  clearWindow?.()
+  clearWindow = null
+  foundBlocks = null
   CSS.highlights.delete('found')
   CSS.highlights.delete('otherMatches')
   sourceWithHits?.highlightMatches([], 0, false)
@@ -28,6 +34,9 @@ function clearHits() {
   results = []
 }
 function hideFind() {
+  idleWorker?.terminate()
+  idleWorker = null
+  clearTimeout(workerExpiry)
   resetFindScope()
   stopFind()
   clearHits()
@@ -41,6 +50,9 @@ function queueFind(value) {
     return
   searchedValue = undefined
   stopFind()
+  clearWindow?.()
+  clearWindow = null
+  foundBlocks = null
   // Do not dispatch another transaction inside a CodeMirror update.
   results = []
   showMatches(false)
@@ -83,9 +95,19 @@ function textBlocks(root) {
   for (const child of root.childNodes) visit(child)
   return blocks
 }
+function nodeAtOffset(nodes, offset) {
+  let lo = 0,
+    hi = nodes.length
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1
+    if (nodes[mid].start <= offset) lo = mid
+    else hi = mid
+  }
+  return nodes[lo]
+}
 function makeRange(nodes, from, to) {
-  const first = nodes.findLast((n) => n.start <= from)
-  const last = from === to ? first : nodes.findLast((n) => n.start < to)
+  const first = nodeAtOffset(nodes, from),
+    last = to === from ? first : nodeAtOffset(nodes, to - 1)
   const range = new Range()
   range.setStart(first.node, from - first.start)
   range.setEnd(last.node, to - last.start)
@@ -99,8 +121,58 @@ replaceBox.oninput = () => {
   if (multiFileFind()) queueGlobal?.()
   else syncReplace()
 }
+function rangeFor(i) {
+  const hit = results.at(i)
+  return makeRange(foundBlocks[hit.block].nodes, hit.from, hit.to)
+}
+function paintSearchWindow() {
+  const root = current.body
+  let frame = 0
+  const refresh = () => {
+    frame = 0
+    if (!foundBlocks || !results.length) return
+    const visible = new Highlight()
+    const box = root.getBoundingClientRect()
+    // Seek by rendered line, then only materialize nearby ranges.
+    let first = 0,
+      last = results.length
+    if (last > 1500) {
+      while (first < last) {
+        const mid = (first + last) >>> 1
+        if (rangeFor(mid).getBoundingClientRect().bottom < box.top - 120)
+          first = mid + 1
+        else last = mid
+      }
+      last = results.length
+    }
+    for (let i = first; i < last; i++) {
+      const r = rangeFor(i)
+      if (
+        last > 1500 &&
+        i % 32 === 0 &&
+        r.getBoundingClientRect().top > box.bottom + 120
+      )
+        break
+      visible.add(r)
+    }
+    CSS.highlights.set('otherMatches', visible)
+  }
+  refresh()
+  if (results.length <= 1500) return
+  const queue = () => {
+    frame ||= requestAnimationFrame(refresh)
+  }
+  root.addEventListener('scroll', queue, true)
+  const resize = new ResizeObserver(queue)
+  resize.observe(root)
+  clearWindow = () => {
+    cancelAnimationFrame(frame)
+    resize.disconnect()
+    root.removeEventListener('scroll', queue, true)
+  }
+}
 function showMatches(scroll, error = '') {
-  const active = results[pos]
+  const active = results.at(pos)
   $('#matches').textContent =
     error || (active ? pos + 1 : 0) + ' / ' + results.length
   $('#matches').classList.toggle('error', !!error)
@@ -112,22 +184,21 @@ function showMatches(scroll, error = '') {
     sourceWithHits = current.sourceView
     sourceWithHits.highlightMatches(results, pos, scroll)
   } else {
-    if (!CSS.highlights.has('otherMatches')) {
-      const all = new Highlight()
-      for (const hit of results) all.add(hit.range)
-      CSS.highlights.set('otherMatches', all)
-    }
-    const selected = new Highlight(active.range)
+    if (!CSS.highlights.has('otherMatches')) paintSearchWindow()
+    const range = rangeFor(pos),
+      owner = results,
+      index = pos
+    const selected = new Highlight(range)
     selected.priority = 2
     CSS.highlights.set('found', selected)
     if (scroll)
-      readingLayout.jump(current, active.range, () => {
-        if (active !== results[pos] || findBar.hidden) return
-        const rect = active.range.getBoundingClientRect(),
+      readingLayout.jump(current, range, () => {
+        if (owner !== results || pos !== index || findBar.hidden) return
+        const rect = range.getBoundingClientRect(),
           body = current.body
         body.scrollTop +=
           rect.top - body.getBoundingClientRect().top - body.clientHeight / 2
-        const table = active.range.startContainer.parentElement.closest('table')
+        const table = range.startContainer.parentElement.closest('table')
         if (table && table.scrollWidth > table.clientWidth)
           table.scrollLeft +=
             rect.left -
@@ -150,29 +221,51 @@ function find(scroll = true) {
   const source = usesSource(current)
   const blocks = source ? [{ text: searchedValue }] : textBlocks(current.body)
   const texts = blocks.map((b) => b.text)
-  function finish({ matches = [], error }) {
+  function finish({ matches = [], offsets, error }) {
     stopFind()
-    results = matches
-    if (!source)
-      for (const hit of results) {
-        hit.nodes = blocks[hit.block].nodes
-        hit.range = makeRange(hit.nodes, hit.from, hit.to)
-      }
+    results = offsets
+      ? {
+          length: offsets.length / 3,
+          at(i) {
+            const j = i * 3
+            if (j >= offsets.length || j < 0) return
+            return {
+              block: offsets[j],
+              from: offsets[j + 1],
+              to: offsets[j + 2],
+            }
+          },
+        }
+      : matches
+    if (!source) foundBlocks = blocks
     if (pos >= results.length) pos = 0
     showMatches(scroll, error)
   }
-  if (!options.regexp) return finish({ matches: matchText(texts, options) })
+  if (!options.regexp && searchedValue.length < 32768)
+    return finish({ matches: matchText(texts, options) })
   // A pathological pattern must not hang the editor or block autosave.
   showMatches(false)
   $('#matches').textContent = '查找中'
-  const worker = (regexWorker = new Worker('matching.js'))
+  clearTimeout(workerExpiry)
+  const worker = (regexWorker = idleWorker || new Worker('matching.js'))
+  idleWorker = null
   worker.onmessage = (e) => {
-    if (regexWorker === worker) finish(e.data)
+    if (regexWorker !== worker) return
+    worker.onmessage = null
+    worker.onerror = null
+    regexWorker = null
+    idleWorker = worker
+    workerExpiry = setTimeout(() => {
+      idleWorker?.terminate()
+      idleWorker = null
+    }, 15000)
+    finish(e.data)
   }
   worker.onerror = () => {
     if (regexWorker === worker) finish({ error: '查找失败' })
   }
-  regexTimeout = setTimeout(() => finish({ error: '正则超时' }), 1500)
+  if (options.regexp)
+    regexTimeout = setTimeout(() => finish({ error: '正则超时' }), 1500)
   worker.postMessage({ texts, options })
 }
 function moveHit(step) {
@@ -182,36 +275,29 @@ function moveHit(step) {
   showMatches(true)
 }
 function substitute(hit) {
-  const str = replaceBox.value
-  if (!hit.captures) return str
-  return str.replace(/\$(\$|&|\d{1,2}|<[^>]+>)/g, (token, key) => {
-    if (key === '$') return '$'
-    if (key === '&') return hit.captures[0]
-    if (key.startsWith('<')) return hit.groups?.[key.slice(1, -1)] ?? ''
-    return Number(key) < hit.captures.length
-      ? (hit.captures[Number(key)] ?? '')
-      : token
-  })
+  return expandReplacement(hit, replaceBox.value)
 }
 // Group hits inside the same text node. Vditor can rebuild the current
 // paragraph on input, so live ranges cannot be reused after a replacement.
 function replaceRendered(selected) {
   const edits = []
   for (const hit of selected) {
-    const range = hit.range
-    const node =
-      range.startContainer === range.endContainer ? range.startContainer : null
+    const nodes = foundBlocks[hit.block].nodes
+    const first = nodeAtOffset(nodes, hit.from),
+      end = hit.to === hit.from ? first : nodeAtOffset(nodes, hit.to - 1)
+    const node = first === end ? first.node : null
     const last = edits.at(-1)
     if (node && last?.node === node) {
       last.insert +=
-        node.data.slice(last.end, range.startOffset) + substitute(hit)
-      last.end = range.endOffset
+        node.data.slice(last.end, hit.from - first.start) + substitute(hit)
+      last.end = hit.to - end.start
       last.to = hit.to
     } else
       edits.push({
         ...hit,
         node,
-        end: range.endOffset,
+        nodes,
+        end: hit.to - end.start,
         insert: substitute(hit),
       })
   }
@@ -242,7 +328,26 @@ function replace(all) {
     multiFileFind()
   )
     return
-  const selected = all ? results : results.slice(pos, pos + 1)
+  if (documentValue(current) !== searchedValue) {
+    find(false)
+    return notice('内容已变化，请核对后再替换')
+  }
+  if (foundBlocks) {
+    const fresh = textBlocks(current.body)
+    if (
+      fresh.length !== foundBlocks.length ||
+      fresh.some((b, i) => b.text !== foundBlocks[i].text)
+    ) {
+      find(false)
+      return notice('正文已变化，请核对后再替换')
+    }
+    foundBlocks = fresh
+  }
+  const selected = all
+    ? Array.isArray(results)
+      ? results
+      : Array.from({ length: results.length }, (_, i) => results.at(i))
+    : [results.at(pos)]
   replacing = true
   try {
     if (usesSource(current)) {

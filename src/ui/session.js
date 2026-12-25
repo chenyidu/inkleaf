@@ -20,13 +20,41 @@ function sessionState(t) {
     top: t.restoreTop || (t.idleTop ?? pageScrollTop(t)),
   }
 }
+// Serialize commits so each metadata-only update refers to a confirmed body.
+let committedDrafts = new WeakMap()
+let sessionWrite = Promise.resolve()
+function persist() {
+  if (!loaded) return
+  const task = sessionWrite.then(async () => {
+    const drafts = tabs.filter((t) => !t.path && t.draft != null)
+    const values = drafts.map((t) => t.draft)
+    const ids = await call('persist', {
+      cfg,
+      recent,
+      stars,
+      active: current?.path,
+      activeDraft: current?.draft != null ? tabs.indexOf(current) : undefined,
+      drafts: drafts.map(draftState),
+      session: tabs.filter((t) => t.path).map(sessionState),
+    })
+    committedDrafts = new WeakMap(
+      drafts.map((t, i) => [t, { text: values[i], id: ids[i] }]),
+    )
+  })
+  sessionWrite = task.catch(() => {})
+  return task
+}
 function draftState(t) {
   const s = t.lazy || t
+  const saved = committedDrafts.get(t)
+  const meta = sessionState(t)
+  delete meta.text
+  delete meta.draftId
   return {
-    ...sessionState(t),
+    ...meta,
     index: tabs.indexOf(t),
     name: t.name,
-    text: t.draft,
+    ...(saved?.text === t.draft ? { draftId: saved.id } : { text: t.draft }),
     targetEol: s.targetEol,
     targetEncoding: s.targetEncoding,
     language: s.language,
@@ -44,7 +72,9 @@ async function restoreSession(data, paths) {
     }
   for (const s of data.drafts || []) {
     sequence++
-    const t = { name: s.name, draft: s.text, pinned: s.pinned, lazy: s }
+    const { text, draftId, ...lazy } = s
+    const t = { name: s.name, draft: text, pinned: s.pinned, lazy }
+    if (draftId) committedDrafts.set(t, { text, id: draftId })
     entries.splice(
       cfg.restore && Number.isInteger(s.index) ? s.index : entries.length,
       0,

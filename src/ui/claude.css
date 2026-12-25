@@ -116,6 +116,16 @@
   width: 100%;
 }
 
+#ccPages {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+}
+#ccMore {
+  color: var(--accent);
+}
 #ccHistory .aiRow {
   flex-wrap: nowrap;
 }

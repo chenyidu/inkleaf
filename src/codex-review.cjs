@@ -60,6 +60,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
   const file = path.join(dir, 'review-endpoint.json'),
     flag = path.join(dir, 'review-enabled')
   const pending = new Map()
+  const listed = new Map()
   let lease, port
   const channels = new Map(),
     connected = new Map()
@@ -69,6 +70,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
   function publish(h, on) {
     const dest = channelFile(h)
     if (!on) {
+      listed.delete(h)
       channels.delete(h)
       connected.delete(h)
       if (fs.existsSync(dest)) fs.unlinkSync(dest)
@@ -163,16 +165,59 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
         opened: true,
       }
     }
-    const state = await ask(
-      'inspect',
-      ['submit_batch_review', 'add_comment', 'archive_draft'].includes(name),
+    if (name === 'list_comments' && args.scope != null) {
+      if (
+        !['current', 'opened', 'directory', 'all'].includes(args.scope) ||
+        args.documentId
+      )
+        throw Error('请选择一个批注范围')
+      const page = await ask('catalog', {
+        scope: args.scope,
+        status: args.status,
+        query: args.query,
+        limit: args.limit,
+        offset: args.offset,
+        latest: args.latest,
+      })
+      if (server !== instance || !channels.has(client))
+        throw Error('服务已关闭')
+      const grants = listed.get(client) || new Map()
+      listed.set(client, grants)
+      for (const [key, until] of grants)
+        if (until <= Date.now()) grants.delete(key)
+      for (const row of page.comments)
+        if (row.documentId) grants.set(row.documentId, Date.now() + 1800000)
+      return page
+    }
+    const documentId = args.documentId
+    if (
+      documentId != null &&
+      (![
+        'list_comments',
+        'get_document',
+        'submit_batch_review',
+        'apply_resolved',
+      ].includes(name) ||
+        !(listed.get(client)?.get(documentId) > Date.now()))
     )
+      throw Error('请先按范围查询批注')
+    const state = await ask('inspect', {
+      documentId,
+      keep: [
+        'submit_batch_review',
+        'apply_resolved',
+        'add_comment',
+        'archive_draft',
+      ].includes(name),
+    })
     const { p, doc, comments, identity, nonce } = state
     if (
       !server ||
       server !== instance ||
       !identity ||
-      originals.get(p)?.identity !== identity ||
+      (documentId
+        ? documentId !== 'file-' + identity + '.notes'
+        : originals.get(p)?.identity !== identity) ||
       vault.identity(p) !== identity
     )
       throw Error('文档已关闭或被替换')
@@ -190,6 +235,9 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
     if (name === 'list_comments')
       return {
         snapshot,
+        ...(documentId
+          ? { documentId, draftId: draft ? path.basename(p) : undefined }
+          : {}),
         file: path.basename(p),
         comments: args.latest
           ? [...comments].sort((a, b) => b.time - a.time).slice(0, 1)
@@ -225,20 +273,37 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
         target: args.targetPath,
       })
     }
-    if (!comments.length && !draft) throw Error('当前文件没有待处理批注')
+    if (!comments.length && (!draft || documentId))
+      throw Error('当前文件没有待处理批注')
     if (name === 'get_document') return doc
     if (
-      name !== 'submit_batch_review' ||
+      !['submit_batch_review', 'apply_resolved'].includes(name) ||
       !Array.isArray(args.reviews) ||
       !args.reviews.length
     )
       throw Error('请提交非空审阅列表')
+    const applying = name === 'apply_resolved'
     const ids = new Set()
     const results = args.reviews.map((r) => {
       const item = comments.find((c) => c.id === r.id)
       if (!item || ids.has(r.id)) throw Error('未知或重复的批注')
       ids.add(r.id)
-      return { id: r.id, ...validateEdits(doc, r, item) }
+      if (!!item.awaitingChange !== applying)
+        throw Error('只有新标记为已解决的批注可执行修改，讨论中的批注仅可回复')
+      if (
+        !applying &&
+        r.edits !== undefined &&
+        (!Array.isArray(r.edits) || r.edits.length)
+      )
+        throw Error('讨论阶段只需回复，请勿提交修改')
+      const result = validateEdits(
+        doc,
+        applying ? r : { ...r, edits: [] },
+        item,
+      )
+      if (result.edits.length && item.at < 0)
+        throw Error('请先在当前正文重新定位批注')
+      return { id: r.id, ...result }
     })
     const edits = results
       .flatMap((r) => r.edits)
@@ -249,7 +314,17 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
       )
     )
       throw Error('各批注的修改范围不能重叠')
-    return ask('deliver', { nonce, results, batch: randomUUID() })
+    const topic =
+      typeof args.topic === 'string'
+        ? args.topic.trim().slice(0, 80)
+        : undefined
+    return ask('deliver', {
+      applying,
+      nonce,
+      results,
+      documentId,
+      topic,
+    })
   }
   function close() {
     if (server) {
@@ -330,6 +405,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
             'list_comments',
             'get_document',
             'submit_batch_review',
+            'apply_resolved',
           ].includes(body.name)
         )
           throw Error('未知操作')
@@ -448,7 +524,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
           busy = false
         }
       },
-      reviewBaseline(p, base, revision, existing) {
+      reviewBaseline(p, base, revision) {
         const file = originals.get(p)
         if (
           !file ||
@@ -457,10 +533,6 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
           digest(base) !== revision
         )
           throw Error('正文或文件已变化，请重新审阅')
-        if (existing && vault.list(p, base).some((r) => r.id === existing)) {
-          vault.read(existing)
-          return existing
-        }
         const id = vault.put(p, base, 'Agent 修改前')
         if (vault.read(id).text !== base) throw Error('无法验证基线版本')
         return id

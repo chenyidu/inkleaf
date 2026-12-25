@@ -256,6 +256,28 @@ const fs = require('node:fs'),
     await p.waitForFunction(() => findBar.hidden)
     assert.equal(fs.readFileSync(other, 'utf8'), '\ufefffirst\r\nsecond\r\n')
     await p.waitForTimeout(80)
+    // Inject a changed tab between the disk commit and the final buffer check.
+    fs.writeFileSync(other, '测试标题')
+    await p.keyboard.press('Control+Shift+h')
+    await p.selectOption('#findScope', 'folder')
+    await p.fill('#query', '测试标题')
+    await p.fill('#replacement', '覆盖')
+    await p.getByText(/2 个文件 · 3 处/).waitFor()
+    await p.evaluate(() => {
+      const original = studio.edit
+      studio.edit = () => {
+        studio.edit = original
+        throw Error('模拟标签变化')
+      }
+    })
+    await btn('替换勾选项').click()
+    await p.waitForFunction(
+      () => !globalBusy && $('#toast').textContent.includes('已回滚'),
+    )
+    assert.equal(fs.readFileSync(other, 'utf8'), '测试标题')
+    assert.equal(await p.evaluate(() => documentValue(current)), '#' + source)
+    await p.evaluate(() => hideFind())
+    fs.writeFileSync(other, '\ufefffirst\r\nsecond\r\n')
     const stale = await p.evaluate(() =>
       call('searchFiles', {
         scope: 'folder',

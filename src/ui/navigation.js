@@ -204,7 +204,7 @@ function outline() {
   paintHeadings()
   section.scrollTop = prev
 }
-async function tree(dir, parent) {
+async function tree(dir, parent, refreshGit) {
   for (const f of await call('list', dir)) {
     const btn = el('button', parent, f.path === current.path ? 'on' : '')
     icon(f.folder ? 'folder' : 'file-text', btn)
@@ -216,11 +216,16 @@ async function tree(dir, parent) {
       group.hidden = true
       btn.onclick = async () => {
         group.hidden = !group.hidden
-        if (!group.hidden && !group.childElementCount) await tree(f.path, group)
+        if (!group.hidden && !group.childElementCount)
+          await tree(f.path, group, refreshGit)
       }
-    } else btn.onclick = () => openFiles([f.path])
+    } else {
+      btn.dataset.file = f.path
+      btn.onclick = () => openFiles([f.path])
+    }
   }
   lucide.createIcons({ root: parent })
+  refreshGit?.()
 }
 let stopFileSearch
 function focusFileSearch() {
@@ -284,7 +289,84 @@ function fileBrowser(revision) {
     if (!header.contains(e.target)) toggle(false)
   }
   document.addEventListener('pointerdown', outside, true)
+  let gitTimer,
+    gitEpoch = 0
+  function refreshGit() {
+    clearTimeout(gitTimer)
+    gitTimer = setTimeout(scanGit, 120)
+  }
+  async function scanGit() {
+    if (!valid() || !cfg.show || panel !== 1) return
+    const token = ++gitEpoch
+    const groups = new Map()
+    for (const b of list.querySelectorAll('button[data-file]')) {
+      if (!b.getClientRects().length) continue
+      const folder = dir || b.dataset.file.replace(/[^\\/]+$/, '')
+      if (!groups.has(folder)) groups.set(folder, [])
+      groups.get(folder).push(b)
+    }
+    for (const [folder, buttons] of groups) {
+      if (!valid() || token !== gitEpoch) return
+      const changes = new Map(
+        await call(
+          'gitChanges',
+          folder,
+          buttons.map((b) => b.dataset.file),
+        ).catch(() => []),
+      )
+      if (!valid() || token !== gitEpoch) return
+      for (const b of buttons) {
+        const file = b.dataset.file
+        const code = changes.get(file.toLowerCase())
+        const old = b.querySelector('.gitChange')
+        if (old?.dataset.code === code) continue
+        old?.remove()
+        if (!code) continue
+        const untracked = code === '??',
+          added = code[0] === 'A' && !code.includes('U')
+        const tag = el(
+          'span',
+          b,
+          'gitChange',
+          untracked ? '未跟踪' : added ? '新增' : '对比',
+        )
+        tag.dataset.code = code
+        tag.title = untracked
+          ? 'Git 尚未跟踪此文件'
+          : added
+            ? '新增文件，暂无提交基线'
+            : '与 Git 最近提交对比 · ' + code
+        if (untracked || added) continue
+        tag.tabIndex = 0
+        tag.setAttribute('role', 'button')
+        tag.setAttribute('aria-label', '对比 ' + basename(file))
+        tag.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            e.stopPropagation()
+            tag.click()
+          }
+        }
+        tag.onclick = studio.guard(async (e) => {
+          e.stopPropagation()
+          await openFiles([file])
+          const tab = current
+          if (tab.path?.toLowerCase() !== file.toLowerCase()) return
+          if (tab.review && !(await endReview(tab))) return
+          if (current === tab) await compare('HEAD')
+        })
+      }
+    }
+  }
+  const checkGit = setInterval(() => {
+    if (document.hasFocus() && cfg.show) refreshGit()
+  }, 10000)
+  window.addEventListener('focus', refreshGit)
   stopFileSearch = () => {
+    gitEpoch++
+    clearInterval(checkGit)
+    clearTimeout(gitTimer)
+    window.removeEventListener('focus', refreshGit)
     cancel()
     document.removeEventListener('pointerdown', outside, true)
   }
@@ -312,7 +394,7 @@ function fileBrowser(revision) {
     list.replaceChildren(group)
     cursor = -1
     if (!term && dir && !cfg.flatFiles) {
-      await tree(dir, group)
+      await tree(dir, group, refreshGit)
     } else {
       const docs = new Map()
       for (const tab of tabs) {
@@ -347,6 +429,7 @@ function fileBrowser(revision) {
       for (const item of files) {
         const doc = docs.get(item.path.toLowerCase())
         const b = el('button', group, 'history')
+        if (!doc || doc.tab.path) b.dataset.file = item.path
         b.title = doc && !doc.tab.path ? item.relative : item.path
         const label = el('span', b, 'label', basename(item.relative))
         el('small', label, '', dir ? item.relative : doc?.tab.path || '草稿')
@@ -361,6 +444,7 @@ function fileBrowser(revision) {
       }
     }
     if (!valid() || n !== serial) return
+    refreshGit()
     if (!group.children.length)
       el('p', group, '', term ? '没有匹配的文件' : '暂无文件')
     if (enterPending && document.activeElement === input) {
@@ -460,13 +544,9 @@ function renderNav() {
   stopProgress?.()
   stopProgress = null
   author.finishHeadings()
+  if (panel === 4) return readingNotes.list(true)
   section.replaceChildren()
   if (panel === 5) return discussions.list()
-  if (panel === 4) {
-    section.scrollTop = 0
-    readingNotes.list()
-    return
-  }
   if (panel === 1) {
     section.scrollTop = 0
     return fileBrowser(revision)
@@ -557,7 +637,7 @@ $('#widthGrip').ondblclick = () => {
   schedule()
 }
 $('#widthGrip').onpointerdown = (e) => {
-  if (e.button !== 0) return
+  if (e.button !== 0 || !e.isPrimary) return
   const grip = e.currentTarget,
     area = (
       current.language ? current.pane : current.node
@@ -567,8 +647,12 @@ $('#widthGrip').onpointerdown = (e) => {
   let dragging = false
   grip.onpointermove = (ev) => {
     // A small tremor during the second double-click must not replace the stored width.
-    if (!dragging && Math.abs(ev.clientX - e.clientX) < 4) return
-    dragging = true
+    if (ev.pointerId !== e.pointerId) return
+    if (!dragging) {
+      if (Math.abs(ev.clientX - e.clientX) < 4) return
+      dragging = true
+      grip.classList.add('dragging')
+    }
     cfg.width = Math.max(
       280,
       Math.min(
@@ -582,6 +666,7 @@ $('#widthGrip').onpointerdown = (e) => {
   }
   grip.onlostpointercapture = () => {
     grip.onpointermove = null
+    grip.classList.remove('dragging')
     if (dragging) schedule()
   }
 }
@@ -669,7 +754,7 @@ window.oncontextmenu = (e) => {
       overlay = !!e.target.closest('#reviewSurface,#comparison'),
       exportable = hasDocument(t) && !t.pages && !overlay,
       md = !!(exportable && !t.language && t.path)
-    const selection = exportable && !review && readingNotes.selection(e.target)
+    const selection = readingNotes.selection(e.target)
     const img = md && e.target.closest('img')
     const href =
       t.body?.contains(e.target) &&
@@ -780,6 +865,7 @@ window.addEventListener(
       return
     }
     if (key === 'escape' && current.review && $('#find').hidden) {
+      if (!$('.aiNoteCard').hidden) return
       if (!$('#note').hidden) closeNote()
       else endReview(current)
       return
@@ -810,7 +896,7 @@ window.addEventListener(
 )
 async function init() {
   lucide.createIcons()
-  const { data, paths } = await call('init')
+  const { data, paths, warning } = await call('init')
   Object.assign(cfg, data.cfg)
   recent = data.recent || []
   stars = data.stars || []
@@ -820,6 +906,7 @@ async function init() {
   studio.backupPolicy(await call('versionOptions'))
   await restoreSession(data, paths)
   loaded = true
+  if (warning) notice(warning)
   studio.recover().catch(notice)
   configureUpdates()
   schedule()

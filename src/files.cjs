@@ -135,21 +135,34 @@ function restoreLines(text, original) {
   const old = original.split(/\r\n?|\n/),
     lines = text.split('\n'),
     ends = original.match(/\r\n?|\n/g)
-  let suffix = 0
-  while (
-    suffix < Math.min(old.length, lines.length) &&
-    old.at(-1 - suffix) === lines.at(-1 - suffix)
-  )
-    suffix++
+  if (lines.length === old.length && lines.every((s, i) => s === old[i]))
+    return original
+  // Align unchanged runs. Pair modified lines within each gap in order.
+  const parts = require('./vendor/diff.js').diffArrays(old, lines, {
+    maxEditLength: 2048,
+    timeout: 150,
+  })
+  if (!parts) throw Error('混合换行变更过多，请明确选择换行符再保存')
+  const mapped = []
+  let from = 0
+  function gap(n, m) {
+    for (let i = 0; i < m; i++) mapped.push(i < n ? ends[from + i] : undefined)
+    from += n
+  }
+  let removed = 0,
+    added = 0
+  for (const part of parts) {
+    if (part.removed) removed += part.count
+    else if (part.added) added += part.count
+    else {
+      gap(removed, added)
+      removed = added = 0
+      gap(part.count, part.count)
+    }
+  }
+  gap(removed, added)
   return lines
-    .map((line, i) =>
-      i === lines.length - 1
-        ? line
-        : line +
-          (ends[
-            i >= lines.length - suffix ? i + old.length - lines.length : i
-          ] || first),
-    )
+    .map((line, i) => line + (i === lines.length - 1 ? '' : mapped[i] || first))
     .join('')
 }
 const encodings = new Map([
@@ -178,7 +191,10 @@ function encode(text, old, targetEol, targetEncoding) {
   const bom = targetEncoding || !old ? prefix.length : old.bom
   const bytes = bom ? Buffer.concat([Buffer.from(prefix), data]) : data
   // The new file must survive the same detection used when it is reopened.
-  if (targetEncoding && !prefix.length) {
+  if (
+    !prefix.length &&
+    (targetEncoding || (!old?.override && !old?.bytes?.equals(bytes)))
+  ) {
     const detected = detect(bytes)
     if (
       detected.bom ||

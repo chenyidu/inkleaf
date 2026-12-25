@@ -2,6 +2,10 @@ const fs = require('node:fs'),
   path = require('node:path'),
   { createHash, randomUUID } = require('node:crypto')
 const hash = (data) => createHash('sha256').update(data).digest('hex')
+function identity(p) {
+  const stat = fs.statSync(p, { bigint: true, throwIfNoEntry: false })
+  if (stat) return hash([stat.dev, stat.ino, stat.birthtimeNs].join(':'))
+}
 function versions(dir, storage, onReplace, log = () => {}) {
   fs.mkdirSync(dir, { recursive: true })
   const config = path.join(dir, 'settings.json')
@@ -18,6 +22,46 @@ function versions(dir, storage, onReplace, log = () => {}) {
   if (fs.existsSync(config))
     Object.assign(prefs, JSON.parse(fs.readFileSync(config, 'utf8')))
   const rows = new Map()
+  const stamp = require('./record-stamp.cjs')
+  const summaries = new Map()
+  const summaryFile = (id) => path.join(dir, id + '.info')
+  const digest = (text) => hash(text.replace(/\r\n?/g, '\n'))
+  function remember(id, { p, text, description }, signature) {
+    const summary = { id, p, description, digest: digest(text), signature }
+    summaries.set(id, summary)
+    try {
+      write(summaryFile(id), storage.encryptString(JSON.stringify(summary)))
+    } catch {
+      log('WARN', '版本 · 摘要将按需重建')
+    }
+    return summary
+  }
+  function summary(id) {
+    const signature = stamp(path.join(dir, id))
+    let record = summaries.get(id)
+    if (record?.signature === signature) return record
+    try {
+      record = JSON.parse(
+        storage.decryptString(fs.readFileSync(summaryFile(id))),
+      )
+      if (
+        record.id === id &&
+        record.signature === signature &&
+        typeof record.digest === 'string'
+      ) {
+        summaries.set(id, record)
+        return record
+      }
+    } catch {} // Older snapshots and disposable indices are rebuilt below.
+    return remember(id, read(id), signature)
+  }
+  function indexSnapshot(id, record) {
+    try {
+      remember(id, record, stamp(path.join(dir, id)))
+    } catch {
+      summaries.delete(id)
+    }
+  }
   function write(p, data) {
     const tmp = p + '.tmp'
     try {
@@ -55,15 +99,13 @@ function versions(dir, storage, onReplace, log = () => {}) {
     if (rows.has(id)) {
       require('./unlink.cjs')(path.join(dir, id))
       rows.delete(id)
+      summaries.delete(id)
+      if (id.endsWith('.snap')) require('./unlink.cjs')(summaryFile(id))
     }
   }
   const key = (p) => hash(path.normalize(p).toLowerCase())
   // A path may be reused. Keep the stable history key across our own
   // atomic replacements, but never infer continuity from equal file bytes.
-  function identity(p) {
-    const stat = fs.statSync(p, { bigint: true, throwIfNoEntry: false })
-    if (stat) return hash([stat.dev, stat.ino, stat.birthtimeNs].join(':'))
-  }
   function bind(p, identity, history) {
     write(
       path.join(dir, key(p) + '.ref'),
@@ -217,6 +259,12 @@ function versions(dir, storage, onReplace, log = () => {}) {
     )
     write(path.join(dir, id), data)
     rows.set(id, { id, key: k, time, draft, manual, size: data.length })
+    if (!draft)
+      indexSnapshot(id, {
+        p,
+        text,
+        description: manual ? description.trim() : undefined,
+      })
     if (replace) drop(replace.id)
     if (!draft) {
       log('INFO', manual ? '版本 · 创建或更新手动版本' : '版本 · 自动备份')
@@ -233,6 +281,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
     )
     const next = row.manual ? id : id.replace(/u?\.snap$/, 'm.snap')
     write(path.join(dir, next), data)
+    indexSnapshot(next, { p, text, description: description.trim() })
     if (next !== id) drop(id)
     rows.set(next, { ...row, id: next, manual: true, size: data.length })
     return next
@@ -290,7 +339,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
       const page = records.slice(start, start + 50)
       const items = page.map(({ id, time, size, manual }) => {
         try {
-          const { p, description } = read(id)
+          const { p, description } = summary(id)
           return { id, time, size, manual, p, description }
         } catch {
           return { id, time, size, manual, p: '无法读取路径' }
@@ -313,25 +362,32 @@ function versions(dir, storage, onReplace, log = () => {}) {
       for (const id of selected) drop(id)
       return selected.length
     },
-    list(p, live) {
+    async list(p, live) {
       const fileKey = historyKey(p)
-      const current = live?.replace(/\r\n?/g, '\n')
+      const current = live === undefined ? undefined : digest(live)
       const result = []
+      let start = performance.now()
       for (const row of sorted()) {
         if (row.draft || row.key !== fileKey) continue
+        if (performance.now() - start >= 8) {
+          await new Promise((resolve) => setImmediate(resolve))
+          start = performance.now()
+        }
+        if (!rows.has(row.id)) continue
         try {
-          const { text, description } = read(row.id)
+          const meta = summary(row.id)
           result.push({
             ...row,
-            description,
-            same:
-              current !== undefined && text.replace(/\r\n?/g, '\n') === current,
+            description: meta.description,
+            same: current === meta.digest,
           })
         } catch {
           result.push({ ...row, unavailable: true })
         }
       }
-      return result
+      if (fileKey !== historyKey(p))
+        throw Error('文件已变化，请重新打开版本列表')
+      return result.filter((row) => rows.has(row.id))
     },
     recover(all = false) {
       return sorted()
@@ -340,4 +396,4 @@ function versions(dir, storage, onReplace, log = () => {}) {
     },
   }
 }
-module.exports = { versions, hash }
+module.exports = { versions, hash, identity }

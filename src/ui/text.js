@@ -271,7 +271,9 @@ function showStatusDialog(dialog, t) {
       !dialog.open
     ) {
       if (dialog === encodingDialog) encodingTab = t
-      if (dialog === spaces) positionSpacing()
+      // Bind the new operation in the same frame as showModal. A pending
+      // close event from the previous use must not clear the new selection.
+      if (dialog === spaces) prepareSpacing(t)
       dialog.showModal()
     }
   })
@@ -304,7 +306,7 @@ function changeFileOption(event) {
   }
   if (control === indentBox) {
     indentBox.value = t.indent
-    if (value === 'more') openSpacing(t)
+    if (value === 'more') showStatusDialog(spaces, t)
     else if (value === 'tab' || value === 'space')
       setIndent(t, { ...indentState(t), indent: value })
     return
@@ -321,7 +323,7 @@ for (const control of [encodingBox, eolBox, indentBox])
   control.onchange = changeFileOption
 
 const indentFields = ['spaceCount', 'tabCount', 'tabSize']
-function openSpacing(t) {
+function prepareSpacing(t) {
   spacingTab = t
   const text = documentValue(t)
   const sel = author.selection(t, text)
@@ -334,7 +336,7 @@ function openSpacing(t) {
   $('#spaceScope').options[1].disabled = !spacingSelection
   $('#spaceScope').value = 'indent'
   for (const key of indentFields) $('#' + key).value = t[key]
-  showStatusDialog(spaces, t)
+  positionSpacing()
 }
 // The save indicator and cursor coordinates resize as we edit. Sample the
 // anchor only on open and window resize so the spinner stays under the pointer.
@@ -704,6 +706,7 @@ async function formatDocument(compact) {
 }
 
 function reflectText(t) {
+  documentScroll()
   updateSyntax(t)
   const active = !!t.language
   document.body.classList.toggle('textActive', active)

@@ -219,6 +219,7 @@ const studio = (() => {
         if (v)
           history.push({
             id: v === head.latest ? 'HEAD' : v.id,
+            commit: v.id,
             time: Date.parse(v.date),
             source: 'Git',
             description: v.id.slice(0, 7) + ' · ' + v.title,

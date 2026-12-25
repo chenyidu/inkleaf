@@ -12,7 +12,7 @@ function claudePanel() {
     scope = $('#ccScope'),
     go = $('#ccGo'),
     service = $('#ccService')
-  let linkedId, binding
+  let linkedId, binding, pendingQuery
   let term,
     fit,
     active = false,
@@ -21,7 +21,6 @@ function claudePanel() {
     info,
     file,
     mode = '',
-    rows = [],
     items = [],
     index = -1,
     serial = 0,
@@ -108,7 +107,7 @@ function claudePanel() {
     state(false)
     status.textContent = ''
     list.replaceChildren()
-    rows = items = []
+    items = []
     index = -1
     query.value = ''
   }
@@ -275,18 +274,12 @@ function claudePanel() {
     list.querySelectorAll('.ccRecord')[i]?.scrollIntoView({ block: 'nearest' })
     return options()
   }
-  function filter() {
-    index = -1
-    const needle = query.value.trim().toLowerCase()
-    items = rows.filter((x) => {
-      const text = [x.title, x.project, x.id].join(' ').toLowerCase()
-      return needle.split(/\s+/).every((word) => text.includes(word))
-    })
-    list.replaceChildren()
-    let group
+  function renderRows(offset) {
+    let group = [...list.querySelectorAll('.ccGroup')].at(-1)?.textContent
     const date = new Date()
     const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
-    for (const [i, x] of items.entries()) {
+    for (let i = offset; i < items.length; i++) {
+      const x = items[i]
       const t = new Date(x.time),
         age =
           (day - Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())) /
@@ -329,39 +322,59 @@ function claudePanel() {
           ? '可按完整 ID 恢复。'
           : '未找到会话，可调整搜索范围或打开原生列表。',
       )
-    select(items.length ? 0 : -1)
   }
-  async function refresh() {
+  async function refresh({ append = false, reload = true } = {}) {
     const token = ++scan
-    serial++
-    index = -1
-    items = rows = []
-    $('#ccSearchDir').hidden = scope.value !== 'project'
-    $('#ccDir').hidden = true
-    list.textContent = '正在读取历史…'
-    go.disabled = true
-    info = null
+    const offset = append ? items.length : 0
+    const more = $('#ccMore')
+    more.disabled = true
+    if (!append) {
+      serial++
+      index = -1
+      items = []
+      $('#ccPages').hidden = true
+      $('#ccSearchDir').hidden = scope.value !== 'project'
+      $('#ccDir').hidden = true
+      list.textContent = '正在读取历史…'
+      go.disabled = true
+      info = null
+    }
     try {
       const result = await call(
         'claudeHistory',
         file,
         scope.value === 'all',
         harness.value,
+        { query: query.value, offset, refresh: reload },
       )
-      if (token === scan) {
-        rows = result
-        filter()
-      }
+      if (token !== scan || !result) return
+      items.push(...result.rows)
+      if (!append) list.replaceChildren()
+      renderRows(offset)
+      $('#ccPages').hidden = !items.length
+      $('#ccRange').textContent = result.more
+        ? '已显示 ' + items.length + ' 条'
+        : '共 ' + items.length + ' 条'
+      more.hidden = !result.more
+      if (!append) await select(items.length ? 0 : -1)
     } catch {
-      if (token === scan) filter()
+      if (token !== scan) return
+      if (append) notice('加载历史会话失败，请重试')
+      else {
+        list.textContent = '读取失败，请刷新或打开原生列表。'
+        await select(-1)
+      }
+    } finally {
+      if (token === scan) more.disabled = false
     }
   }
+  $('#ccMore').onclick = () => refresh({ append: true, reload: false })
   scope.onchange = () => {
     cfg[harness.value + 'Scope'] = scope.value
     schedule()
     refresh()
   }
-  $('#ccRefresh').onclick = refresh
+  $('#ccRefresh').onclick = () => refresh()
   $('#ccExpand').onclick = () => {
     panel.classList.toggle('expanded')
     term?.focus()
@@ -381,7 +394,9 @@ function claudePanel() {
       schedule()
       term.focus()
     }
-  query.oninput = filter
+  query.oninput = () => {
+    pendingQuery = refresh({ reload: false })
+  }
   $('#ccHistory').onkeydown = async (e) => {
     if (e.isComposing) return
     if (['ArrowDown', 'ArrowUp'].includes(e.key) && items.length) {
@@ -394,6 +409,9 @@ function claudePanel() {
       )
     } else if (e.key === 'Enter' && e.target === query) {
       e.preventDefault()
+      const token = scan
+      await pendingQuery
+      if (token !== scan || mode !== 'resume') return
       const id = sessionId()
       if (!id) return
       if (!info) await options()

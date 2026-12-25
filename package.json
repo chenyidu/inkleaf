@@ -1,12 +1,13 @@
 {
   "name": "inkleaf-md",
   "productName": "InkLeaf",
-  "version": "1.5.2",
+  "version": "1.5.5",
   "license": "Apache-2.0",
   "main": "src/main.cjs",
   "description": "InkLeaf Markdown and Text Editor",
   "author": "InkLeaf",
   "scripts": {
+    "performance:review": "node tests/review-performance.cjs",
     "performance": "node tests/performance.cjs",
     "performance:memory": "node tests/memory-performance.cjs",
     "performance:jumps": "node tests/jump-performance.cjs",

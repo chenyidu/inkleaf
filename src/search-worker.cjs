@@ -3,14 +3,19 @@ const fs = require('node:fs'),
   path = require('node:path'),
   ignore = require('ignore')
 const { load, supported, looksText } = require('./files.cjs')
-const { hash } = require('./versions.cjs')
-const normalize = (s) => s.replace(/\r\n?/g, '\n')
-const escape = (s) => s.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
-const term = q.regex ? q.term : escape(q.term)
-const re = new RegExp(
-  q.word ? '(?<![\\p{L}\\p{N}_])(?:' + term + ')(?![\\p{L}\\p{N}_])' : term,
-  q.case ? 'gu' : 'giu',
-)
+const { hash, identity } = require('./versions.cjs')
+const {
+  escapeSearch,
+  matchText,
+  expandReplacement,
+} = require('./ui/matching.js')
+const options = {
+  query: q.term,
+  matchCase: q.case,
+  wholeWord: q.word,
+  regexp: q.regex,
+}
+if (!q.quick) matchText([], options)
 const masks = (q.filters || '')
   .split(/[,，]/)
   .map((s) => s.trim())
@@ -18,16 +23,48 @@ const masks = (q.filters || '')
   .map(
     (s) =>
       new RegExp(
-        '^' + escape(s).replaceAll('\\*', '.*').replaceAll('\\?', '.') + '$',
+        '^' +
+          escapeSearch(s).replaceAll('\\*', '.*').replaceAll('\\?', '.') +
+          '$',
         'i',
       ),
   )
 const docs = new Map(q.docs.map((d) => [d.path.toLowerCase(), d]))
-const found = []
+const found = [],
+  skippedFiles = []
+function skip(file, reason) {
+  skipped++
+  if (!q.quick && skippedFiles.length < 200) skippedFiles.push({ file, reason })
+}
 let skipped = 0,
   count = 0
+// A bounded max-heap keeps the best names even when an exact match comes last.
+const needle = q.term.toLowerCase()
+const full = () => count >= 5000 && (!q.quick || !needle)
+let sequence = 0
+const rank = (a, b) => a.score - b.score || a.order - b.order
+function offer(candidate) {
+  if (found.length < 5000) {
+    let i = found.length
+    while (i > 0 && rank(found[(i - 1) >> 1], candidate) < 0) {
+      found[i] = found[(i - 1) >> 1]
+      i = (i - 1) >> 1
+    }
+    found[i] = candidate
+  } else {
+    let i = 0
+    while (i * 2 + 1 < found.length) {
+      let k = i * 2 + 1
+      if (k + 1 < found.length && rank(found[k + 1], found[k]) > 0) k++
+      if (rank(candidate, found[k]) >= 0) break
+      found[i] = found[k]
+      i = k
+    }
+    found[i] = candidate
+  }
+}
 function visit(p, relative) {
-  if (count >= 5000) return
+  if (full()) return
   const doc = docs.get(p.toLowerCase())
   if (
     masks.length &&
@@ -38,12 +75,23 @@ function visit(p, relative) {
     let pos = -1,
       score = 0
     const s = relative.toLowerCase()
-    for (const c of q.term.toLowerCase()) {
+    for (const c of needle) {
       const i = s.indexOf(c, pos + 1)
       if (i < 0) return
       score += i - pos - 1
       pos = i
     }
+    const name = path.basename(s)
+    const candidate = {
+      path: p,
+      relative,
+      order: sequence++,
+      score:
+        name === needle || s === needle
+          ? -Infinity
+          : score - (name.startsWith(needle) ? 1000 : 0),
+    }
+    if (found.length >= 5000 && rank(candidate, found[0]) >= 0) return
     if (!doc) {
       try {
         if (!looksText(p)) return
@@ -52,55 +100,42 @@ function visit(p, relative) {
         return
       }
     }
-    found.push({
-      path: p,
-      relative,
-      score:
-        score - (path.basename(s).startsWith(q.term.toLowerCase()) ? 1000 : 0),
-    })
-    count++
+    offer(candidate)
+    count = found.length
     return
   }
   try {
-    const file = doc && !doc.deferred ? doc : load(p)
+    const disk = !doc || doc.deferred
+    const physical = disk ? identity(p) : undefined
+    const file = disk ? load(p) : doc
+    if (disk && (!physical || identity(p) !== physical))
+      throw Error('读取时文件已变化')
     if (file.pages) {
-      skipped++
+      skip(relative, '超大文件分页只读')
       return
     }
-    const text = normalize(file.text),
+    const text = file.text.replace(/\r\n?/g, '\n'),
       matches = []
     let line = 1,
       last = 0
-    for (const m of text.matchAll(re)) {
-      const from = m.index,
-        to = from + m[0].length
+    for (const m of matchText([text], options, 5000 - count)) {
+      const { from, to } = m
+      const before = text.slice(from, to)
       line += text.slice(last, from).split('\n').length - 1
       last = from
-      const insert = q.regex
-        ? q.replace.replace(/\$(\$|&|\d{1,2}|<[^>]+>)/g, (token, n) =>
-            n === '$'
-              ? '$'
-              : n === '&'
-                ? m[0]
-                : n.startsWith('<')
-                  ? (m.groups?.[n.slice(1, -1)] ?? token)
-                  : +n > 0 && +n < m.length
-                    ? (m[+n] ?? '')
-                    : token,
-          )
-        : q.replace
+      const insert = expandReplacement(m, q.replace ?? '')
       matches.push({
         from,
         to,
         line,
-        before: m[0],
+        before,
         insert,
         context:
           text.slice(
             Math.max(text.lastIndexOf('\n', from - 1) + 1, from - 44),
             from,
           ) +
-          m[0].slice(0, 180) +
+          before.slice(0, 180) +
           text.slice(to, to + 55).split('\n')[0],
       })
       if (++count >= 5000) break
@@ -109,20 +144,28 @@ function visit(p, relative) {
       found.push({
         path: p,
         relative,
+        identity: physical,
         hash: hash(file === doc ? text : file.bytes),
         open: file === doc,
         matches,
       })
-  } catch {
-    skipped++
+  } catch (e) {
+    skip(
+      relative,
+      e.code === 'BINARY'
+        ? '非文本文件'
+        : e.code === 'AMBIGUOUS_ENCODING'
+          ? '需确认编码'
+          : e.code || e.message,
+    )
   }
 }
 function walk(root, dir, parents) {
   let entries
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    skipped++
+  } catch (e) {
+    skip(dir, e.code || '目录不可读')
     return
   }
   const rule = ignore()
@@ -133,7 +176,7 @@ function walk(root, dir, parents) {
   } catch {}
   const rules = [...parents, [dir, rule]]
   for (const e of entries) {
-    if (count >= 5000) break
+    if (full()) break
     if (e.isSymbolicLink() || ['.git', 'node_modules', 'dist'].includes(e.name))
       continue
     const p = path.join(dir, e.name),
@@ -152,5 +195,5 @@ function walk(root, dir, parents) {
 }
 if (q.root) walk(q.root, q.root, [[q.root, ignore().add(q.ignore || '')]])
 else for (const d of q.docs) visit(d.path, d.label)
-if (q.quick) found.sort((a, b) => a.score - b.score)
-parentPort.postMessage({ found, skipped, count })
+if (q.quick) found.sort(rank)
+parentPort.postMessage({ found, skipped, skippedFiles, count })

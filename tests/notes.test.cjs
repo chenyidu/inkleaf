@@ -61,7 +61,13 @@ async function replyTo(record, text) {
     .locator('.noteActions')
     .getByText('回复', { exact: true })
     .click()
-  const dialog = p.getByRole('dialog', { name: '回复批注' })
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+  const dialog = record.locator('.replyComposer')
+  assert.ok(
+    await dialog
+      .locator('textarea')
+      .evaluate((e) => document.activeElement === e),
+  )
   assert(await dialog.locator('.primary').isDisabled())
   await dialog.locator('textarea').fill(text)
   await p.keyboard.press('Control+Enter')
@@ -78,7 +84,16 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.fill('.noteEditor textarea', '复核数据')
   await p.click('.noteEditor .primary')
   await p.waitForSelector('.aiNoteMark.manual')
+  const resizeWindow = (size) =>
+    app.evaluate(({ BrowserWindow }, size) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      const old = win.getSize()
+      win.setSize(...size)
+      return old
+    }, size)
+  const previousSize = await resizeWindow([1480, 840])
   for (const width of [320, 450]) {
+    if (width === 450) await resizeWindow([1060, 840])
     await p.evaluate((width) => {
       cfg.wide = false
       cfg.width = width
@@ -94,7 +109,36 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
         rect.right <= grip.left
       )
     })
+    await p.hover('.aiNoteMark.manual')
+    await p.waitForSelector('.aiNoteCard:visible')
+    const alignment = await p.evaluate(() => {
+      const rect = (selector) =>
+        document.querySelector(selector).getBoundingClientRect()
+      const mark = rect('.aiNoteMark.manual'),
+        card = rect('.aiNoteCard')
+      return {
+        below: card.top >= mark.bottom + 7,
+        right: card.left >= rect('#widthGrip').right,
+        left: card.right <= mark.left,
+      }
+    })
+    assert.deepEqual(alignment, {
+      below: true,
+      right: width === 320,
+      left: width === 450,
+    })
+    await p.mouse.move(1, 1)
+    await p.keyboard.press('Escape')
   }
+  await p.dblclick('#widthGrip')
+  await p.waitForFunction(() => {
+    const mark = $('.aiNoteMark.manual').getBoundingClientRect()
+    const line = current.body.querySelector('p').getBoundingClientRect()
+    const grip = $('#widthGrip').getBoundingClientRect()
+    return cfg.wide && line.right <= mark.left && mark.right <= grip.left
+  })
+  await p.dblclick('#widthGrip')
+  await resizeWindow(previousSize)
   await p.click('#editMode')
   const toolbar = p.locator('#work .vditor:visible .vditor-toolbar')
   await p.click('#format')
@@ -125,8 +169,15 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await checkRail()
   await p.click('#mode')
   await p.locator('.aiNoteMark.manual').hover()
-  await p.waitForSelector('.notePeek:visible')
-  assert.equal(await p.textContent('.notePeek'), '复核数据')
+  await p.waitForSelector('.aiNoteCard:visible')
+  assert.equal(await p.textContent('.aiNoteCard .noteText'), '复核数据')
+  assert.equal(
+    await p.locator('.aiNoteCard button:has-text("收起")').count(),
+    0,
+  )
+  await p.hover('.aiNoteCard .noteText')
+  await p.mouse.move(2, 2)
+  await p.waitForSelector('.aiNoteCard', { state: 'hidden' })
   await p.click('.aiNoteMark.manual')
   await p.click('.aiNoteCard button:has-text("编辑")')
   await p.fill('.noteEditor textarea', '已复核')
@@ -156,7 +207,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     '第二条想法',
     '第三条想法',
   ])
-  assert.equal(await card.locator('blockquote').count(), 1)
+  assert.equal(await card.locator('blockquote').count(), 0)
   const nextNote = p.getByRole('button', { name: '下一条批注', exact: true })
   const prevNote = p.getByRole('button', { name: '上一条批注', exact: true })
   const counter = p.locator('.aiNoteAll')
@@ -179,32 +230,48 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.waitForSelector('aside .noteFilter')
   assert(await card.isHidden())
   const activeRow = p.locator('.noteEntry[aria-current="true"]')
-  assert.match(await activeRow.innerText(), /第三条想法/)
+  assert.equal(await activeRow.getAttribute('data-index'), '2')
+  assert.ok(!(await p.innerText('section')).includes('第三条想法'))
   await counter.click()
   assert(await p.isVisible('aside'))
   await nextNote.click()
-  assert.match(await activeRow.innerText(), /已复核/)
-  await card.getByText('收起').click()
+  assert.match(await activeRow.innerText(), /重点/)
+  await p.keyboard.press('Escape')
   await choose('第一段', 3, 4)
   await p.keyboard.press('Control+Alt+m')
   await p.fill('.noteEditor textarea', '子串')
   await p.click('.noteEditor .primary')
   await p.waitForSelector('.aiNoteMark:visible:text-is("4")')
   await badge.click()
-  assert.deepEqual(await card.locator('blockquote').allTextContents(), [
-    '重点',
-    '重',
-  ])
+  assert.equal(await card.locator('blockquote').count(), 0)
+  const outline = p.locator('.noteOutlines i').first()
+  await card.locator('.noteRecord').first().hover()
+  const wide = (await outline.boundingBox()).width
+  await card.locator('.noteRecord').last().hover()
+  assert.ok((await outline.boundingBox()).width < wide)
+  await card.locator('.noteRecord').first().hover()
   assert.equal(await card.locator('.noteRecord').count(), 4)
   const record = card.locator('.noteRecord').first()
+  await record
+    .locator('.noteActions')
+    .getByText('回复', { exact: true })
+    .click()
+  await p.fill('.replyComposer textarea', '取消本次回复')
+  await p.keyboard.press('Enter')
+  assert.equal(await p.inputValue('.replyComposer textarea'), '取消本次回复\n')
+  await p.mouse.move(1, 1)
+  await p.waitForTimeout(400)
+  assert.ok(await card.isVisible())
+  await p.keyboard.press('Escape')
+  assert.equal(await record.locator('.noteReply').count(), 0)
   await replyTo(record, '第一条回复')
   await replyTo(record, '第二条回复')
   assert.equal(await badge.textContent(), '4')
   assert.equal(await card.locator('.noteRecord').count(), 4)
   assert.equal(await card.locator('.noteReply .noteActions').count(), 0)
   await record.locator('.noteReply').first().getByText('编辑').click()
-  await p.fill('.noteEditor textarea', '修订后的回复')
-  await p.click('.noteEditor .primary')
+  await p.fill('.replyComposer textarea', '修订后的回复')
+  await p.click('.replyComposer .primary')
   assert.deepEqual(
     await record.locator('.noteReply .noteText').allTextContents(),
     ['修订后的回复', '第二条回复'],
@@ -241,7 +308,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   assert((await app.evaluate(() => global.noteActions)).includes('添加批注'))
   assert.equal((await saved())[1].answer, '')
   await p.click('nav button[title="批注"]')
-  await p.selectOption('.noteFilter', '待确认')
+  await p.selectOption('.noteFilter', '已解决')
   await p.waitForSelector('section p:has-text("暂无符合条件")')
   assert.equal(await p.locator('.noteTools').count(), 0)
   await p.selectOption('.noteFilter', '待处理')
@@ -258,12 +325,24 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.waitForFunction(() => current.body.scrollTop < 200)
   assert.equal(await counter.textContent(), '批注 1/2')
   assert.equal(await p.inputValue('.noteFilter'), '全部')
-  assert.match(await activeRow.innerText(), /已复核/)
+  assert.match(await activeRow.innerText(), /重点/)
   assert.equal(await p.locator('.noteRow input:checked').count(), 0)
   await nextNote.click()
   await p.waitForFunction(() => current.body.scrollTop > 500)
   assert.equal(await counter.textContent(), '批注 2/2')
-  await p.click('.aiNoteCard button:has-text("收起")')
+  await p.keyboard.press('Escape')
+  await p.evaluate(
+    () => (current.body.scrollTop = current.body.scrollHeight / 2),
+  )
+  await nextNote.click()
+  assert.equal(await counter.textContent(), '批注 2/2')
+  await p.evaluate(
+    () => (current.body.scrollTop = current.body.scrollHeight / 2),
+  )
+  await prevNote.click()
+  assert.equal(await counter.textContent(), '批注 1/2')
+  await nextNote.click()
+  await p.keyboard.press('Escape')
   for (const mode of ['source', 'split', 'edit', 'reading']) {
     await p.click(
       '[data-mode="' +
@@ -279,10 +358,11 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
       )
     await nextNote.click()
     await card.getByText('已复核', { exact: true }).waitFor()
+    await p.waitForSelector('.noteOutlines i')
     assert.equal(await counter.textContent(), '批注 1/2')
     await prevNote.click()
     assert.equal(await counter.textContent(), '批注 2/2')
-    await card.getByText('收起').click()
+    await p.keyboard.press('Escape')
   }
   assert.equal(await p.evaluate(() => documentValue(current)), original)
   assert.equal(fs.readFileSync(file, 'utf8'), original)
@@ -302,7 +382,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   )
   await start()
   await p.click('nav button[title="批注"]')
-  await p.waitForSelector('.noteEntry:has-text("未定位")')
+  await p.waitForSelector('.missingNotes .noteEntry')
   assert.equal(await p.locator('.noteEntry').count(), 4)
   await p.waitForSelector('.aiNoteMark:not(.manual):visible')
   assert(
@@ -327,9 +407,9 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     .locator('.aiNoteCard')
     .getByText('审阅示例', { exact: true })
     .waitFor()
-  await p.locator('.aiNoteCard').getByText('收起').click()
+  await p.keyboard.press('Escape')
   assert.equal(await p.innerText('section .noteTools button'), '批量删除')
-  await p.locator('.noteEntry:has-text("已复核")').click()
+  await p.locator('.noteEntry[data-status="待处理"]').click()
   const restoredReplies = p.locator('.aiNoteCard .noteReply .noteText')
   assert.deepEqual(await restoredReplies.allTextContents(), [
     '修订后的回复',
@@ -349,10 +429,10 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   })
   await p.locator('.noteReply').last().getByText('删除').click()
   assert.equal(await restoredReplies.count(), 1)
-  await p.locator('.noteEntry:has-text("批注示例")').click()
+  await p.locator('.noteEntry:has-text("章节")').click()
   await replyTo(p.locator('.aiNoteCard .noteRecord'), '本地回复 AI 批注')
   assert.equal((await saved())[2].replies[0].text, '本地回复 AI 批注')
-  await p.click('.aiNoteCard button:text-is("收起")')
+  await p.keyboard.press('Escape')
   const checks = p.locator('.noteRow input')
   await p.evaluate(() => {
     window.confirm = (message) => {
@@ -384,9 +464,24 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     ['已复核', ''],
   )
   assert(await p.isDisabled('.noteTools button'))
-  assert.match(await p.locator('.noteEntry').first().innerText(), /已复核/)
+  assert.match(await p.locator('.noteEntry').first().innerText(), /重点/)
   await p.locator('.noteEntry').last().click()
-  await p.click('.aiNoteCard button:has-text("删除")')
+  await p.waitForSelector('.aiNoteCard blockquote')
+  assert.ok(
+    await p.evaluate(
+      () =>
+        $('.aiNoteCard').getBoundingClientRect().right <=
+        $('#widthGrip').getBoundingClientRect().left,
+    ),
+  )
+  await p.click('.aiNoteCard button:has-text("重新定位")')
+  await choose('第一段', 0, 3)
+  await p.click('.noteRelink button:has-text("确认关联")')
+  await p.waitForFunction(
+    async () => (await current.aiNotes)[1].text === '第一段',
+  )
+  await p.locator('.noteEntry:has-text("第一段")').click()
+  await p.click('.aiNoteCard button:has-text("取消高亮")')
   await p.click('.aiNoteCard button:has-text("确认删除")')
   await p.waitForFunction(
     async () => (await call('aiNotes', current.path)).length === 1,
@@ -416,7 +511,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.waitForFunction(() => {
     const row = document.querySelector('.noteEntry[aria-current=true]')
     return (
-      row?.innerText.includes('检查39') &&
+      row?.dataset.index === '39' &&
       row.getBoundingClientRect().bottom <=
         document.querySelector('section').getBoundingClientRect().bottom + 1
     )
@@ -430,6 +525,26 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
         document.querySelector('.noteHeader').getBoundingClientRect().bottom - 1
     )
   })
+  await p.keyboard.press('Escape')
+  const middle = p.locator('.noteEntry[data-index="21"]')
+  const measureRow = () =>
+    middle.evaluate((row) => [
+      row.getBoundingClientRect().top,
+      document.querySelector('section').scrollTop,
+    ])
+  await middle.evaluate((row) => {
+    row.scrollIntoView({ block: 'center' })
+    const section = document.querySelector('section')
+    section.scrollTop +=
+      row.getBoundingClientRect().top -
+      document.querySelector('.noteHeader').getBoundingClientRect().bottom +
+      4
+  })
+  const beforeClick = await measureRow()
+  await middle.click()
+  await p.waitForSelector('.noteEntry[aria-current=true][data-index="21"]')
+  assert.deepEqual(await measureRow(), beforeClick)
+  await p.keyboard.press('Escape')
   await p.selectOption('.noteFilter', '仅高亮')
   await p.check('.noteTools input')
   await p.click('.noteTools button')
@@ -466,7 +581,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.keyboard.press('Control+Alt+m')
   await p.fill('.noteEditor textarea', '首次保存')
   await p.click('.noteEditor .primary')
-  await p.waitForSelector('.noteEntry:has-text("首次保存")')
+  await p.waitForSelector('.noteEntry:has-text("草稿中的文字")')
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ filePath, canceled: false })
   }, draft)
@@ -506,7 +621,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
       current.noteIdentity !== id && (await current.aiNotes)?.length === 0,
     originalIdentity,
   )
-  await p.waitForSelector('.noteEntry:has-text("首次保存")', {
+  await p.waitForSelector('.noteEntry:has-text("草稿中的文字")', {
     state: 'detached',
   })
   fs.unlinkSync(moved)
@@ -600,6 +715,259 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     (await p.evaluate((file) => call('aiNotes', file), prior)).length,
     1,
   )
+  const compared = path.join(root, '版本批注.md')
+  const latest =
+    '# 示例\n\n当前段落\n\n' +
+    Array.from({ length: 140 }, (_, i) => '内容 ' + i).join('\n\n')
+  fs.writeFileSync(compared, latest)
+  await p.evaluate((file) => openFiles([file]), compared)
+  const id = await p.evaluate(
+    (text) => call('snapshot', current.path, text, '原稿'),
+    latest.replace('当前段落', '历史段落').replace('内容 90', '远处差异'),
+  )
+  const mode = await p.evaluate(() => current.mode)
+  await p.keyboard.press('Control+d')
+  await p.waitForSelector('#base:enabled')
+  await p.selectOption('#base', id)
+  await p.waitForSelector('#reviewSplit:enabled')
+  await choose('当前段落', 0, 4)
+  await p.keyboard.press('Control+Alt+m')
+  await p.fill('.noteEditor textarea', '当前意见')
+  await p.keyboard.press('Control+Enter')
+  const mark = '.aiNoteMark:visible'
+  await p.waitForSelector(mark)
+  const diffBox = await p
+    .locator('#annotations button:visible')
+    .first()
+    .boundingBox()
+  const badgeBox = await p.locator(mark).boundingBox()
+  assert.equal(badgeBox.x - diffBox.x - diffBox.width, 4)
+  assert.equal(badgeBox.height, diffBox.height)
+  assert.equal(badgeBox.y, diffBox.y)
+  assert.equal(await p.locator('#annotations .paired').count(), 1)
+  assert.equal(await p.locator(mark + ' svg').count(), 1)
+  await p.hover(mark)
+  await p.waitForSelector('.aiNoteCard:visible')
+  await p.waitForSelector('.noteOutlines i')
+  await p.keyboard.press('F7')
+  await p.waitForSelector('#note:visible')
+  assert.ok(await p.isHidden('.aiNoteCard'))
+  const assertClearLane = async () =>
+    assert.ok(
+      await p.evaluate(() => {
+        const popup = document.querySelector('#note').getBoundingClientRect()
+        const badge = document.querySelector('.aiNoteMark:not([hidden])')
+        const rect = badge.getBoundingClientRect()
+        return (
+          popup.top >=
+            document
+              .querySelector('#annotations .active')
+              .getBoundingClientRect().bottom +
+              7 &&
+          (popup.left >= rect.right || popup.right <= rect.left) &&
+          document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          ) === badge
+        )
+      }),
+    )
+  await assertClearLane()
+  await p.mouse.move(2, 2)
+  await p.hover(mark)
+  await p.waitForSelector('.aiNoteCard:visible')
+  assert.ok(await p.isHidden('#note'))
+  const cardBox = await p.locator('.aiNoteCard').boundingBox()
+  await p.hover('#annotations .paired')
+  await p.waitForSelector('#note:visible')
+  const diffPopup = await p.locator('#note').boundingBox()
+  for (const key of ['x', 'y', 'width'])
+    assert.equal(diffPopup[key], cardBox[key])
+  assert.ok(await p.evaluate(() => CSS.highlights.has('activeDifference')))
+  await p.hover(mark)
+  await p.waitForSelector('.aiNoteCard:visible')
+  assert.equal(
+    await p.evaluate(() => CSS.highlights.has('activeDifference')),
+    false,
+  )
+  await p.keyboard.press('Shift+F7')
+  await p.waitForSelector('#note:visible')
+  assert.match(await p.innerText('#note'), /远处差异/)
+  await p.waitForFunction(() => current.scroll.scrollTop > 500)
+  await p.click('.noteArrow:last-child')
+  await p.waitForSelector('.aiNoteCard:visible')
+  assert.ok(await p.isHidden('#note'))
+  await p.waitForFunction(() => current.scroll.scrollTop < 200)
+  const originalSize = await p.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+  }))
+  await p.setViewportSize({ width: 2200, height: originalSize.height })
+  await p.click('#diffNext')
+  await p.waitForSelector('#note:visible')
+  assert.match(await p.innerText('#note'), /历史段落/)
+  assert.ok(await p.isHidden('.aiNoteCard'))
+  await assertClearLane()
+  assert.ok(
+    (await p.locator('#note').boundingBox()).x >
+      (await p.locator(mark).boundingBox()).x,
+  )
+  await p.setViewportSize(originalSize)
+  await p.click('#reviewSplit')
+  await p.evaluate(() => {
+    const pre = document.querySelector('.pairRow.delta pre[data-side=base]')
+    pre.closest('.pairRows').focus()
+    getSelection().selectAllChildren(pre)
+  })
+  await p.keyboard.press('Control+Alt+m')
+  assert.equal(await p.textContent('.noteEditor blockquote'), '历史段落')
+  await p.keyboard.press('Control+Enter')
+  await p.waitForFunction(() => CSS.highlights.get('readingNotes')?.size === 2)
+  await p.waitForFunction(() => {
+    const marks = [...document.querySelectorAll('.aiNoteMark:not([hidden])')]
+    const row = document.querySelector('.pairRow.delta')
+    const arrow = row.querySelector('.restoreHunk').getBoundingClientRect()
+    return (
+      marks.length === 2 &&
+      ['view', 'base'].every((side, i) => {
+        const cell = row
+          .querySelector('pre[data-side=' + side + ']')
+          .parentElement.getBoundingClientRect()
+        const badge = marks[i].getBoundingClientRect()
+        return (
+          badge.left >= cell.left &&
+          badge.right <= cell.right &&
+          (i ? badge.left > arrow.right : badge.right < arrow.left)
+        )
+      })
+    )
+  })
+  await p.evaluate(() =>
+    document.querySelectorAll('pre[data-side=view]')[104].scrollIntoView(),
+  )
+  await p.keyboard.press('Control+d')
+  await p.waitForFunction(() => !current.review && current.scroll.scrollTop > 0)
+  assert.equal(await p.evaluate(() => current.mode), mode)
+  await p.waitForFunction(
+    () => Math.abs(readPosition(current, current.scroll) - 104) < 4,
+  )
+  await p.waitForFunction(() => CSS.highlights.get('readingNotes')?.size === 1)
+  assert.equal(
+    await p.evaluate(() =>
+      [...CSS.highlights.get('readingNotes')][0].toString(),
+    ),
+    '当前段落',
+  )
+  assert.equal(fs.readFileSync(compared, 'utf8'), latest)
+  await p.keyboard.press('Control+d')
+  await p.waitForSelector('#viewVersion:enabled')
+  await p.selectOption('#viewVersion', id)
+  await p.waitForFunction(
+    () =>
+      [...(CSS.highlights.get('readingNotes') || [])][0]?.toString() ===
+      '历史段落',
+  )
+  await p.evaluate(() => {
+    observed.scrollTop = observed.scrollHeight
+  })
+  await p.keyboard.press('Control+d')
+  await p.waitForFunction(
+    () =>
+      !current.review &&
+      current.scroll.scrollHeight -
+        current.scroll.clientHeight -
+        current.scroll.scrollTop <
+        2,
+  )
+  const textVersion = path.join(root, '版本批注.txt')
+  fs.writeFileSync(textVersion, '当前文本')
+  await p.evaluate((file) => openFiles([file]), textVersion)
+  const oldText = await p.evaluate(() =>
+    call('snapshot', current.path, '旧版文本', '原稿'),
+  )
+  await p.keyboard.press('Control+d')
+  await p.waitForSelector('#viewVersion:enabled')
+  await p.selectOption('#viewVersion', oldText)
+  await p.waitForFunction(() => current.review?.source)
+  await p.evaluate(() => {
+    current.review.source.focus()
+    current.review.source.restoreSelection({ anchor: 0, head: 4 })
+  })
+  await p.keyboard.press('Control+Alt+m')
+  assert.equal(await p.textContent('.noteEditor blockquote'), '旧版文本')
+  await p.keyboard.press('Control+Enter')
+  await p.waitForSelector('#reviewSurface .readingMark')
+  await p.hover('.aiNoteMark:visible')
+  await p.getByRole('button', { name: '关联到当前正文' }).click()
+  await p.waitForSelector('.noteRelink')
+  await p.evaluate(() => {
+    current.sourceView.focus()
+    current.sourceView.restoreSelection({ anchor: 0, head: 4 })
+  })
+  await p.click('.noteRelink button:first-of-type')
+  await p.waitForFunction(
+    async () =>
+      !current.review &&
+      (await current.aiNotes)[0]?.linkedFrom?.text === '旧版文本',
+  )
+  assert.equal(
+    await p.evaluate(async () => (await current.aiNotes)[0].text),
+    '当前文本',
+  )
+  assert.equal(await p.evaluate(() => documentValue(current)), '当前文本')
+  const more = [path.join(root, '跨文件一.md'), path.join(root, '跨文件二.md')]
+  for (const f of more) {
+    fs.writeFileSync(f, '保留正文')
+    await p.evaluate(
+      (f) =>
+        call('aiNotes', f, [
+          { manual: true, answer: '仅删除样例', text: '保留正文' },
+          { manual: true, text: '保留', answer: '' },
+        ]),
+      f,
+    )
+  }
+  await p.evaluate(() => {
+    panel = 4
+    renderNav()
+    window.confirm = (message) => {
+      window.confirmation = message
+      return true
+    }
+  })
+  await p.selectOption('.noteScope', 'all')
+  await p.waitForSelector('.noteGroup:has-text("跨文件一.md")')
+  const firstFile = p.locator('.noteGroup:has-text("跨文件一.md")')
+  const fileCheck = firstFile.locator('summary input')
+  const globalCheck = p.locator('.noteTools input')
+  await fileCheck.check()
+  assert.equal(await firstFile.locator('.noteRow input:checked').count(), 2)
+  assert.equal(await p.locator('.noteRow input:checked').count(), 2)
+  assert.ok(await globalCheck.evaluate((el) => el.indeterminate))
+  await firstFile.locator('.noteRow input').first().uncheck()
+  assert.ok(await fileCheck.evaluate((el) => el.indeterminate))
+  await firstFile.locator('summary').click()
+  await fileCheck.check()
+  assert.ok(!(await firstFile.evaluate((el) => el.open)))
+  await fileCheck.uncheck()
+  assert.equal(await p.locator('.noteRow input:checked').count(), 0)
+  await p.fill('.noteSearch', '仅删除样例')
+  await p.waitForFunction(
+    () => document.querySelectorAll('.noteGroup').length === 2,
+  )
+  await fileCheck.check()
+  assert.equal(await p.locator('.noteRow input:checked').count(), 1)
+  await globalCheck.check()
+  assert.equal(await p.locator('.noteGroup summary input:checked').count(), 2)
+  await p.click('.noteTools button:first-of-type')
+  await p.waitForFunction(() => window.confirmation?.includes('2 个文件'))
+  await p.waitForSelector('.noteGroup', { state: 'hidden' })
+  for (const f of more)
+    assert.equal((await p.evaluate((f) => call('aiNotes', f), f)).length, 1)
+  await p.fill('.noteSearch', '跨文件一.md')
+  await p.waitForSelector('.noteGroup')
+  await p.selectOption('.noteScope', 'opened')
+  await p.waitForSelector('.noteGroup', { state: 'hidden' })
   assert.deepEqual(errors, [])
   console.log(
     'PASS reading notes, highlight, edit, jump, persistence, relocation and deletion',

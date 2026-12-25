@@ -192,8 +192,10 @@ async function save(
   automatic,
   targetEol,
   targetEncoding,
+  detached,
+  reviewItems,
 ) {
-  const source = originals.get(p)
+  const source = detached ?? originals.get(p)
   if (p && !source) throw Error('文件未打开')
   if (source?.pages) throw Error('大文件分页只读')
   if (!p || as) {
@@ -219,7 +221,7 @@ async function save(
     p = next
   }
   if (!supported(p)) throw Error('请选择文本文件名，不能覆盖附件或可执行文件')
-  const old = originals.get(p)
+  const old = detached ?? originals.get(p)
   if (!old && fs.existsSync(p)) {
     if (!supported(fs.realpathSync(p)) || load(p).pages)
       throw Error('无法覆盖非文本文件或分页文件')
@@ -243,9 +245,11 @@ async function save(
     )
       return
   }
+  if (old) localNotes.reconcile(p)
   const file = encode(text, source, targetEol, targetEncoding)
   const target = fs.existsSync(p) ? fs.realpathSync(p) : p
-  let notesPreserved
+  let notesPreserved,
+    reviewPending = false
   const tmp = target + '.' + randomUUID() + '.tmp'
   try {
     fs.writeFileSync(tmp, file.bytes, {
@@ -262,13 +266,34 @@ async function save(
       log('WARN', '文件 · 写入前检测到外部变更')
       return
     }
+    if (reviewItems) {
+      if (!automatic || as || !old) throw Error('无效的审阅保存')
+      localNotes.prepareReview(p, old, tmp, file.bytes, reviewItems)
+      if (
+        vault.identity(p) !== old.identity ||
+        !fs.readFileSync(target).equals(old.bytes)
+      ) {
+        throw Error('文件已变更，请重新审阅')
+      }
+    }
     notesPreserved = vault.replace(p, tmp, target, old?.identity ?? null)
+    if (reviewItems) {
+      try {
+        localNotes.reconcile(p)
+        notesPreserved = true
+      } catch {
+        reviewPending = true
+        log('WARN', '审阅 · 正文已保存，批注同步待重试')
+      }
+    }
     vault.forget(p)
   } finally {
     require('./unlink.cjs')(tmp)
   }
+  if (detached)
+    return { noteIdentity: vault.identity(p), notesPreserved, reviewPending }
   track(p, file)
-  return { ...info(p, file), notesPreserved }
+  return { ...info(p, file), notesPreserved, reviewPending }
 }
 function start() {
   logs = require('./logs.cjs').createLogs(app.getPath('userData'))
@@ -284,7 +309,11 @@ function start() {
   app.on('child-process-gone', (_, info) => {
     if (info.reason !== 'clean-exit') log('ERROR', '应用 · 子进程异常退出')
   })
-  const state = path.join(app.getPath('userData'), 'session.json')
+  const sessionStore = require('./session-store.cjs')(
+    app.getPath('userData'),
+    require('electron').safeStorage,
+    log,
+  )
   protocol.handle('inkimg', (req) => {
     const url = new URL(req.url),
       dir = images.get(url.hostname),
@@ -361,6 +390,8 @@ function start() {
     require('electron').safeStorage,
     vault.identity,
   )
+  for (const message of localNotes.recoverReviews())
+    log('WARN', '审阅 · 批注同步暂停', { message })
   const sessionPaths = new Set()
   const pasteDirs = new Set()
   const discussions = require('./discussions.cjs')({
@@ -458,7 +489,65 @@ function start() {
     dismissRecovery: (id) => {
       if (id.endsWith('.recover')) vault.drop(id)
     },
+    retryReview(p) {
+      if (!originals.has(p)) throw Error('文档已关闭')
+      localNotes.reconcile(p)
+    },
     aiNotes: localNotes.notes,
+    noteGroups: localNotes.groups,
+    checkNoteTarget: (id, revision) => localNotes.target(id, revision).path,
+    deleteSelectedNotes: localNotes.deleteSelected,
+    reviewTarget: async (id, revision, update) => {
+      const row = localNotes.target(id, revision)
+      const physical = vault.identity(row.path)
+      if (!physical || id !== 'file-' + physical + '.notes')
+        throw Error('文件已被替换')
+      const file = load(
+        row.path,
+        0,
+        undefined,
+        originals.get(row.path)?.override,
+      )
+      if (file.pages || vault.identity(row.path) !== physical)
+        throw Error('文件已变化或不支持审阅')
+      const doc = file.text.replace(/\r\n?/g, '\n')
+      if (update) {
+        if (update.doc !== doc || !revision)
+          throw Error('正文已变化，请重新读取')
+        const identity = physical
+        if (update.next !== undefined) {
+          if (originals.has(row.path)) throw Error('文件已打开，请重新读取')
+          file.identity = physical
+          const baseline = vault.put(row.path, doc, 'Agent 修改前')
+          if (vault.read(baseline).text !== doc) throw Error('无法验证基线版本')
+          const saved = await save(
+            row.path,
+            update.next,
+            false,
+            null,
+            true,
+            undefined,
+            undefined,
+            file,
+            update.items,
+          )
+          if (!saved) throw Error('文件已变化，未保存')
+          if (saved.reviewPending)
+            throw Error('正文已保存，批注同步失败。重新读取时仅重试同步批注')
+          return true
+        }
+        localNotes.notes(row.path, update.items, identity)
+        return true
+      }
+      return {
+        path: row.path,
+        noteIdentity: physical,
+        items: row.items,
+        revision: row.revision,
+        doc,
+        detached: true,
+      }
+    },
     noteCatalog: (p) => localNotes.catalog(originals.has(p) ? p : null),
     inspectNotes: localNotes.inspect,
     removeNotes: localNotes.remove,
@@ -470,6 +559,7 @@ function start() {
       if (action === 'check' || action === 'download')
         return updater.run(action)
     },
+    gitChanges: require('./git.cjs').changes,
     gitBase: (file, revision, page) => {
       const opened = originals.get(file)
       if (!opened) throw Error('文件未打开')
@@ -492,17 +582,14 @@ function start() {
     },
     init: () => {
       ready = true
-      let data = {}
-      try {
-        data = JSON.parse(fs.readFileSync(state, 'utf8'))
-      } catch {}
+      const { data, warning } = sessionStore.load()
       if (data?.cfg?.restore !== false && Array.isArray(data?.session))
         for (const item of data.session)
           if (item) sessionPaths.add(item.path || item)
       const saved = data?.cfg?.pasteFolder
       if (typeof saved === 'string' && path.isAbsolute(saved))
         pasteDirs.add(saved)
-      return { data, paths: pending.splice(0) }
+      return { data, warning, paths: pending.splice(0) }
     },
     invalidPaths: async (paths) =>
       (
@@ -524,8 +611,7 @@ function start() {
         !pasteDirs.has(folder)
       )
         throw Error('请通过选择目录设置图片保存位置')
-      fs.writeFileSync(state + '.tmp', JSON.stringify(data))
-      fs.renameSync(state + '.tmp', state)
+      return sessionStore.save(data)
     },
     async exportCommands(items) {
       const result = await dialog.showSaveDialog(win, {
@@ -551,7 +637,18 @@ function start() {
       if (!file?.pages) throw Error('未打开分页文件')
       return readPage(p, file, index)
     },
-    save,
+    save: (p, text, as, extension, automatic, eol, encoding, reviewItems) =>
+      save(
+        p,
+        text,
+        as,
+        extension,
+        automatic,
+        eol,
+        encoding,
+        undefined,
+        reviewItems,
+      ),
     async followRename(p, id, open) {
       const file = originals.get(p)
       if (
@@ -749,12 +846,6 @@ function start() {
                   command('重做', 'redo'),
                   separator,
                 )
-              if (context.annotate)
-                items.push(
-                  separator,
-                  command('添加批注', 'annotate'),
-                  command('仅高亮', 'highlight'),
-                )
               if (context.exportable) {
                 items.push(separator)
                 if (context.link)
@@ -784,6 +875,12 @@ function start() {
                   )
               }
             }
+            if (context.annotate)
+              items.push(
+                separator,
+                command('添加批注', 'annotate'),
+                command('仅高亮', 'highlight'),
+              )
             if (context.conflict)
               items.push(
                 separator,

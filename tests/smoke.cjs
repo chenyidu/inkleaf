@@ -236,21 +236,55 @@ async function launch(args) {
   await page.keyboard.press('Escape')
   await page.waitForSelector('body:not(.fullscreen)')
   assert((await iconWidth()) > 5)
+  const guideVisible = () =>
+    page.evaluate(() => {
+      const css = getComputedStyle(current.body)
+      return (
+        css.backgroundImage.includes('linear-gradient') &&
+        css.backgroundOrigin === 'content-box' &&
+        css.backgroundSize === '1px 8px' &&
+        css.backgroundRepeat === 'repeat-y'
+      )
+    })
   async function drag(selector, delta) {
     const r = await page.locator(selector).boundingBox()
     await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
     await page.mouse.down()
+    if (selector === '#widthGrip') {
+      assert.equal(await guideVisible(), false)
+      assert.equal(
+        await page.locator('#widthGrip svg').evaluate(
+          (icon) => getComputedStyle(icon).opacity,
+        ),
+        '1',
+      )
+    }
     await page.mouse.move(r.x + r.width / 2 + delta, r.y + r.height / 2, {
       steps: 5,
     })
+    if (selector === '#widthGrip') {
+      // Pointer moves can be coalesced until the next animation frame.
+      await page.waitForSelector('#widthGrip.dragging', { timeout: 2000 })
+      assert(await guideVisible())
+      if (process.env.INK_SCREENSHOTS)
+        await page.screenshot({ path: 'dist/temp/grip-' + delta + '.png' })
+    }
     await page.mouse.up()
+    if (selector === '#widthGrip') assert.equal(await guideVisible(), false)
   }
   await drag('#grip', 30)
   assert.equal(await page.evaluate(() => $('aside').offsetWidth), 289)
-  assert(
-    await page.evaluate(
-      () => Number(getComputedStyle($('#widthGrip'), '::after').opacity) > 0,
-    ),
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const grip = $('#widthGrip')
+      const icon = grip.querySelector('svg')
+      return [
+        grip.offsetWidth, grip.offsetHeight, icon.querySelectorAll('circle').length,
+        getComputedStyle(icon).width, getComputedStyle(icon).height,
+        getComputedStyle(icon).pointerEvents, getComputedStyle(grip).cursor,
+      ]
+    }),
+    [22, 44, 6, '8px', '14px', 'none', 'ew-resize'],
   )
   await drag('#widthGrip', -70)
   assert.equal(
@@ -266,6 +300,7 @@ async function launch(args) {
   await page.mouse.click(xGrip, yGrip)
   await page.mouse.down({ clickCount: 2 })
   await page.mouse.move(xGrip - 1, yGrip)
+  assert.equal(await guideVisible(), false)
   await page.mouse.up({ clickCount: 2 })
   assert.deepEqual(
     await page.evaluate(() => [

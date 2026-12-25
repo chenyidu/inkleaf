@@ -21,28 +21,27 @@
 #comparison button {
   white-space: nowrap;
 }
-#reviewModes {
-  display: flex;
-  padding: 2px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 7px;
+#comparison .splitToggle {
+  flex: none;
+  min-width: 0;
+  gap: 4px;
+  cursor: pointer;
 }
-#reviewModes button {
-  height: 24px;
-  padding: 0 9px;
+.splitToggle input {
+  margin: 0;
+  accent-color: var(--accent);
 }
-#reviewModes button:disabled {
+.splitToggle:has(:checked) {
+  color: var(--accent);
+}
+.splitToggle:has(:disabled) {
   cursor: default;
-  background: transparent;
+  color: var(--muted);
 }
 #comparison label + label,
 #reviewStatus {
   border-left: 1px solid var(--line);
   padding-left: 10px;
-}
-#reviewModes {
-  margin-left: 4px;
 }
 #comparison > span {
   white-space: nowrap;
@@ -104,6 +103,20 @@
   border: 1px solid color-mix(in srgb, var(--tone) 32%, var(--bg));
   border-radius: 7px 7px 7px 1px;
 }
+#annotations button.paired::before {
+  content: '';
+  position: absolute;
+  inset: -3px -33px -3px -3px;
+  background: color-mix(in srgb, var(--tone) 12%, var(--panel));
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: -1;
+}
+::highlight(activeDifference) {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  text-decoration: underline var(--accent);
+}
+#annotations .deletionLine.focusedDeletion { height: 4px; opacity: 1 }
 #annotations button:is(:hover, :focus-visible, .active) {
   background: var(--tone);
   color: var(--bg);
@@ -290,18 +303,17 @@
   display: none;
 }
 
-#work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip {
-  width: 14px;
-  right: max(13px, calc((var(--preview-width) - var(--width) - 88px) / 2));
+/* Use the outer margin first. Only reserve space inside a full pane
+   when the note marker and the resize handle need to share that edge. */
+#work:has(.aiNoteMark) {
+  --note-margin: max(0px, (100% - var(--width) - 88px) / 2);
 }
-.wide #work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip {
-  right: 13px;
+.wide #work:has(.aiNoteMark) {
+  --note-margin: 0px;
 }
-#work:has(#annotations:not([hidden]), .aiNoteMark) #widthGrip::after {
-  left: 5px;
-}
-#work:has(#annotations:not([hidden]), .aiNoteMark) .textFile .sourceBox {
-  padding-right: 48px;
+#work:has(.aiNoteMark) .vditor-reset,
+#work:has(.aiNoteMark) .textFile .sourceBox {
+  padding-right: max(44px, var(--grip-edge) + 56px - var(--note-margin)) !important;
 }
 #work:has(.sideBySide) #widthGrip {
   display: none;
@@ -475,7 +487,21 @@
   min-height: 1lh;
 }
 
-.proposalPreview[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr);width:92vw;height:84vh;background:var(--panel);color:var(--fg);padding:12px;border:1px solid var(--line);border-radius:9px}
-.proposalPreview .aiRow{padding-bottom:10px}
-.proposalPreview::backdrop{background:#0004}
 #diskStatus{cursor:pointer;color:var(--accent)}
+
+/* Reserve separate lanes for diff markers and personal notes. */
+#work:has(#annotations:not([hidden])) .vditor-reset {
+  padding-right: calc(var(--grip-edge) + 86px) !important;
+}
+#work:has(#annotations:not([hidden])) .textFile .sourceBox {
+  padding-right: calc(var(--grip-edge) + 86px) !important;
+}
+#reviewSurface .pairRow > div {
+  padding-right: 46px;
+}
+#work:has(#reviewSurface.sideBySide) .aiNoteRail .noteNav {
+  top: -30px;
+}
+#work:has(.aiNoteMark) #reviewSurface .pairHeading strong:last-child {
+  padding-right: 145px;
+}

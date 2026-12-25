@@ -9,12 +9,32 @@ const repo = path.join(temp, '仓库 A'),
   dir = path.join(repo, '文档')
 fs.mkdirSync(dir, { recursive: true })
 const file = path.join(dir, name)
-const git = (...args) =>
-  require('node:child_process').execFileSync(
+let phaseStart = performance.now(),
+  fixtureMs = 0
+function phase(name) {
+  const elapsed = performance.now() - phaseStart
+  console.log(
+    'Git · ' +
+      name +
+      ' ' +
+      Math.round(elapsed) +
+      ' ms（其中准备仓库 ' +
+      Math.round(fixtureMs) +
+      ' ms）',
+  )
+  phaseStart = performance.now()
+  fixtureMs = 0
+}
+const git = (...args) => {
+  const start = performance.now()
+  const result = require('node:child_process').execFileSync(
     'git',
     ['--literal-pathspecs', ...args],
     { cwd: repo, windowsHide: true, encoding: 'utf8' },
   )
+  fixtureMs += performance.now() - start
+  return result
+}
 const write = (title, last) =>
   fs.writeFileSync(
     file,
@@ -65,6 +85,7 @@ let app
   const outside = path.join(temp, '外部.md')
   fs.writeFileSync(outside, '# 非仓库')
   await assert.rejects(readBase(outside, 'HEAD'), /不在 Git 仓库/)
+  phase('仓库与版本读取')
   app = await _electron.launch({
     executablePath: process.env.INK_BIN || require('electron'),
     args: [
@@ -82,6 +103,7 @@ let app
   await page.waitForFunction(
     () => typeof loaded !== 'undefined' && loaded && !!current?.editor,
   )
+  phase('启动与初始渲染')
   // A revision can require several Git subprocesses (10s per command).
   // Wait for the actual load before checking layout with the usual UI timeout.
   async function selectRevision(menu, value) {
@@ -119,7 +141,8 @@ let app
     await checkMenus()
     assert.equal(await page.inputValue('#viewVersion'), 'latest')
     assert.equal(await page.inputValue('#base'), 'none')
-    assert.ok(await page.isDisabled('#reviewNotes'))
+    assert.equal(await page.locator('#reviewNotes').count(), 0)
+    assert.equal(await page.isChecked('#reviewSplit'), false)
     assert.ok(await page.isDisabled('#reviewSplit'))
     assert.equal(await page.locator('#annotations button').count(), 0)
   }
@@ -127,6 +150,19 @@ let app
     await ready()
     await selectRevision('#base', 'HEAD')
   }
+  await page.evaluate(() => focusFileSearch())
+  await page.waitForSelector('.fileResults .gitChange[role=button]', {
+    timeout: 15000,
+  })
+  await page.click('.fileResults .gitChange[role=button]')
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
+  assert.equal(await page.inputValue('#base'), 'HEAD')
+  await page.keyboard.press('Control+d')
+  await page.waitForFunction(() => !current.review)
+  await page.evaluate(() => {
+    panel = 0
+    renderNav()
+  })
   await page.click('.vditor-wysiwyg h1')
   await page.keyboard.press('End')
   await page.keyboard.insertText('（未保存）')
@@ -186,7 +222,12 @@ let app
   assert.match(await pair.locator('div').last().innerText(), /初始版本/)
   await page.keyboard.press('F7')
   await page.waitForSelector('.pairRow.focusedChange')
-  await page.click('#reviewNotes')
+  assert.ok(await page.isChecked('#reviewSplit'))
+  await page.click('#reviewSplit')
+  assert.equal(await page.isChecked('#reviewSplit'), false)
+  await page.waitForSelector('#reviewSurface h1')
+  assert.equal(await page.inputValue('#viewVersion'), 'HEAD')
+  assert.equal(await page.inputValue('#base'), head.history[0].id)
   await selectRevision('#base', 'none')
   await page.waitForSelector('#reviewSurface h1')
   assert.ok(await page.isDisabled('#reviewSplit'))
@@ -289,6 +330,7 @@ let app
     ),
   )
 
+  phase('版本切换与差异交互')
   // A restore at EOF must not reflow earlier empty paragraphs when leaving
   // comparison or serializing the next edit in immediate mode.
   const gapFile = path.join(dir, '恢复空行.md')
@@ -392,6 +434,7 @@ let app
   await page.click('#undoAll')
   await page.waitForSelector('#base:enabled', { timeout: 20000 })
   await page.click('#diffClose')
+  phase('局部恢复与撤销')
   const many = path.join(dir, '滚动.md')
   const paragraphs = (version) =>
     Array.from({ length: 80 }, (_, i) => version + i).join('\n\n')
@@ -410,6 +453,8 @@ let app
   await page.waitForFunction(() => {
     const g = $('#widthGrip').getBoundingClientRect()
     return (
+      g.right <= $('#diffRail').getBoundingClientRect().left &&
+      g.width >= $('#widthGrip svg').getBoundingClientRect().width &&
       current.review.changes.every(({ button }) => {
         const b = button.getBoundingClientRect()
         return button.hidden || b.left >= g.right || b.right <= g.left
@@ -447,6 +492,27 @@ let app
     assert(!(await page.isVisible('#note')))
   }
 
+  for (const [at, dir] of [
+    [44, 1],
+    [28, -1],
+  ]) {
+    const expected = await page.evaluate(
+      ([at, dir]) => {
+        const { changes } = current.review
+        changes[at].anchor.scrollIntoView({ block: 'center' })
+        const first = changes.findIndex(
+          (c) =>
+            c.anchor.getBoundingClientRect().top >=
+            current.scroll.getBoundingClientRect().top - 1,
+        )
+        return first + (dir < 0 ? -1 : 0)
+      },
+      [at, dir],
+    )
+    await page.click(dir > 0 ? '#diffNext' : '#diffPrev')
+    assert.equal(await page.evaluate(() => current.review.index), expected)
+  }
+  phase('标识与滚动')
   const config = path.join(dir, '配置.yaml')
   const configText = Array.from(
     { length: 200 },
@@ -514,11 +580,14 @@ let app
   await page.waitForFunction(() => current.review && !current.review.busy)
   assert.equal(await page.innerText('#reviewStatus'), '当前页 · 无差异')
   await page.click('#nextPage')
-  await page.waitForFunction(() => current.review?.changes.length === 1)
+  await page.waitForFunction(() => current.page === 1)
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
+  assert.equal(await page.evaluate(() => current.review.changes.length), 1)
   await page.locator('#annotations button').first().hover()
   assert.match(await page.innerText('#note'), /xyz/)
   await page.click('#prevPage')
-  await page.waitForFunction(() => current.page === 0 && !current.review.busy)
+  await page.waitForFunction(() => current.page === 0)
+  await page.waitForSelector('#base:enabled', { timeout: 20000 })
   assert.equal(await page.innerText('#reviewStatus'), '当前页 · 无差异')
   const sample = path.join(dir, 'restore.txt')
   const original = 'head\nremoved\ncontext\nold\nend'
@@ -609,6 +678,7 @@ let app
   await page.click('#compare')
   await ready()
   assert.equal(await page.innerText('#reviewStatus'), '—')
+  phase('文本、分页与恢复确认')
   console.log('PASS Git comparison')
 })()
   .catch((e) => {

@@ -109,12 +109,31 @@ async function run() {
         !releaseUnderPressure(Infinity),
     ),
   )
+  assert.ok(await p.isDisabled('#opt-idleMinutes-number'))
   await saver.check()
+  await p.fill('#opt-idleMinutes-number', '8')
+  assert.equal(await p.evaluate(() => cfg.idleMinutes), 8)
+  await p.fill('#opt-idleMinutes-number', '3')
   assert.equal(
     await p.evaluate(async () => typeof (await call('memoryPressure'))),
     'boolean',
   )
   await p.evaluate(() => document.querySelector('#prefs').close())
+  const firstTab = p.locator('.tab').first()
+  await firstTab.click({ button: 'right' })
+  await p.click('#keepActive')
+  assert.ok(
+    await p.evaluate(
+      () =>
+        tabs[0].keepActive &&
+        !tabs[0].idleTimer &&
+        !releaseUnderPressure(Infinity) &&
+        !releaseIdleDocument(tabs[0]) &&
+        !sessionState(tabs[0]).keepActive,
+    ),
+  )
+  await firstTab.click({ button: 'right' })
+  await p.click('#keepActive')
   assert.ok(
     await p.evaluate(
       () =>
@@ -170,6 +189,39 @@ async function run() {
   assert.equal(await p.evaluate(() => documentValue(tabs[1])), 'unsaved')
   await p.evaluate((file) => openFiles([file]), log)
   await p.waitForFunction(() => current.scroll.scrollHeight > 100000)
+  const track = p.locator('#documentScroll')
+  await track.waitFor()
+  const box = await track.boundingBox()
+  // A page switch replaces the scroller before the next animation frame.
+  // Send a second seek in that interval, without waiting for a repaint.
+  await p.evaluate(async () => {
+    await turnPage(1)
+    if (current.page !== 1) throw Error('first page switch failed')
+    $('#documentScroll').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
+    )
+  })
+  await p.waitForFunction(() => current.page === 0 && !current.loadingPage)
+  await p.mouse.click(box.x + 6, box.y + box.height / 2)
+  await p.waitForFunction(
+    () =>
+      Math.abs(current.page - current.pages / 2) <= 1 && !current.loadingPage,
+  )
+  await p.mouse.click(box.x + 6, box.y + box.height - 1)
+  await p.waitForFunction(
+    () =>
+      current.page === current.pages - 1 &&
+      !current.loadingPage &&
+      current.scroll.scrollTop + current.scroll.clientHeight >=
+        current.scroll.scrollHeight - 2,
+  )
+  await p.mouse.click(box.x + 6, box.y + 1)
+  await p.waitForFunction(
+    () =>
+      current.page === 0 &&
+      !current.loadingPage &&
+      current.scroll.scrollTop === 0,
+  )
   async function edge(forward, index) {
     await p.evaluate((d) => {
       const s = current.scroll
@@ -284,6 +336,26 @@ async function run() {
     { timeout: 15000 },
   )
   assert.equal(await p.evaluate(() => documentValue(current)), sample)
+  const first = path.join(root, 'first.md')
+  const plain = 'original\n\n'.repeat(350)
+  fs.writeFileSync(first, plain)
+  await p.evaluate(
+    (file) => openFiles([{ path: file, mode: 'reading' }]),
+    first,
+  )
+  // Wait past the editor's initial undo timer. Reading must not run it.
+  await p.evaluate(async () => {
+    const v = current.editor.vditor
+    await new Promise((r) => setTimeout(r, v.options.undoDelay + 50))
+    if (v.undo.wysiwyg.undoStack.length) throw Error('idle undo snapshot')
+    setMode(current, 'edit')
+    if (v.undo.wysiwyg.undoStack.length !== 1) throw Error('missing baseline')
+    current.body.firstElementChild.textContent = 'changed'
+    v.undo.addToUndoStack(v)
+    if (!documentValue(current).includes('changed')) throw Error('missing edit')
+    v.undo.undo(v)
+  })
+  assert.equal(await p.evaluate(() => documentValue(current)), plain)
   assert.deepEqual(errors, [])
   console.log(
     'PASS virtual reading, idle release, protected edits and bidirectional sliding pages',

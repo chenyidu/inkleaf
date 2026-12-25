@@ -33,6 +33,8 @@ let cfg = {
   fullPath: true,
   restore: true,
   energySaving: true,
+  idleMinutes: 3,
+  noteScope: 'current',
   checkUpdates: true,
   downloadUpdates: true,
   installUpdates: true,
@@ -152,6 +154,7 @@ function settings(target) {
     windowOptions: [
       ['restore', '启动时恢复标签页'],
       ['energySaving', '标签页节能（自动释放空闲标签页）'],
+      ['idleMinutes', '空闲时长（分钟）', [1, 120, 1]],
       ['side', '侧栏宽度 (px)', [170, Math.floor(innerWidth / 2), 1]],
       ['fullPath', '标题栏显示文件完整路径'],
       ['tips', '显示状态栏操作提示'],
@@ -210,12 +213,22 @@ function settings(target) {
         output.id = input.id + '-number'
         output.setAttribute('aria-label', title + '数值')
         input.value = output.value = cfg[key]
+        if (key === 'idleMinutes') {
+          row.title =
+            '默认 3 分钟，内存紧张时可能提前释放。右键文件标签可选择本次保持活跃。'
+          input.disabled = output.disabled = !cfg.energySaving
+        }
         input.oninput = output.oninput = ({ target }) => {
           if (!target.value || !target.validity.valid) return
           // The typed width can exceed the current window or fall between slider ticks.
           cfg[key] = target.valueAsNumber
           if (target === input) output.value = input.value
           else input.value = output.value
+          if (key === 'idleMinutes') {
+            configureEnergySaving()
+            schedule()
+            return
+          }
           if (key === 'width') {
             cfg.wide = false
             $('#opt-wide').checked = false
@@ -242,6 +255,9 @@ function settings(target) {
           return
         }
         if (key === 'energySaving') {
+          $('#opt-idleMinutes').disabled = $(
+            '#opt-idleMinutes-number',
+          ).disabled = !cfg.energySaving
           configureEnergySaving()
           schedule()
           return
@@ -378,21 +394,9 @@ function notice(msg) {
   noticeTimer = setTimeout(() => (n.hidden = true), 3800)
 }
 window.onunhandledrejection = (e) => notice(e.reason)
-function persist() {
-  if (!loaded) return
-  return call('persist', {
-    cfg,
-    recent,
-    stars,
-    active: current?.path,
-    activeDraft: current?.draft != null ? tabs.indexOf(current) : undefined,
-    drafts: tabs.filter((t) => !t.path && t.draft != null).map(draftState),
-    session: tabs.filter((t) => t.path).map(sessionState),
-  })
-}
 function schedule() {
   clearTimeout(syncTimer)
-  if (!quitting) syncTimer = setTimeout(persist, 400)
+  if (!quitting) syncTimer = setTimeout(() => persist()?.catch(notice), 400)
 }
 function name(t) {
   return t.path ? basename(t.path) : t.home ? '新标签页' : t.name
@@ -416,6 +420,7 @@ function drawTabs() {
   for (const t of tabs) {
     const tab = el('div', list, 'tab' + (t === current ? ' selected' : ''))
     tab.title = t.path || name(t)
+    if (t.keepActive && cfg.energySaving) tab.title += '\n本次保持活跃'
     tab.classList.toggle('pinned', !!t.pinned)
     if (cfg.energySaving && t.path && t.lazy && !t.failure && t !== current) {
       const leaf = lucide.createElement(lucide.icons.Leaf)
@@ -458,7 +463,11 @@ function drawTabs() {
       schedule()
     }
   }
-  $('.selected')?.scrollIntoView({ inline: 'nearest' })
+  $('#tabs .selected')?.scrollIntoView({
+    inline: 'nearest',
+    block: 'nearest',
+    container: 'nearest',
+  })
   drawTitle()
   statusTips()
   $('#compare').disabled = !current.path || !!current.lazy
@@ -530,6 +539,7 @@ async function flushAuto(t) {
     !t.saveError
   )
     return
+  const previous = t.draft
   t.draftEol = t.targetEol
   t.draftEncoding = t.targetEncoding
   t.draft = value
@@ -537,7 +547,7 @@ async function flushAuto(t) {
   try {
     await persist()
   } catch (e) {
-    delete t.draft
+    if (t.draft === value) t.draft = previous
     t.saveError = true
     notice(e)
   }
@@ -802,6 +812,13 @@ async function mountMarkdown(t, initialMode, top = 0) {
           // the round trip through Lute until editing actually begins.
           t.pristineReading =
             initialMode === 'reading' && t.body.childElementCount > 300
+          // The initial WYSIWYG render schedules a full Markdown conversion
+          // and undo diff 800ms later, even when opened read-only. Cancel only
+          // this mount timer, before a user edit can have been scheduled.
+          if (t.pristineReading) {
+            clearTimeout(v.vditor.wysiwyg.afterRenderTimeoutId)
+            t.deferInitialUndo = true
+          }
           t.baseline = t.pristineReading ? null : v.getValue()
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
@@ -920,7 +937,7 @@ function openFiles(paths, restore = false) {
     .catch(notice)
   return queue
 }
-async function save(t = current, as = false, automatic = false) {
+async function save(t = current, as = false, automatic = false, reviewItems) {
   if (!hasDocument(t) || t.pages || t.trashing || t.switchingLanguage)
     return false
   if (t.confirming) return false
@@ -947,6 +964,7 @@ async function save(t = current, as = false, automatic = false) {
         automatic,
         targetEol,
         targetEncoding,
+        reviewItems,
       )
       if (!result) {
         if (automatic) t.saveError = true
@@ -1054,6 +1072,19 @@ function openTabMenu(event, t) {
       notice(full ? '文件路径已复制' : '文件名已复制')
     }
   }
+  const keep = $('#keepActive')
+  keep.hidden = !path || !cfg.energySaving
+  keep.textContent = t.keepActive ? '恢复标签页节能' : '本次保持活跃'
+  keep.title = '仅对此标签页生效，关闭标签页或重启后失效'
+  keep.onclick = studio.guard(async () => {
+    tabMenu.hidePopover()
+    if (!tabs.includes(t)) return
+    if (t.lazy) await activate(t)
+    if (!tabs.includes(t) || t.lazy) return
+    t.keepActive = !t.keepActive
+    configureEnergySaving()
+    notice(t.keepActive ? '此标签页本次保持活跃' : '此标签页已恢复节能')
+  })
   const pin = $('#pinTab')
   pin.hidden = !!t.home
   pin.textContent = t.pinned ? '取消固定' : '固定标签页'
@@ -1226,6 +1257,8 @@ function releaseEditors(t) {
 desktop.onQuit(() => requestQuit(false))
 async function requestQuit(restart) {
   if (quitting) return
+  if (globalBusy || tabs.some((t) => t.acceptingReview))
+    return notice('正在完成批量修改，请稍后再退出')
   if (
     $('#aiToggle').classList.contains('live') &&
     !confirm('AI 终端仍在运行。退出将中断当前任务，确定退出吗？')
@@ -1239,14 +1272,21 @@ async function requestQuit(restart) {
       if (t.lazy || t.mounting) continue
       if (cfg.auto && hasDocument(t) && !t.path && modified(t)) {
         t.draft = documentValue(t)
-
         continue
       }
       if (!(await mayClose(t))) return
       delete t.draft
     }
     document.body.inert = true
-    await persist()
+    try {
+      await persist()
+    } catch (error) {
+      for (const t of tabs)
+        if (t.draft != null && !t.path) t.saveError = true
+      showSaveState()
+      notice(error)
+      return
+    }
     for (const t of tabs) studio.track(t, false)
     await call('action', restart ? 'restart' : 'exit')
   } finally {

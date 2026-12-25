@@ -11,6 +11,7 @@ module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
     starting = false
   const choices = {},
     history = new Map()
+  const readHistory = require('./claude-history.cjs')()
   let inspecting
   function codexStatus() {
     return (inspecting ??= config.inspect('codex').finally(() => {
@@ -77,15 +78,15 @@ module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
     return item && valid(item.project) ? item.project : cwd(file, h)
   }
   return {
-    async claudeHistory(file, all, h = 'claude') {
-      const rows = await require('./claude-history.cjs')(
-        cwd(file, h),
-        all === true,
-        config.files[h].home,
-        h,
+    async claudeHistory(file, all, h = 'claude', options = {}) {
+      const result = await readHistory(
+        cwd(file, h), all === true, config.files[h].home, h, options,
       )
-      history.set(h, new Map(rows.map((row) => [row.id, row])))
-      return rows
+      if (!result) return
+      const visible = options.offset && history.has(h) ? history.get(h) : new Map()
+      for (const row of result.rows) visible.set(row.id, row)
+      history.set(h, visible)
+      return result
     },
     async claudeInfo(file, h = 'claude', sid = '') {
       const folder = selected(file, h, sid)

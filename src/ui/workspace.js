@@ -1,4 +1,8 @@
-let queueGlobal, stopGlobal, moveGlobal, batchUndo
+let globalBusy = false,
+  queueGlobal,
+  stopGlobal,
+  moveGlobal,
+  batchUndo
 const globalPanel = $('#globalPanel')
 const customDirectory = findScope.querySelector('[value=custom]')
 let scopeRequest = 0
@@ -127,8 +131,64 @@ function workspace() {
   function edit(t, text, next) {
     if (!t.lazy) return studio.edit(t, text, next)
     validate(t, text)
-    t.draft = t.lazy.text = next
+    t.draft = next
     schedule()
+  }
+  async function commitBuffers(buffers, command, ...args) {
+    if (globalBusy) throw Error('批量操作正在执行')
+    globalBusy = true
+    const changed = []
+    function check(c) {
+      validate(c.t, c.text)
+      if (
+        c.t.path !== c.path ||
+        c.t.external ||
+        c.t.reading ||
+        c.t.lazy?.mode === 'reading' ||
+        c.t.review ||
+        c.t.trashing ||
+        c.t.acceptingReview
+      )
+        throw Error('文档状态已变化 ' + name(c.t))
+    }
+    try {
+      buffers.forEach(check)
+      const id = await call(command, ...args)
+      // No await between final validation and the last buffer write.
+      try {
+        buffers.forEach(check)
+        for (const c of buffers) {
+          changed.push(c)
+          edit(c.t, c.text, c.after)
+          validate(c.t, c.after)
+        }
+      } catch (error) {
+        const failed = []
+        for (const c of changed.reverse()) {
+          try {
+            if ((c.t.lazy ? c.t.draft : documentValue(c.t)) !== c.text)
+              edit(c.t, c.after, c.text)
+          } catch {
+            failed.push(name(c.t))
+          }
+        }
+        const result = await call('finishBatch', id, false).catch(
+          (e) => e.message,
+        )
+        throw Error(
+          [
+            error.message,
+            result,
+            failed.length ? '请人工核对 ' + failed.join('、') : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        )
+      }
+      await call('finishBatch', id, true)
+    } finally {
+      globalBusy = false
+    }
   }
   const p = el('div', globalPanel, 'stack')
   const close = hideFind,
@@ -225,6 +285,18 @@ function workspace() {
         (res.count >= 5000 ? ' · 仅前 5000 项' : '') +
         (res.skipped ? ' · 跳过 ' + res.skipped + ' 项' : ''),
     )
+    if (res.skippedFiles?.length) {
+      const skipped = el('details', out)
+      el(
+        'summary',
+        skipped,
+        '',
+        '查看跳过原因' +
+          (res.skipped > res.skippedFiles.length ? '（前 200 项）' : ''),
+      )
+      for (const { file, reason } of res.skippedFiles)
+        el('div', skipped, '', file + ' · ' + reason)
+    }
     $('#matches').textContent = res.count + ' 处'
     $('#prev').disabled = $('#next').disabled = !res.count
     cursor = -1
@@ -293,7 +365,7 @@ function workspace() {
               const m = f.matches[j]
               after = after.slice(0, m.from) + m.insert + after.slice(m.to)
             }
-            buffers.push({ t, text, after })
+            buffers.push({ t, path: t.path, text, after })
           }
           if (
             !chosen.length ||
@@ -308,11 +380,10 @@ function workspace() {
             return
           for (const { t, text } of buffers) validate(t, text)
           if (serial !== n || !p.isConnected) return
-          await call('applyBatch', res.id, chosen)
-          for (const c of buffers) edit(c.t, c.text, c.after)
+          await commitBuffers(buffers, 'applyBatch', res.id, chosen)
           batchUndo = buffers
           close()
-          notice('已替换，可在全局替换中撤销')
+          notice('已替换 ' + chosen.length + ' 个文件，可在全局替换中撤销')
         },
         'primary',
       )
@@ -354,9 +425,10 @@ function workspace() {
   }
   if (batchUndo)
     button(p, '撤销上次全局替换', async () => {
-      for (const c of batchUndo) validate(c.t, c.after)
-      await call('undoBatch')
-      for (const c of batchUndo) edit(c.t, c.after, c.text)
+      await commitBuffers(
+        batchUndo.map((c) => ({ ...c, text: c.after, after: c.text })),
+        'undoBatch',
+      )
       batchUndo = null
       close()
       notice('已撤销全局替换')

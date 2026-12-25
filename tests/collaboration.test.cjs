@@ -174,6 +174,7 @@ assert.throws(
     await p.waitForSelector('#reviewFields:not([inert]) #agentService:checked')
     const skill = path.join(root, '.agents/skills/inkleaf-review/SKILL.md')
     assert.match(fs.readFileSync(skill, 'utf8'), /submit_batch_review/)
+    assert.match(fs.readFileSync(skill, 'utf8'), /apply_resolved/)
     assert.match(fs.readFileSync(config, 'utf8'), /mcp_servers.inkleaf/)
     await p.click('#done')
     await p.click('#aiToggle')
@@ -207,24 +208,8 @@ assert.throws(
     await create(0, 0, 2, '')
     await p.waitForSelector('nav button[data-pending="2"]')
     await p.waitForSelector('.noteSteps:has-text("待处理 2")')
-    await p.check('section .noteTools input')
-    assert(
-      await p.isEnabled('section .noteTools button:has-text("复制审阅指令")'),
-    )
-    await app.evaluate(({ clipboard }) => {
-      clipboard.writeText = (text) => {
-        global.reviewCopy = text
-      }
-    })
-    await p.locator('section .noteRow:has-text("修改第二处") input').uncheck()
-    await p.click('section .noteTools button:has-text("复制审阅指令")')
-    await p.waitForFunction(() =>
-      document.body.innerText.includes('已复制 1 条待处理批注'),
-    )
-    const command = await app.evaluate(() => global.reviewCopy)
-    assert.match(command, /^\$inkleaf-review /)
-    await p.check('section .noteTools input')
-    await p.uncheck('section .noteTools input')
+    assert.equal(await p.locator('section .noteTools button').count(), 1)
+    assert.equal(await p.innerText('section .noteTools button'), '批量删除')
     child = spawn(
       process.execPath,
       [path.join(profile, 'agents', 'mcp', 'codex.cjs')],
@@ -262,6 +247,7 @@ assert.throws(
         'list_comments',
         'get_document',
         'submit_batch_review',
+        'apply_resolved',
       ],
     )
     async function tool(name, args = {}, fail = false) {
@@ -270,10 +256,172 @@ assert.throws(
       assert.equal(!!result.isError, fail, text)
       return fail ? text : JSON.parse(text)
     }
+    const nested = path.join(root, '子目录')
+    fs.mkdirSync(nested)
+    const closedFile = path.join(nested, '未打开.md')
+    fs.writeFileSync(closedFile, '待修订正文')
+    await p.evaluate(
+      (f) =>
+        call('aiNotes', f, [
+          {
+            manual: true,
+            answer: '跨文档审阅',
+            text: '待修订正文',
+            updated: 1,
+          },
+        ]),
+      closedFile,
+    )
+    const archived = path.join(nested, '旧版.md')
+    const source = '旧文字\r\n第二行'
+    fs.writeFileSync(archived, source)
+    const seed = async (ready) =>
+      p.evaluate(
+        ([f, ready]) =>
+          call('aiNotes', f, [
+            {
+              manual: true,
+              resolved: true,
+              text: '旧文字',
+              answer: '旧版解决记录',
+            },
+            {
+              manual: true,
+              resolved: true,
+              awaitingChange: ready,
+              text: '第二行',
+              answer: '校对第二行',
+            },
+          ]),
+        [archived, ready],
+      )
+    await seed(false)
+    const firstPage = await tool('list_comments', {
+      scope: 'directory',
+      limit: 1,
+    })
+    assert.equal(firstPage.total, 3)
+    assert.equal(firstPage.nextOffset, 1)
+    assert.equal((await tool('list_comments', { scope: 'opened' })).total, 2)
+    const found = await tool('list_comments', { scope: 'all', query: '跨文档' })
+    assert.equal(found.total, 1)
+    const { documentId } = found.comments[0]
+    await tool('list_comments', { documentId: 'bad' }, true)
+    const remote = await tool('list_comments', { documentId })
+    assert.equal(remote.comments[0].id, found.comments[0].id)
+    const remoteArgs = { documentId, snapshot: remote.snapshot }
+    assert.equal(await tool('get_document', remoteArgs), '待修订正文')
+    const request = {
+      ...remoteArgs,
+      topic: '关联校对',
+      reviews: [
+        {
+          id: remote.comments[0].id,
+          reply: '建议修改',
+        },
+      ],
+    }
+    fs.writeFileSync(closedFile, '外部修改')
+    await tool('submit_batch_review', request, true)
+    fs.writeFileSync(closedFile, '待修订正文')
+    assert.equal((await tool('submit_batch_review', request)).received, 1)
+    await tool('submit_batch_review', request, true)
+    assert.equal(fs.readFileSync(closedFile, 'utf8'), '待修订正文')
+    assert.equal(await p.evaluate(() => current.path), file)
+    assert.equal(
+      await p.evaluate((f) => tabs.some((t) => t.path === f), closedFile),
+      false,
+    )
+    await seed(true)
+    const detachedPage = await tool('list_comments', {
+      scope: 'directory',
+      query: '校对第二行',
+    })
+    const detachedId = detachedPage.comments[0].documentId
+    const detached = await tool('list_comments', { documentId: detachedId })
+    assert.equal(detached.comments.length, 1)
+    const patch = {
+      documentId: detachedId,
+      snapshot: detached.snapshot,
+      reviews: [
+        {
+          id: detached.comments[0].id,
+          reply: '已校对。',
+          edits: [{ before: '第二行', after: '已校对' }],
+        },
+      ],
+    }
+    fs.writeFileSync(archived, source + '!')
+    await tool('apply_resolved', patch, true)
+    assert.equal(fs.readFileSync(archived, 'utf8'), source + '!')
+    fs.writeFileSync(archived, source)
+    assert.equal((await tool('apply_resolved', patch)).saved, true)
+    assert.equal(fs.readFileSync(archived, 'utf8'), '旧文字\r\n已校对')
+    assert.equal(
+      (await tool('list_comments', { scope: 'directory', query: '校对第二行' }))
+        .total,
+      0,
+    )
+    assert.equal(await p.evaluate(() => current.path), file)
+    await p.selectOption('.noteScope', 'directory')
+    await p.waitForSelector('.noteGroup:has-text("未打开.md")')
+    await p.fill('.noteSearch', '跨文档')
+    assert.equal(await p.locator('.noteGroup').count(), 1)
+    await p.fill('.noteSearch', '')
+    const sidebarState = () =>
+      p.evaluate(() => ({
+        y: document.querySelector('section').scrollTop,
+        pageScroll: window.scrollY,
+        groups: [...document.querySelectorAll('.noteGroup summary')].map(
+          (e) => [e.title, e.getBoundingClientRect().top],
+        ),
+      }))
+    const previousList = await sidebarState()
+    assert.ok(previousList.groups.length >= 3)
+    await p.click('.noteEntry:has-text("待修订正文")')
+    await p.waitForFunction((f) => current.path === f, closedFile)
+    await p.getByText('关联方案 · 关联校对', { exact: true }).waitFor()
+    await p.waitForSelector(
+      '.noteEntry[aria-current=true]:has-text("待修订正文")',
+    )
+    assert.deepEqual(await sidebarState(), previousList)
+    const resolveThread = async () => {
+      await p.getByText('标记为已解决', { exact: true }).first().click()
+      await p.keyboard.press('Escape')
+    }
+    await resolveThread()
+    assert.equal(fs.readFileSync(closedFile, 'utf8'), '待修订正文')
+    const ready = await tool('list_comments', {
+      documentId: remoteArgs.documentId,
+    })
+    assert.equal(ready.comments[0].awaitingChange, true)
+    await tool('apply_resolved', {
+      snapshot: ready.snapshot,
+      documentId: remoteArgs.documentId,
+      reviews: [
+        {
+          id: ready.comments[0].id,
+          reply: '已改好。',
+          edits: [{ before: '待修订正文', after: '已修订正文' }],
+        },
+      ],
+    })
+    await p.waitForFunction(() => current.savedText === '已修订正文')
+    assert.equal(fs.readFileSync(closedFile, 'utf8'), '已修订正文')
+    assert.ok(
+      (
+        await p.evaluate(() =>
+          call('snapshots', current.path, current.savedText),
+        )
+      ).length,
+    )
+    await p.keyboard.press('Escape')
+    await p.fill('.noteSearch', '')
+    await p.selectOption('.noteScope', 'current')
+    await p.evaluate((f) => openFiles([f]), file)
     const { snapshot, comments } = await tool('list_comments')
     assert.equal(comments.length, 2)
-    for (const c of comments)
-      assert.equal(command.includes(c.id), c.comment === '修改第一处')
+    assert.equal(new Set(comments.map((c) => c.id)).size, 2)
     assert.equal(
       (await tool('list_comments', { latest: true })).comments[0].comment,
       '修改第二处',
@@ -289,33 +437,44 @@ assert.throws(
       { snapshot, reviews: [reviews[0], reviews[0]] },
       true,
     )
+    await tool('submit_batch_review', { snapshot, reviews }, true)
+    await tool('apply_resolved', { snapshot, reviews }, true)
     assert.equal(
-      (await tool('submit_batch_review', { snapshot, reviews })).received,
+      (
+        await tool('submit_batch_review', {
+          snapshot,
+          reviews: reviews.map(({ id, reply }) => ({ id, reply })),
+        })
+      ).received,
       2,
     )
     await tool('submit_batch_review', { snapshot, reviews }, true)
     assert.equal((await tool('list_comments')).comments.length, 0)
     assert.equal(fs.readFileSync(file, 'utf8'), original)
     await p.waitForSelector('.unreadReply')
-    await p.selectOption('.noteFilter', '待确认')
-    assert.equal(await p.locator('.noteEntry').count(), 2)
-    for (const [i, value] of ['第一处的新描述', '另一个描述'].entries()) {
-      await p.locator('.noteEntry:has-text("待确认")').first().click()
-      if (!i) {
-        await p.getByText('接受本批全部', { exact: true }).waitFor()
-        await p.getByText('预览本批', { exact: true }).click()
-        await p.waitForSelector('.proposalPreview .pairRow.delta')
+    const resolveAll = async () => {
+      await p.selectOption('.noteFilter', '已回复')
+      for (let i = 0; i < 2; i++) {
+        await p.locator('.noteEntry[data-status="已回复"]').first().click()
         assert.equal(
-          await p.locator('.proposalPreview .restoreHunk').count(),
+          await p.locator('.aiNoteCard button:has-text("接受")').count(),
           0,
         )
-        assert.equal(fs.readFileSync(file, 'utf8'), original)
-        await p.click('.proposalPreview button')
+        await resolveThread()
       }
-      await p.getByText('接受并保存', { exact: true }).click()
-      await p.waitForFunction((v) => current.savedText.includes(v), value)
-      await p.keyboard.press('Escape')
+      await p.selectOption('.noteFilter', '全部')
+      const result = await tool('list_comments')
+      assert.equal(result.comments.length, 2)
+      assert.ok(
+        result.comments.every((c) => c.awaitingChange && c.discussion.length),
+      )
+      return result.snapshot
     }
+    const approved = await resolveAll()
+    assert.equal(fs.readFileSync(file, 'utf8'), original)
+    await tool('apply_resolved', { snapshot: approved, reviews })
+    await tool('apply_resolved', { snapshot: approved, reviews }, true)
+    assert.equal((await tool('list_comments')).comments.length, 0)
     assert.equal(
       fs.readFileSync(file, 'utf8'),
       '# 示例\n\n现在这是第一处的新描述。\n\n另一个描述',
@@ -330,7 +489,7 @@ assert.throws(
     await p.selectOption('.noteFilter', '已解决')
     assert.equal(await p.locator('.noteEntry').count(), 2)
     await p.selectOption('.noteFilter', '全部')
-    await p.locator('.noteEntry:has-text("已解决")').first().click()
+    await p.locator('.noteEntry[data-status="已解决"]').first().click()
     await p.getByText('重新打开', { exact: true }).click()
     const next = await tool('list_comments')
     assert.equal(next.comments.length, 1)
@@ -338,12 +497,24 @@ assert.throws(
       snapshot: next.snapshot,
       reviews: [{ id: next.comments[0].id, reply: '仅答疑', edits: [] }],
     })
-    await p.waitForSelector('.noteEntry:has-text("已回复")')
+    await p.waitForSelector('.noteEntry[data-status="已回复"]')
     await p.keyboard.press('Escape')
-    await p.locator('.noteEntry:has-text("已回复")').first().click()
-    await p.getByText('重新审阅', { exact: true }).click()
+    await p.locator('.noteEntry[data-status="已回复"]').first().click()
+    await resolveThread()
+    const noChange = await tool('list_comments')
+    const answerOnly = {
+      snapshot: noChange.snapshot,
+      reviews: [
+        { id: noChange.comments[0].id, reply: '无需修改。', edits: [] },
+      ],
+    }
+    assert.equal((await tool('apply_resolved', answerOnly)).saved, false)
+    assert.equal((await tool('list_comments')).comments.length, 0)
+    await p.locator('.noteEntry[data-status="已解决"]').first().click()
+    await p.getByText('重新打开', { exact: true }).first().click()
+    await tool('apply_resolved', answerOnly, true)
     await p.keyboard.press('Escape')
-    await p.locator('.noteEntry:has-text("已解决")').first().click()
+    await p.locator('.noteEntry[data-status="已解决"]').first().click()
     await p.getByText('重新打开', { exact: true }).click()
     await p.keyboard.press('Escape')
     const all = await tool('list_comments')
@@ -352,12 +523,17 @@ assert.throws(
       snapshot: all.snapshot,
       reviews: all.comments.map((c) => ({
         id: c.id,
+        reply: '建议补充核对结果。',
+      })),
+    })
+    await tool('apply_resolved', {
+      snapshot: await resolveAll(),
+      reviews: all.comments.map((c) => ({
+        id: c.id,
         reply: '整批',
         edits: [{ before: c.quote, after: c.quote + '已核对' }],
       })),
     })
-    await p.locator('.noteEntry:has-text("待确认")').first().click()
-    await p.getByText('接受本批全部', { exact: true }).click()
     await p.waitForFunction(
       () => current.savedText.split('已核对').length === 3,
     )
@@ -392,7 +568,7 @@ assert.throws(
       (await call('aiNotes', current.path)).at(-1).replies.at(-1),
     )
     assert.equal(savedReply.text, reply)
-    assert.deepEqual(savedReply.edits, [])
+    assert.equal(savedReply.edits, undefined)
     assert.equal((await tool('list_comments')).comments.length, 0)
     await tool('create_draft', { title: '../禁止', content }, true)
     const draft = await tool('create_draft', { title: '技术讨论', content })
@@ -420,12 +596,12 @@ assert.throws(
     assert.equal(afterQuestion.threads[0].status, '待决策')
     await tool('add_comment', { ...question, snapshot: afterQuestion.snapshot })
     assert.equal((await tool('list_comments')).comments.length, 0)
-    await p.waitForSelector('.noteEntry:has-text("待决策")')
+    await p.waitForSelector('.noteEntry[data-status="待决策"]')
     assert.equal(await p.locator('.noteEntry').count(), 1)
     await p.click('.noteEntry')
     await p.click('.noteActions button:has-text("回复")')
-    await p.fill('.noteEditor textarea', '同意缓存')
-    await p.click('.noteEditor .primary')
+    await p.fill('.replyComposer textarea', '同意缓存')
+    await p.click('.replyComposer .primary')
     await p.keyboard.press('Escape')
     const answered = await tool('list_comments')
     assert.equal(answered.comments[0].discussion[0].text, '同意缓存')
@@ -536,7 +712,7 @@ assert.throws(
     assert.doesNotMatch(logs, /修改第一处|第一处的新描述|示例\.md|已核对/)
     assert.deepEqual(errors, [])
     console.log(
-      'PASS Codex MCP + Skill, scoped snapshots, batch proposals, one baseline, followup and uninstall',
+      'PASS Codex MCP + Skill, scoped snapshots, resolved edits, one baseline, followup and uninstall',
     )
   } finally {
     child?.stdin.end()

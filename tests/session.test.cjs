@@ -24,10 +24,22 @@ async function start(...paths) {
   await p.waitForFunction(() => typeof loaded !== 'undefined' && loaded)
 }
 async function stop() {
-  const end = app.waitForEvent('close')
-  await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
-  await end
+  // Exercise the normal InkLeaf window shutdown after persisting the fixture.
+  // Calling app.exit() inside the debugger can block the same connection.
+  const instance = app
   app = null
+  await Promise.all([
+    instance.waitForEvent('close', { timeout: 12000 }),
+    p
+      .evaluate(() => call('action', 'exit'))
+      .catch((error) => {
+        if (
+          !p.isClosed() &&
+          !/target.*closed|context was destroyed/i.test(error.message)
+        )
+          throw error
+      }),
+  ])
 }
 async function run() {
   files.forEach((f, i) => {
@@ -71,7 +83,16 @@ async function run() {
   await p.evaluate(() => persist())
   const saved = JSON.parse(fs.readFileSync(state))
   assert.deepEqual(saved.session[2], session[2])
-  assert.equal(saved.drafts[0].text, draft.text)
+  assert.equal(saved.drafts[0].text, undefined)
+  assert.ok(!fs.readFileSync(state, 'utf8').includes(draft.text))
+  const blob = path.join(root, 'drafts', saved.drafts[0].draftId + '.draft')
+  assert.ok(!fs.readFileSync(blob).includes(Buffer.from(draft.text)))
+  const stamp = fs.statSync(blob, { bigint: true }).mtimeNs
+  await p.evaluate(async () => {
+    if ('text' in draftState(tabs[1])) throw Error('unnecessary draft body')
+    await Promise.all([persist(), persist()])
+  })
+  assert.equal(fs.statSync(blob, { bigint: true }).mtimeNs, stamp)
   assert.equal(saved.active, files[1])
   fs.writeFileSync(files[2], '磁盘已更新')
   assert.equal(
@@ -145,6 +166,14 @@ async function run() {
   await start()
   assert.deepEqual(await opened(), [draft.name])
   assert.equal(await p.evaluate(() => documentValue(current)), draft.text)
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBoxSync = () => 1
+  })
+  await p.evaluate(async () => {
+    await closeTab(current)
+    await persist()
+  })
+  assert.ok(!fs.existsSync(blob))
   await stop()
   fs.unlinkSync(files[3])
   fs.writeFileSync(state, JSON.stringify({ ...initial, active: files[3] }))

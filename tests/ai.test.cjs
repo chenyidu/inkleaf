@@ -111,6 +111,7 @@ const ids = [0, 1].map((_, i) => {
     await p.selectOption('#ccScope', 'all')
     await p.waitForSelector('.ccRecord + .ccRecord')
     await p.fill('#ccQuery', '主题1')
+    await p.waitForSelector('.ccRecord:has-text("测试主题1")')
     assert.equal(await p.locator('.ccRecord').count(), 1)
     assert(await p.isHidden('#ccSearchDir'))
     await p.click('.ccRecord button:last-child')
@@ -125,8 +126,34 @@ const ids = [0, 1].map((_, i) => {
         payload: { cwd: root, id: ids[0] },
       }),
     )
+    const oldest = path.join(dir, 'rollout-test-' + ids[0] + '.jsonl')
+    fs.utimesSync(oldest, 1, 1)
+    for (let i = 0; i < 310; i++) {
+      const id = require('crypto').randomUUID()
+      fs.writeFileSync(
+        path.join(dir, 'rollout-test-' + id + '.jsonl'),
+        JSON.stringify({ type: 'session_meta', payload: { cwd: root, id } }),
+      )
+    }
+    fs.writeFileSync(
+      path.join(root, 'session_index.jsonl'),
+      JSON.stringify({ id: ids[0], thread_name: '最早的设计讨论' }),
+    )
     await p.selectOption('#ccHarness', 'codex')
-    await p.waitForSelector('.ccRecord')
+    await p.waitForSelector('#ccMore')
+    assert.equal(await p.locator('.ccRecord').count(), 50)
+    await p.click('#ccMore')
+    await p.waitForFunction(
+      () => document.querySelectorAll('.ccRecord').length === 100,
+    )
+    assert.equal(await p.innerText('#ccRange'), '已显示 100 条')
+    await p.fill('#ccQuery', '最早 设计')
+    await p.waitForSelector('.ccRecord:has-text("最早的设计讨论")')
+    assert.equal(await p.innerText('#ccRange'), '共 1 条')
+    assert.ok(await p.isHidden('#ccMore'))
+    await p.fill('#ccQuery', '无匹配')
+    await p.fill('#ccQuery', ids[0])
+    await p.waitForSelector('.ccRecord:has-text("最早的设计讨论")')
     await p.click('.ccRecord button:first-child')
     await p.waitForFunction(
       () => $('#ccGo').textContent === '恢复会话' && !$('#ccGo').disabled,

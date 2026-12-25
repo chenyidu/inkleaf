@@ -193,14 +193,12 @@ function reviewRail(t, r) {
   const list = r.split ? r.hunks : r.changes
   if (!list.length) return
   const height = Math.max(1, observed.scrollHeight)
+  const origin = observed.getBoundingClientRect().top
   const positions = list.map((c) => {
     if (c.number) return (c.number - 1) / (r.source || t.sourceView).lines()
     const node = r.split ? c : c.anchor
     return (
-      (node.getBoundingClientRect().top -
-        observed.getBoundingClientRect().top +
-        observed.scrollTop) /
-      height
+      (node.getBoundingClientRect().top - origin + observed.scrollTop) / height
     )
   })
   positions.forEach((p, i) => {
@@ -440,24 +438,53 @@ function scheduleLayout() {
     layoutNotes()
   })
 }
-// Use the same 26px lane for review and reading annotations.
+// Two 26px hit targets separated by a 4px gutter.
+const badgePitch = 30
 function annotationLeft(area, body) {
   const grip = $('#widthGrip').getBoundingClientRect()
-  const edge = Math.min(area.width - 31, body.right - area.left - 35)
+  const edge = Math.min(area.width - 60, body.right - area.left - 35)
   return grip.width ? Math.min(edge, grip.left - area.left - 29) : edge
+}
+// Sorted anchors allow a fresh viewport lookup after jumps, zoom and reflow.
+// Measure current geometry rather than extrapolating cached pixel positions.
+function anchorWindow(entries, area, boxFor) {
+  if (entries.length < 64) return entries
+  let lo = 0,
+    hi = entries.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1,
+      rect = boxFor(entries[mid])
+    if (!rect || !rect.height) return entries
+    if (rect.bottom < area.top - 80) lo = mid + 1
+    else hi = mid
+  }
+  let end = lo
+  while (end < entries.length) {
+    const rect = boxFor(entries[end])
+    if (rect?.top > area.bottom + 80) break
+    end++
+  }
+  return entries.slice(lo, end)
 }
 function layoutNotes() {
   const review = current?.review
-  if (!review || review.busy || margin.hidden || !observed) return
+  if (!review || review.busy) return
+  const paintNotes = readingNotes.measureNotes()
+  if (margin.hidden || !observed) return paintNotes?.()
   const area = margin.getBoundingClientRect(),
     body = observed.getBoundingClientRect()
-  const right = annotationLeft(area, body)
+  const right = annotationLeft(area, body) - badgePitch
+  const visible = []
   // Read all anchor rectangles before changing visibility or positioning.
-  const boxes = review.changes.map((change) =>
-    change.anchor.getBoundingClientRect(),
+  const candidates = anchorWindow(review.changes, area, (c) =>
+    c.anchor.getBoundingClientRect(),
   )
+  const boxes = candidates.map((c) => c.anchor.getBoundingClientRect())
+  const reserved = $('.aiNoteRail .noteNav') ? 34 : -Infinity
+  const previous = review.onScreen || new Set()
+  const next = new Set()
   let last = -Infinity
-  for (const [index, change] of review.changes.entries()) {
+  for (const [index, change] of candidates.entries()) {
     const box = boxes[index]
     const deletion = change.kind === 'remove'
     let y =
@@ -465,21 +492,31 @@ function layoutNotes() {
     if (change.anchor === (review.body || current.body)) y = 36
     // Cull at the original position before reserving space for neighbours.
     const outside = y + 23 <= 0 || y >= area.height
-    if (change.line) change.line.hidden = outside
-    if (outside) {
-      change.button.hidden = true
-      continue
-    }
+    if (outside) continue
+    next.add(change)
+    if (change.line?.hidden) change.line.hidden = false
     if (change.line) {
       change.line.style.left = body.left - area.left + 44 + 'px'
       change.line.style.top = y + 12 + 'px'
     }
-    y = Math.max(y, last + 26)
+    y = Math.max(y, reserved, last + 26)
     last = y
     change.button.style.left = right + 'px'
     change.button.style.top = y + 'px'
-    change.button.hidden = y >= area.height
+    const offscreen = y >= area.height
+    if (change.button.hidden !== offscreen) change.button.hidden = offscreen
+    if (!change.button.hidden)
+      visible.push({ button: change.button, y: area.top + y })
   }
+  for (const c of previous)
+    if (!next.has(c)) {
+      c.button.hidden = true
+      if (c.line) c.line.hidden = true
+    }
+  review.onScreen = next
+  review.visibleBadges = visible
+  if (paintNotes) paintNotes()
+  else readingNotes.alignBadges()
   if (displayed) {
     if (displayed.button.hidden) closeNote()
     else positionNote()
@@ -488,6 +525,8 @@ function layoutNotes() {
 function closeNote() {
   clearTimeout(closeTimer)
   displayed?.button.classList.remove('active')
+  displayed?.line?.classList.remove('focusedDeletion')
+  CSS.highlights.delete('activeDifference')
   displayed = null
   note.hidden = true
 }
@@ -495,32 +534,70 @@ function later() {
   clearTimeout(closeTimer)
   closeTimer = setTimeout(closeNote, 320)
 }
-function positionNote() {
-  const area = margin.getBoundingClientRect(),
-    button = displayed.button.getBoundingClientRect()
+function annotationTop(popup, area, button, topInset) {
   const y = button.top - area.top
+  const below = Math.max(topInset, button.bottom - area.top + 8)
+  const available = area.height - below - 6
+  const above = y - 8 - topInset
+  // Both horizontal layouts start one row below the badge. Keep the controls
+  // usable when the badge is close to the bottom of the viewport.
+  const flip = available < 140 && above > available
+  popup.style.maxHeight =
+    Math.max(0, Math.min(420, area.height * 0.65, flip ? above : available)) +
+    'px'
+  return flip ? Math.max(topInset, y - popup.offsetHeight - 8) : below
+}
+function positionNote() {
+  placeReviewPopup(note, displayed.button)
+}
+function placeReviewPopup(popup, badge) {
+  const area = margin.getBoundingClientRect(),
+    button = badge.getBoundingClientRect()
   const x = button.left - area.left
-  const width = note.offsetWidth,
-    height = note.offsetHeight
-  const room = x + width + 42 <= area.width
-  note.style.left = Math.max(8, room ? x + 35 : x - width - 8) + 'px'
-  const anchor = displayed.anchor.getBoundingClientRect()
-  const below = Math.max(y + 31, anchor.bottom - area.top + 8)
-  const desired = room
-    ? y
-    : below + height < area.height
-      ? below
-      : y - height > 0
-        ? y - height - 9
-        : y + 34
-  note.style.top =
-    Math.max(6, Math.min(desired, area.height - height - 6)) + 'px'
+  // Leave both marker lanes and the width grip reachable, even in a narrow pane.
+  const grip = $('#widthGrip').getBoundingClientRect()
+  const outer =
+    Math.max(
+      button.right - area.left + badgePitch,
+      grip.width ? grip.right - area.left : 0,
+    ) + 8
+  const room = outer + 360 + 8 <= area.width
+  const width = Math.max(
+    0,
+    Math.min(360, room ? area.width - outer - 8 : x - 16),
+  )
+  popup.style.width = popup.style.maxWidth = width + 'px'
+  const topInset = !room && $('.noteNav') ? 36 : 6
+  // The difference is absolute in #work. The reading card is fixed to the window.
+  const top = annotationTop(popup, area, button, topInset)
+  popup.style.top = top + (popup === note ? 0 : area.top) + 'px'
+  popup.style.left =
+    Math.max(8, room ? outer : x - width - 8) +
+    (popup === note ? 0 : area.left) +
+    'px'
 }
 function showNote(change) {
+  if ($('.noteEditor[open],.replyComposer:focus-within')) return
+  readingNotes.close()
   closeNote()
   const review = current.review
   displayed = change
   change.button.classList.add('active')
+  change.line?.classList.add('focusedDeletion')
+  if (change.after?.node)
+    CSS.highlights.set('activeDifference', new Highlight(...ranges(change)))
+  else if (change.number && change.count) {
+    const highlight = new Highlight()
+    for (const span of $('#work').querySelectorAll(
+      '[data-diff-line="' + change.number + '"]',
+    )) {
+      const range = new Range()
+      range.selectNodeContents(span)
+      highlight.add(range)
+    }
+    CSS.highlights.set('activeDifference', highlight)
+  }
+  rememberStop(review, observed, change, !!change.number)
   review.index = review.changes.indexOf(change)
   statusReview()
   note.replaceChildren()
@@ -557,15 +634,31 @@ function showNote(change) {
   )
     el('small', note, 'labelText', '文字相同，格式发生变化')
   if (canRestore(current, review)) {
-    let patch
-    try {
-      patch = localPatch(current, review, change)
-    } catch {}
-    if (patch != null)
+    // For long Markdown a full re-render verifies the patch. Only pay that
+    // cost on an explicit restore, never while navigating or hovering.
+    const defer = !current.language && review.current.length >= 65536
+    function verifiedPatch() {
+      if (!canRestore(current, review)) return
+      try {
+        return localPatch(current, review, change)
+      } catch {}
+    }
+    const patch = defer ? undefined : verifiedPatch()
+    if (defer || patch != null)
       studio.button(
         note,
         '恢复此处',
-        () => restoreReview(review, patch),
+        (event) => {
+          if (!canRestore(current, review)) return
+          const text = defer ? verifiedPatch() : patch
+          if (text != null) return restoreReview(review, text)
+          const button = event.currentTarget
+          button.textContent = '在分屏中恢复…'
+          button.onclick = () => {
+            if (canRestore(current, review)) switchReview(true)
+          }
+          notice('无法单独定位此处，请在分屏中确认源码范围')
+        },
         'restorePart',
       )
     else
@@ -651,36 +744,13 @@ function showHistory(t, r) {
   return r.body
 }
 // One scroll container keeps both columns aligned even across inserted lines and wraps.
-function previewProposal(base, next) {
-  const d = el('dialog', document.body, 'proposalPreview')
-  try {
-    const bar = el('div', d, 'aiRow')
-    el('strong', bar, '', '修改预览 · 尚未写入文件')
-    el('button', bar, '', '关闭').onclick = () => d.close()
-    d.onclose = () => d.remove()
-    const r = {
-      text: next,
-      viewText: base,
-      viewLabel: '当前正文',
-      label: '接受后',
-      index: -1,
-    }
-    prepareSplit(r)
-    const rows = showSplit(r, d)
-    d.showModal()
-    rows.querySelector('.delta')?.scrollIntoView({ block: 'center' })
-    rows.focus()
-  } catch (e) {
-    d.remove()
-    throw e
-  }
-}
 function showSplit(r, host = surface) {
   const header = el('div', host, 'pairHeading')
   el('strong', header, '', '查看 · ' + r.viewLabel).title = viewSelect.title
   el('strong', header, '', '对比 · ' + r.label).title = baseSelect.title
   const rows = el('div', host, 'pairRows')
   rows.tabIndex = 0
+  const offsets = { view: 0, base: 0 }
   r.hunks = []
   let offset = 0,
     left = 1,
@@ -740,6 +810,12 @@ function showSplit(r, host = surface) {
         const line = el('span', cell, '', String(num + j))
         line.title = '起始行号'
         const pre = el('pre', cell, '', values.slice(j, j + chunk).join('\n'))
+        if (host === surface) {
+          const side = values === a ? 'view' : 'base'
+          pre.dataset.side = side
+          pre.dataset.from = offsets[side]
+          offsets[side] += pre.textContent.length + 1
+        }
         if (changed && chunk === 1) paintSplit(pre, a[j], b[j], values === a)
         if (
           changed &&
@@ -797,6 +873,7 @@ function statusReview() {
   $('#diffPrev').disabled = $('#diffNext').disabled = !n || r.busy
 }
 function syncReview(t) {
+  documentScroll()
   for (const menu of document.querySelectorAll('.inkMenu:popover-open'))
     menu.hidePopover()
   closeNote()
@@ -808,6 +885,7 @@ function syncReview(t) {
   unmountReview()
   observed = null
   const r = t.review
+  readingNotes?.reviewChanged()
   updateLocationSoon()
   $('#comparison').hidden = !r
   margin.hidden = true
@@ -845,14 +923,9 @@ function syncReview(t) {
         : menu.selectedOptions[0]?.text || ''
     menu.disabled = r.busy
   }
-  for (const [id, on] of [
-    ['#reviewSplit', r.split],
-    ['#reviewNotes', !r.split],
-  ]) {
-    $(id).disabled = !r.different
-    $(id).classList.toggle('on', on && !!r.different)
-    $(id).setAttribute('aria-pressed', String(on && !!r.different))
-  }
+  const split = $('#reviewSplit')
+  split.disabled = !r.different || r.busy
+  split.checked = !!r.split
   if (overlay) {
     mountedReview = r
     surface.hidden = false
@@ -877,12 +950,26 @@ function syncReview(t) {
   for (const c of r.changes) {
     const button = el('button', margin, '', kinds[c.kind][0])
     button.dataset.kind = c.kind
-    button.setAttribute('aria-label', kinds[c.kind][1] + '，悬停查看批注')
-    button.onmouseenter = () => showNote(c)
-    button.onmouseleave = later
+    button.setAttribute('aria-label', kinds[c.kind][1] + '，悬停查看差异')
+    let hover
+    button.onmouseenter = () => {
+      if (!button.classList.contains('paired') || $('.aiNoteCard').hidden)
+        return showNote(c)
+      hover = setTimeout(() => {
+        if (button.isConnected && button.matches(':hover')) showNote(c)
+      }, 100)
+    }
+    button.onmouseleave = () => {
+      clearTimeout(hover)
+      if (displayed === c) later()
+    }
     button.onclick = () => showNote(c)
     c.button = button
-    if (c.kind === 'remove') c.line = el('div', margin, 'deletionLine')
+    button.hidden = true
+    if (c.kind === 'remove') {
+      c.line = el('div', margin, 'deletionLine')
+      c.line.hidden = true
+    }
     if (t.language) continue
     for (const range of ranges(c))
       (c.kind === 'add' ? added : changed).add(range)
@@ -895,12 +982,86 @@ function syncReview(t) {
     for (const child of (r.body || t.body).children) resizeReview.observe(child)
   layoutNotes()
 }
+// A scroll invalidates the last selection. Keep consecutive clicks in order
+// even when several entries share a line or scrolling is clamped at an edge.
+const readingStops = new WeakMap()
+function rememberStop(owner, viewport, item, measuring = false) {
+  if (!viewport) return
+  const stop = { viewport, item, top: viewport.scrollTop }
+  readingStops.set(owner, stop)
+  if (measuring)
+    requestAnimationFrame(() => {
+      if (readingStops.get(owner) === stop) stop.top = viewport.scrollTop
+    })
+}
+function adjacentStop(owner, viewport, items, step, locate) {
+  const last = readingStops.get(owner)
+  // The two sides of a split review have independent source offsets.
+  // Other long lists are already in document order.
+  if (items.length >= 64 && !owner.review?.split) {
+    const n = items.length
+    if (
+      last?.viewport === viewport &&
+      Math.abs(last.top - viewport.scrollTop) < 2
+    ) {
+      const i = items.indexOf(last.item)
+      if (i >= 0) return (i + step + n) % n
+    }
+    const top = viewport.getBoundingClientRect().top
+    let lo = 0,
+      hi = n
+    if (
+      viewport.scrollTop < 1 ||
+      viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1
+    )
+      hi = 0
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      const y = locate(items[mid], mid)
+      if (y == null || !Number.isFinite(y)) break
+      if (y < top - 1) lo = mid + 1
+      else hi = mid
+    }
+    if (lo === hi) return (lo + (step < 0 ? -1 : 0) + n) % n
+  }
+  const positions = items.map((item, index) => ({
+    index,
+    item,
+    y: locate(item, index) ?? Infinity,
+  }))
+  positions.sort((a, b) => a.y - b.y)
+  if (
+    last?.viewport === viewport &&
+    Math.abs(last.top - viewport.scrollTop) < 2
+  ) {
+    const at = positions.findIndex((p) => p.item === last.item)
+    if (at >= 0)
+      return positions[(at + step + positions.length) % positions.length].index
+  }
+  const top = viewport.getBoundingClientRect().top
+  const bottom =
+    viewport.scrollTop > 0 &&
+    viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1
+  const pos = bottom
+    ? positions.length
+    : viewport.scrollTop < 1
+      ? 0
+      : positions.findIndex((p) => p.y >= top - 1)
+  const at = (pos < 0 ? positions.length : pos) + (step < 0 ? -1 : 0)
+  return positions[(at + positions.length) % positions.length].index
+}
 function jumpChange(step, target) {
   const r = current.review,
     n = reviewCount(r)
-  if (!n || r.busy) return
+  if (!n || r.busy || $('.noteEditor[open]')) return
+  readingNotes.close()
+  readingNotes.navigating()
   const i =
-    target ?? (r.index < 0 ? (step > 0 ? 0 : n - 1) : (r.index + step + n) % n)
+    target ??
+    adjacentStop(r, observed, r.split ? r.hunks : r.changes, step, (c) => {
+      const rect = (r.split ? c : c.anchor).getBoundingClientRect()
+      return c.atEnd ? rect.bottom : rect.top
+    })
   if (r.split) {
     r.hunks[r.index]?.classList.remove('focusedChange')
     r.index = i
@@ -909,6 +1070,7 @@ function jumpChange(step, target) {
     row.scrollIntoView({
       block: row.offsetHeight > observed.clientHeight ? 'start' : 'center',
     })
+    rememberStop(r, observed, row)
     statusReview()
     return
   }
@@ -1040,9 +1202,62 @@ function switchReview(split) {
   r.index = -1
   syncReview(current)
 }
+// Project the visible left-hand source line back to today's document.
+function exitPosition(t, r) {
+  if (t !== current || !observed || r.busy || r.viewText == null || t.pages)
+    return
+  const pane = observed
+  if (pane.scrollTop <= 0) return 'start'
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1) return 'end'
+  const fallback = () =>
+    (pane.scrollTop / (pane.scrollHeight - pane.clientHeight)) *
+    r.current.split('\n').length
+  let line
+  if (r.split) {
+    const top = pane.getBoundingClientRect().top
+    const rows = pane.children
+    let lo = 0,
+      hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid].getBoundingClientRect().bottom <= top) lo = mid + 1
+      else hi = mid
+    }
+    let row = rows[lo]
+    while (row && !row.dataset.start) row = row.nextElementSibling
+    if (!row) return 'end'
+    const rect = row.getBoundingClientRect()
+    const start = Number(row.dataset.start) - 1
+    line =
+      start +
+      Math.max(0, (top - rect.top) / rect.height) *
+        (Number(row.dataset.end) - start)
+  } else if (t.language) line = (r.source || t.sourceView).lineAtTop()
+  else {
+    const projection = { body: r.body || t.body }
+    indexPreview(projection, r.viewText, false)
+    if (!projection.landmarks.length) return fallback()
+    line = readPosition(projection, pane)
+  }
+  if (!Number.isFinite(line)) return fallback()
+  if (r.viewText === r.current) return line
+  const parts = Diff.diffLines(r.viewText, r.current, { timeout: 100 })
+  if (!parts) return fallback()
+  let old = 0,
+    now = 0
+  for (const part of parts) {
+    if (!part.added) {
+      if (line < old + part.count) return part.removed ? now : now + line - old
+      old += part.count
+    }
+    if (!part.removed) now += part.count
+  }
+  return 'end'
+}
 async function endReview(t, mode) {
   if (!t.review) return true
   if (pendingRestore(t) && !(await confirmRestore(t, 'exit'))) return false
+  const position = exitPosition(t, t.review)
   const origin = t.reviewOrigin
   delete t.batch
   delete t.review
@@ -1056,15 +1271,25 @@ async function endReview(t, mode) {
         else if (t === current)
           languageCaret(t, documentValue(t), origin.selection)
       }
-      t.position = origin.position
-      if (origin.position != null) alignPosition(t)
-      else t.scroll.scrollTop = origin.top
     }
+    t.position = position ?? origin.position
+    if (t.position != null) {
+      if (
+        !t.language &&
+        t.mode !== 'source' &&
+        !t.landmarks &&
+        Number.isFinite(t.position)
+      )
+        indexPreview(t, documentValue(t))
+      alignPosition(t)
+      if (usesSource(t)) settlePosition(t)
+      else queueAlignment(t)
+    } else t.scroll.scrollTop = origin.top
   } else if (t === current) reflectMode(t)
   schedule()
   return true
 }
-function compare(revision) {
+function compare(revision, view) {
   const t = current
   isolatePage(t)
   if (t.review) {
@@ -1088,15 +1313,23 @@ function compare(revision) {
     setReading(t, true)
     schedule()
   }
-  loadReview(t, revision)
+  const loaded = loadReview(t, revision, view)
   reflectMode(t)
+  return loaded
 }
 $('#compare').onclick = () => compare()
 viewSelect.onchange = () => {
   loadReview(current, current.review.revision, viewSelect.value)
 }
-$('#reviewNotes').onclick = () => switchReview(false)
-$('#reviewSplit').onclick = () => studio.guard(() => switchReview(true))()
+$('#reviewSplit').onchange = ({ target }) => {
+  try {
+    switchReview(target.checked)
+  } catch (error) {
+    notice(error.message)
+  } finally {
+    target.checked = !!current.review?.split
+  }
+}
 baseSelect.onchange = () => loadReview(current, baseSelect.value)
 $('#diffPrev').onclick = () => jumpChange(-1)
 $('#diffNext').onclick = () => jumpChange(1)
