@@ -78,10 +78,11 @@ function listTemplates(math, reset = true) {
       clearTimeout(hoverTimer)
       if (!btn.classList.contains('on')) selectTemplate(item, btn)
     }
-    // Avoid queuing expensive Mermaid renders while passing over a long list.
-    btn.onpointerenter = () => {
+    // Opening, filtering or scrolling the list can fire pointerenter under
+    // a stationary cursor. Only actual movement should change the preview.
+    btn.onpointermove = () => {
       clearTimeout(hoverTimer)
-      hoverTimer = setTimeout(preview, 80)
+      if (!btn.classList.contains('on')) hoverTimer = setTimeout(preview, 80)
     }
     btn.onpointerleave = () => clearTimeout(hoverTimer)
     btn.onfocus = preview
@@ -109,6 +110,7 @@ function selectTemplate(item, btn) {
   $('#templateHelp').textContent = item[1]
   $('#templateDetail').scrollTop = 0
   const preview = $('#templatePreview')
+  inkDiagrams.release(preview)
   preview.replaceChildren()
   const inline = inlineMath()
   const code = inline ? item[2].replaceAll('\n', ' ') : item[2]

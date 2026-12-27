@@ -205,7 +205,7 @@ function attachReview(load, refresh) {
         t = noteTab(target)
         if (!t) {
           t =
-            kind === 'deliver'
+            kind === 'deliver' || kind === 'baseline'
               ? inspection?.t
               : await call('reviewTarget', target)
           if (
@@ -217,31 +217,40 @@ function attachReview(load, refresh) {
           reviewIds(t.items, t.revision)
         }
       }
-      const blocked = () =>
-        !t.detached &&
-        (!hasDocument(t) ||
-          t.pages ||
-          (t.review && (!target || pendingRestore(t) || t.review.busy)))
       const active = () =>
         target
           ? t.detached
             ? !noteTab(target)
             : t === noteTab(target)
           : t === current
+      // Compare panes are projections. Review the live document and allow
+      // thread replies without granting access to edit either revision.
+      const checkTarget = () => {
+        if (!active() || !t?.path) throw Error('请打开已保存的目标文档')
+        if (t.detached) return
+        if (
+          !hasDocument(t) ||
+          t.pages ||
+          t.reloading ||
+          t.external ||
+          t.acceptingReview ||
+          t.saving
+        )
+          throw Error('请等待文档加载或保存完成，并处理外部变更')
+        if (!t.review) return
+        if (t.review.busy) throw Error('版本对比正在加载，请稍后重试')
+        if (pendingRestore(t))
+          throw Error('请先确认或撤销待恢复的内容，再审阅批注')
+        if (kind !== 'inspect' && !(kind === 'deliver' && !data.applying))
+          throw Error(
+            '版本对比中仅可读取和回复批注，执行此操作请先退出版本对比',
+          )
+      }
       // Atomic saves can briefly trigger a redundant file watcher check.
       const until = performance.now() + 1500
       while (active() && t?.reloading && performance.now() < until)
         await new Promise((resolve) => setTimeout(resolve, 25))
-      if (
-        !active() ||
-        blocked() ||
-        !t.path ||
-        t.reloading ||
-        t.external ||
-        t.acceptingReview ||
-        t.saving
-      )
-        throw Error('请打开已保存的目标文档，退出版本对比并处理外部变更')
+      checkTarget()
       if (t.reviewPending) {
         await call('retryReview', t.path)
         t.reviewPending = false
@@ -251,11 +260,11 @@ function attachReview(load, refresh) {
         const row = await call('reviewTarget', target)
         reviewIds(items, row.revision)
       }
+      checkTarget()
       if (
         !items ||
-        !active() ||
-        (!t.detached && t.aiNotesPath !== t.path) ||
-        blocked()
+        (!t.detached &&
+          (t.aiNotesPath !== t.path || t.aiNotesIdentity !== t.noteIdentity))
       )
         throw Error('活动文件已变化')
       const value = inspect(t, items)
@@ -270,7 +279,7 @@ function attachReview(load, refresh) {
         return call('reviewResponse', id, { ...value, nonce })
       }
       if (
-        !['deliver', 'decision', 'archive'].includes(kind) ||
+        !['deliver', 'baseline', 'decision', 'archive'].includes(kind) ||
         inspection?.nonce !== data.nonce ||
         inspection.t !== t ||
         inspection.items !== items ||
@@ -324,6 +333,32 @@ function attachReview(load, refresh) {
         }
         return call('reviewResponse', id, { status: 'awaiting_user_reply' })
       }
+      const writable = () =>
+        t.detached ||
+        (t.path === value.p &&
+          t.noteIdentity === value.identity &&
+          !t.review &&
+          !t.dirty &&
+          t.savedText === value.doc &&
+          !t.saving &&
+          !t.reloading &&
+          !t.external &&
+          !t.trashing &&
+          !t.switchingLanguage &&
+          documentValue(t) === value.doc)
+      if (kind === 'baseline') {
+        if (!writable()) throw Error('请先保存当前正文并重新审阅')
+        const result = t.detached
+          ? await call('reviewTarget', target, t.revision, {
+              doc: value.doc,
+              prepareOnly: true,
+            })
+          : await call('reviewBaseline', t.path, value.doc, data.revision)
+        return call('reviewResponse', id, {
+          ...result,
+          when: studio.versionTime(result.time),
+        })
+      }
       const changes = data.results.map((r) => {
         const item = items.find((n) => n.reviewId === r.id)
         if (!item) throw Error('批注已删除')
@@ -364,20 +399,10 @@ function attachReview(load, refresh) {
                 !c.item.resolved ||
                 !c.item.awaitingChange,
             ) ||
+            !writable() ||
             (!t.detached &&
-              (t.path !== value.p ||
-                t.noteIdentity !== value.identity ||
-                t.review ||
-                t.dirty ||
-                t.savedText !== base ||
-                t.saving ||
-                t.reloading ||
-                t.external ||
-                t.trashing ||
-                t.switchingLanguage ||
-                documentValue(t) !== base ||
-                JSON.stringify(inspect(t, items).threads) !==
-                  JSON.stringify(value.threads)))
+              JSON.stringify(inspect(t, items).threads) !==
+                JSON.stringify(value.threads))
           )
             throw Error('请先保存正文、退出对比并重新核对批注')
         }
@@ -414,9 +439,11 @@ function attachReview(load, refresh) {
           }
           return patch
         })
+        let baseline
         if (t.detached) {
-          await call('reviewTarget', target, t.revision, {
+          baseline = await call('reviewTarget', target, t.revision, {
             doc: base,
+            baselineId: data.baselineId,
             next: edits.length ? next : undefined,
             items: items.map((item, i) => ({ ...item, ...revised[i] })),
           })
@@ -424,11 +451,12 @@ function attachReview(load, refresh) {
           t.acceptingReview = true
           try {
             if (edits.length) {
-              await call(
+              baseline = await call(
                 'reviewBaseline',
                 t.path,
                 base,
                 data.results[0].revision,
+                data.baselineId,
               )
               check()
               studio.edit(t, base, next)
@@ -470,12 +498,13 @@ function attachReview(load, refresh) {
         refresh(t, items)
         notice(
           edits.length
-            ? '已创建修改前基线并保存 Agent 修改'
+            ? '已保留修改前版本并保存 Agent 修改'
             : '已处理讨论，无需修改正文',
         )
         return call('reviewResponse', id, {
           received: changes.length,
           saved: !!edits.length,
+          baselineId: baseline?.baselineId,
         })
       }
       const copy = items.map((item) => {

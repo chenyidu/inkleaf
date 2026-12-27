@@ -2,16 +2,16 @@
 
 审阅专项见[性能记录](../../docs/architecture/review-performance.md)，运行 `npm run performance:review`。
 
-先按目标找实现，再核对测试与笔记。多项改动合并选组，执行方式见[测试约定](../../tests/AGENTS.md)。
+先按目标找实现，再核对测试与笔记。按[测试分层与失败续跑](testing.md)合并选组，执行方式见[测试约定](../../tests/AGENTS.md)。
 
 | 修改目标 | 主要入口 | 测试入口（组名见 tests/AGENTS.md） |
 | --- | --- | --- |
 | [AI 终端](ai.md)与历史筛选 | `src/ui/ai.js`、`src/ui/ai-context.js`、`src/claude-history.cjs` | [AI 验证](../skills/inkleaf-verify-ai/SKILL.md)、`ai.test.cjs` |
 | [Claude Code 终端](ai.md) | `src/claude.cjs`、`src/pty-host.cjs`、`src/ui/claude.js` | `tests/claude-terminal.cjs`（独立运行） |
 | [讨论稿](ai.md) | `src/discussions.cjs`、`src/ui/discussions.js`、[写作 Skill](../../src/ui/inkleaf-writing.md) | `collaboration.test.cjs` |
-| [多客户端增量接入与批量审阅](ai.md) | `src/codex-review.cjs`、`src/review-config.cjs`、[Skill 模板](../../src/ui/inkleaf-review.md)、`src/inkleaf-review-client.cjs`、`src/ui/note-review.js`、`ai-notes.js` | `agent-config.test.cjs`、`collaboration.test.cjs` |
+| [多客户端接入、对比批注与批量审阅](ai.md) | `src/codex-review.cjs`、`src/review-config.cjs`、[Skill 模板](../../src/ui/inkleaf-review.md)、`src/inkleaf-review-client.cjs`、`src/ui/note-review.js`、`ai-notes.js` | `agent-config.test.cjs`、`collaboration.test.cjs` |
 | [运行日志及诊断](workspace.md) | `src/logs.cjs`、`src/main.cjs`、`src/ui/studio.js` | `logs.test.cjs` |
-| [自动更新](../notes/updates.md)、清单签名 | `src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `updates.test.cjs` |
+| [安装、用户数据与自动更新](../notes/updates.md) | `src/profile.cjs`、`scripts/dist/profile.nsh`、`src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `reliability.test.cjs`、`updates.test.cjs`、`runner.spec.cjs` |
 | 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js`、`src/ui/session.js`、`src/session-store.cjs` | `session.test.cjs`、`session-store.test.cjs`、`smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航、阅读进度、阅读批注、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`ai-notes.js`、`src/notes.cjs`、`src/ui/note-settings.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs`、`notes.test.cjs` |
@@ -21,17 +21,18 @@
 | [TIP、操作指引与快捷键分层](../notes/operation-guidance.md)、中文右键菜单 | `src/ui/tips.js`、`guide.js`、`guide.css`、`productivity.js`、`navigation.js`、`src/main.cjs` | `productivity.test.cjs`、`modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
 | [即时模式行内源码](readonly-preview.md) | `src/ui/inline.js`、`source.js`、`author.js`、`position.js` | `inline.test.cjs`、`reading.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
-| [版本创建、备份管理、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`reliability.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
-| Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/ui/catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
+| [版本创建、Agent 基线、备份、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `collaboration.test.cjs`、`productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`reliability.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
+| Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/diagrams.cjs`、`src/ui/diagrams.js`、`src/ui/document-view.js`、`diagram-layout.js`、`catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
 | [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`src/ui/matching.js`、`src/export-files.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`reliability.test.cjs`、`text.test.cjs` |
 | 标题、粘贴图片、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs`、`productivity.test.cjs` |
-| [启动性能](../../docs/architecture/session-startup.md)、[内存实测与原始数据](../../docs/architecture/reading-memory.md)、[阅读性能](../../docs/architecture/reading-performance.md)、[跨段跳转](../../docs/architecture/reading-jumps.md)、延迟渲染与包体 | `performance.js`、`reading-layout.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:startup`、`npm run performance:reading`、`npm run performance:jumps`、`npm run performance:memory`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
+| [启动性能](../../docs/architecture/session-startup.md)、[内存实测与原始数据](../../docs/architecture/reading-memory.md)、[阅读性能](../../docs/architecture/reading-performance.md)、[跨段跳转](../../docs/architecture/reading-jumps.md)、延迟渲染与包体 | `performance.js`、`document-view.js`、`reading-layout.js`、`diagrams.js`、`progress.js`、`position.js`、`scripts/dist/` | `npm run performance`、`npm run performance:open`、`node tests/switch-performance.cjs`、`npm run performance:startup`、`npm run performance:reading`、`npm run performance:jumps`、`npm run performance:memory`、`memory.test.cjs`、`templates.test.cjs`、`mermaid.test.cjs` |
 | 查找、替换和匹配 | `src/ui/find.js`、`matching.js`、`workspace.js` | `find.test.cjs`、`workspace.test.cjs` |
 
 表中省略目录的界面文件均在 `src/ui/`。渲染进程的普通脚本按 `index.html` 中的 `defer` 顺序共享顶层绑定。新增脚本要检查加载顺序和命名冲突。沿用现有代码风格，避免无关格式化。
 
 ## 按任务选择流程
 
+- 测试分层见[选组](../../tests/plan.cjs)、[执行记录](../../tests/execute.cjs)和[运行器回归](../../tests/runner.spec.cjs)。用 `npm run test:plan` 预览，按同一目标只运行一个层级。
 - [读写与外部刷新](document-persistence.md)对应[保存验证](../skills/inkleaf-verify-persistence/SKILL.md)。[页签操作](tab-menu.md)单独处理批量关闭、删除与系统定位。
 - [远端同步](sync.md)和[更新信任边界](updates.md)对应[发布技能](../skills/inkleaf-release/SKILL.md)。构建与分发见[分发约定](../../scripts/dist/AGENTS.md)。
 - 新增主题先查索引，优先修订已有结论。说明适用边界、实现入口、可复现的检查方法。计划中的能力留在[路线图](../../docs/roadmap.md)。运行 `npm run check:knowledge` 校验链接、索引、技能与组名。行为仍需对照实现和测试核实。

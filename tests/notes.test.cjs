@@ -1,10 +1,9 @@
+const waitForResult = require('./wait-for-result.cjs')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const root = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-notes-'),
-)
+const root = require('../scripts/dev-temp.cjs')('ink-notes-')
 const file = path.join(root, '批注.md'),
   profile = path.join(root, 'data')
 const original =
@@ -182,7 +181,8 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.click('.aiNoteCard button:has-text("编辑")')
   await p.fill('.noteEditor textarea', '已复核')
   await p.keyboard.press('Control+Enter')
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async () => (await call('aiNotes', current.path))[0].answer === '已复核',
   )
   for (const answer of ['第二条想法', '第三条想法']) {
@@ -190,15 +190,16 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     await p.keyboard.press('Control+Alt+m')
     await p.fill('.noteEditor textarea', answer)
     await p.click('.noteEditor .primary')
-    await p.waitForFunction(
+    await waitForResult(
+      p,
       async (answer) =>
         (await call('aiNotes', current.path)).at(-1)?.answer === answer,
       answer,
     )
   }
   const badge = p.locator('.aiNoteMark:visible')
-  assert.equal(await badge.count(), 1)
   await p.waitForSelector('.aiNoteMark:visible:text-is("3")', { timeout: 1800 })
+  assert.equal(await badge.count(), 1)
   await badge.click()
   const card = p.locator('.aiNoteCard')
   assert.equal(await card.locator('.noteRecord').count(), 3)
@@ -477,13 +478,15 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.click('.aiNoteCard button:has-text("重新定位")')
   await choose('第一段', 0, 3)
   await p.click('.noteRelink button:has-text("确认关联")')
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async () => (await current.aiNotes)[1].text === '第一段',
   )
   await p.locator('.noteEntry:has-text("第一段")').click()
   await p.click('.aiNoteCard button:has-text("取消高亮")')
   await p.click('.aiNoteCard button:has-text("确认删除")')
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async () => (await call('aiNotes', current.path)).length === 1,
   )
   await p.waitForFunction(
@@ -586,7 +589,8 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     dialog.showSaveDialog = async () => ({ filePath, canceled: false })
   }, draft)
   await p.keyboard.press('Control+s')
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async (path) =>
       current.path === path &&
       (await call('aiNotes', path))[0]?.answer === '首次保存',
@@ -616,7 +620,8 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   fs.renameSync(moved, other)
   fs.copyFileSync(other, moved)
   await p.evaluate(() => reloadDisk(current))
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async (id) =>
       current.noteIdentity !== id && (await current.aiNotes)?.length === 0,
     originalIdentity,
@@ -627,7 +632,8 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   fs.unlinkSync(moved)
   fs.renameSync(other, moved)
   await p.evaluate(() => reloadDisk(current))
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async (id) =>
       current.noteIdentity === id && (await current.aiNotes)?.length === 1,
     originalIdentity,
@@ -698,7 +704,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   assert.ok(fs.existsSync(moved))
   await p.evaluate(() => document.querySelector('#prefs').close())
   await p.evaluate((file) => openFiles([file]), txt)
-  await p.waitForFunction(async () => (await current.aiNotes)?.length === 1)
+  await waitForResult(p, async () => (await current.aiNotes)?.length === 1)
   await p.evaluate(() =>
     studio.edit(current, documentValue(current), '保留本地编辑'),
   )
@@ -709,7 +715,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     dialog.showMessageBoxSync = () => 1
   })
   assert.ok(await p.evaluate(() => save()))
-  await p.waitForFunction(async () => (await current.aiNotes)?.length === 0)
+  await waitForResult(p, async () => (await current.aiNotes)?.length === 0)
   assert.deepEqual(await saved(), [])
   assert.equal(
     (await p.evaluate((file) => call('aiNotes', file), prior)).length,
@@ -905,7 +911,8 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
     current.sourceView.restoreSelection({ anchor: 0, head: 4 })
   })
   await p.click('.noteRelink button:first-of-type')
-  await p.waitForFunction(
+  await waitForResult(
+    p,
     async () =>
       !current.review &&
       (await current.aiNotes)[0]?.linkedFrom?.text === '旧版文本',
@@ -964,6 +971,23 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
   await p.waitForSelector('.noteGroup', { state: 'hidden' })
   for (const f of more)
     assert.equal((await p.evaluate((f) => call('aiNotes', f), f)).length, 1)
+  // A background note refresh can finish between selecting the old query
+  // and typing its replacement. Preserve the live field and its selection.
+  await p.waitForSelector('.noteFilter')
+  assert.deepEqual(
+    await p.evaluate(async () => {
+      const field = document.querySelector('.noteSearch')
+      field.focus()
+      field.select()
+      await readingNotes.list()
+      return [
+        document.activeElement === field,
+        field.selectionStart,
+        field.selectionEnd,
+      ]
+    }),
+    [true, 0, '仅删除样例'.length],
+  )
   await p.fill('.noteSearch', '跨文件一.md')
   await p.waitForSelector('.noteGroup')
   await p.selectOption('.noteScope', 'opened')

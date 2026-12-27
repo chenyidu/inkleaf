@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-mode-'))
+const temp = require('../scripts/dev-temp.cjs')('ink-mode-')
 const file = path.join(temp, '原文.md')
 const source =
   'cat Cat category bobcat cat\n\nitem-10 item-23\n\nhello **world**'

@@ -2,15 +2,21 @@ const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
-const root = fs.mkdtempSync(path.resolve('dist/temp/memory-'))
+const root = require('../scripts/dev-temp.cjs')('memory-')
 const md = path.join(root, 'long.md'),
   txt = path.join(root, 'file.txt'),
   log = path.join(root, 'large.log')
 const text =
   '# 一\n\n' +
+  '段落开头 **测试** 和 [链接](./sample.md) 的间隔。'.repeat(12) +
+  '\n\n' +
   Array.from(
     { length: 2600 },
-    (_, i) => '段落 **第' + i + '段** 结束\n\n',
+    (_, i) =>
+      '段落 **第' +
+      i +
+      '段** 结束\n\n' +
+      (i % 137 === 64 ? '> 引用\n>\n> 第二段\n\n- 列表\n\n  第二段\n\n' : ''),
   ).join('') +
   '## 第二节\n\n最后一段'
 fs.writeFileSync(md, text)
@@ -44,6 +50,39 @@ async function run() {
       current.body.querySelector('h1').style.anchorName &&
       !current.body.querySelector('h2').style.anchorName,
   )
+  // Compare the compact block index with a character-by-character reference
+  // at wrapped lines, inline markup and the margin after this paragraph.
+  await p.evaluate(() => {
+    const body = current.body
+    const block = body.querySelector('p')
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const lines = []
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        if (!characterCount(node.data[i])) continue
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        lines.push(r.top + r.height / 2)
+      }
+    }
+    const start = characterCount(body.querySelector('h1').textContent)
+    const index = renderedProgress(body, current)
+    const rect = block.getBoundingClientRect()
+    for (const bottom of [
+      rect.top - 1,
+      rect.top + 32,
+      (rect.top + rect.bottom) / 2,
+      rect.bottom + 1,
+    ]) {
+      if (
+        index.before({ bottom }) !==
+        start + lines.filter((y) => y <= bottom).length
+      )
+        throw Error('incorrect reading progress at a wrapped paragraph')
+    }
+  })
   await p.evaluate(() => current.rows.at(-1)[1].click())
   await p.waitForFunction(
     () =>
@@ -90,6 +129,105 @@ async function run() {
   await p.evaluate(() => (current.body.scrollTop = 2800))
   await p.waitForFunction(() => current.body.scrollTop > 1000)
   await p.evaluate((file) => openFiles([file]), txt)
+  // Background reloads defer geometry until the next activation. The old
+  // pane may be either retained or fully hidden when this happens.
+  const changed = text + '（磁盘新内容）'
+  fs.writeFileSync(md, changed)
+  await p.waitForFunction(
+    (s) => !tabs[0].reloading && documentValue(tabs[0]) === s,
+    changed,
+  )
+  assert.ok(
+    await p.evaluate(() => tabs[0].pendingMeasure && !tabs[0].readLayout),
+  )
+  await p.evaluate(() => activate(tabs[0]))
+  await p.waitForFunction(
+    () =>
+      current.readLayout?.strategy === 'window' &&
+      !current.pendingMeasure &&
+      current.scroll.scrollTop > 1000,
+  )
+  const before = await p.evaluate(() => current.body.scrollHeight)
+  await p.waitForFunction(
+    () =>
+      current.body.querySelectorAll('[data-ink-height]').length ===
+      current.readLayout.nodes.length,
+  )
+  assert.equal(await p.evaluate(() => current.body.scrollHeight), before)
+  // Pure color changes must not throw away measured heights. A real
+  // reflow keeps the top paragraph in place, even if a newer scroll
+  // interrupts the idle pass. Compare against a full natural layout.
+  await p.evaluate(async () => {
+    const body = current.body
+    const style = document.documentElement.style
+    const frame = () => new Promise(requestAnimationFrame)
+    const top = (node) =>
+      node.getBoundingClientRect().top - body.getBoundingClientRect().top
+    const target = body.children[1300]
+    target.scrollIntoView({ block: 'start' })
+    await frame()
+    await frame()
+    if (
+      !body.querySelector('blockquote p') ||
+      body.querySelector(':is(ul,blockquote)[data-ink-height] p')
+    )
+      throw Error('Nested paragraphs must retain collapsed margins')
+    const at = top(target)
+    const original = body.scrollHeight
+    style.setProperty('--line', '#ffeedd')
+    await frame()
+    await frame()
+    if (
+      current.readLayout.reflow ||
+      body.scrollHeight !== original ||
+      top(target) !== at
+    )
+      throw Error('Palette invalidated paragraph heights')
+    style.setProperty('--width', '320px')
+    style.setProperty('--size', '24px')
+    await frame()
+    await frame()
+    if (Math.abs(top(target) - at) > 1)
+      throw Error('Lost top paragraph on typography change')
+    body.children[1680].scrollIntoView({ block: 'start' })
+    // A font can finish loading after scrollIntoView but before the
+    // next scroll event. This must not restore the previous paragraph.
+    document.fonts.dispatchEvent(
+      new FontFaceSetLoadEvent('loadingdone', {
+        fontfaces: [new FontFace('Noto Sans SC Variable', 'local("Arial")')],
+      }),
+    )
+    if (Math.abs(top(body.children[1680])) > 1)
+      throw Error('Late font undid the jump')
+  })
+  await p.waitForFunction(() => !current.readLayout.reflow, null, {
+    timeout: 12000,
+  })
+  await p.evaluate(() => {
+    const body = current.body
+    const node = body.children[1680]
+    if (
+      Math.abs(
+        node.getBoundingClientRect().top - body.getBoundingClientRect().top,
+      ) > 1.5
+    )
+      throw Error('Reflow overrode a user jump')
+    const height = body.scrollHeight
+    delete body.dataset.windowed
+    const natural = body.scrollHeight
+    if (Math.abs(height - natural) > 1)
+      throw Error('Incorrect scroll extent ' + height + ' vs ' + natural)
+    body.dataset.windowed = ''
+    apply()
+  })
+  assert.equal(await p.evaluate(() => documentValue(current)), changed)
+  fs.writeFileSync(md, text)
+  await p.waitForFunction(
+    (s) => !current.reloading && documentValue(current) === s,
+    text,
+  )
+  assert.ok(await p.evaluate(() => current.scroll.scrollTop > 1000))
+  await p.evaluate(() => activate(tabs[1]))
   await p.evaluate(() => settings())
   const saver = p.locator('#opt-energySaving')
   assert.ok(await saver.isChecked())
@@ -356,6 +494,38 @@ async function run() {
     v.undo.undo(v)
   })
   assert.equal(await p.evaluate(() => documentValue(current)), plain)
+  const clean = path.join(root, 'clean.md')
+  fs.writeFileSync(clean, plain)
+  await p.evaluate(
+    (file) => openFiles([{ path: file, mode: 'reading' }]),
+    clean,
+  )
+  const tiny = path.join(root, 'tiny.md'),
+    extra = path.join(root, 'extra.md')
+  fs.writeFileSync(tiny, '# Tiny\n')
+  fs.writeFileSync(extra, '# Extra\n')
+  await p.evaluate(
+    async ([tiny, extra]) => {
+      const large = current
+      await openFiles([{ path: tiny, mode: 'reading' }])
+      const small = current
+      await openFiles([{ path: extra, mode: 'reading' }])
+      for (const t of tabs) if (t !== large && t !== small) t.keepActive = true
+      small.idleSince = large.idleSince - 100
+      if (
+        !releaseUnderPressure(large.idleSince + 61000) ||
+        tabs.includes(large) ||
+        !tabs.includes(small)
+      )
+        throw Error('pressure priority')
+      if (!small.pristinePreview) throw Error('small file initialized undo')
+      await activate(small)
+      setMode(small, 'edit')
+      if (!small.editor.vditor.undo.wysiwyg.undoStack.length)
+        throw Error('no baseline')
+    },
+    [tiny, extra],
+  )
   assert.deepEqual(errors, [])
   console.log(
     'PASS virtual reading, idle release, protected edits and bidirectional sliding pages',

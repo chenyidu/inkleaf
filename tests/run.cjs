@@ -1,69 +1,147 @@
-// Keep keyboard and clipboard tests serial. Launch each suite in a fresh Node process.
+// Desktop suites share the Windows clipboard and focus. Run them serially.
 const fs = require('node:fs')
-const path = require('node:path')
-const { spawnSync } = require('node:child_process')
-const suites = new Map([['smoke', 'smoke.cjs']])
-for (const file of fs.readdirSync(__dirname).sort()) {
-  if (file.endsWith('.test.cjs')) suites.set(file.slice(0, -9), file)
-}
-// Exercise packaged resources, subprocesses, native integration and offline UI.
-const packaged = [
-  'smoke',
-  'templates',
-  'text',
-  'general',
-  'git',
-  'workspace',
-  'ai',
-  'updates',
-]
-const args = process.argv.slice(2)
-const packed = args.includes('--packed')
-const names = args.filter(
-  (a) => !['--list', '--packed', '--screenshots'].includes(a),
-)
-const selected = new Set(packed ? packaged : [])
-if ((!packed && !names.length) || names.includes('all'))
-  for (const s of suites.keys()) selected.add(s)
-for (const name of names) if (name !== 'all') selected.add(name)
-for (const name of selected)
-  if (!suites.has(name)) {
-    console.error(
-      '未知测试组 ' + name + '。可选组 ' + [...suites.keys()].join(', '),
+const { parseArgs } = require('node:util')
+const {
+  suites,
+  groups,
+  shared,
+  modules,
+  packedDefaults,
+  changedFiles,
+  releaseLevel,
+  plan,
+} = require('./plan.cjs')
+const { execute, unpacked } = require('./execute.cjs')
+
+function show(level, selected) {
+  console.log(
+    level +
+      ' 源码 [' +
+      selected.source.length +
+      '] ' +
+      selected.source.join(' '),
+  )
+  if (selected.packed.length)
+    console.log(
+      level +
+        ' 打包 [' +
+        selected.packed.length +
+        '] ' +
+        selected.packed.join(' '),
     )
-    process.exit(2)
+}
+
+function run({ level, plan, resume }) {
+  require('../scripts/dev-temp.cjs')
+  fs.mkdirSync('dist/temp/tests', { recursive: true })
+  const lock = 'dist/temp/tests/runner.pid'
+  if (fs.existsSync(lock)) {
+    const pid = Number(fs.readFileSync(lock, 'utf8'))
+    try {
+      process.kill(pid, 0)
+      throw Error('已有测试进程 ' + pid + '，请等待结束')
+    } catch (err) {
+      if (err.code !== 'ESRCH') throw err
+      fs.unlinkSync(lock)
+    }
   }
-if (args.includes('--list')) {
-  console.log([...selected].join(' '))
-  process.exit(0)
-}
-if (packed && !process.env.INK_BIN)
-  process.env.INK_BIN = path.resolve('dist/temp/win-unpacked/InkLeaf.exe')
-if (args.includes('--screenshots')) process.env.INK_SCREENSHOTS = '1'
-const bin = process.env.INK_BIN
-if (bin && !fs.statSync(bin, { throwIfNoEntry: false })?.isFile())
-  throw Error('未找到待测应用 ' + bin)
-const started = Date.now()
-const elapsed = (t) => ((Date.now() - t) / 1000).toFixed(1) + 's'
-function run(file) {
-  const r = spawnSync(process.execPath, [file], { stdio: 'inherit' })
-  if (r.error) throw r.error
-  if (r.status !== 0) {
-    console.error('失败 ' + file + ' ' + (r.signal || r.status))
-    process.exit(r.status || 1)
+  fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+  try {
+    execute({ level, plan, resume })
+  } finally {
+    fs.unlinkSync(lock)
   }
 }
-console.log(bin ? '应用 ' + bin : '源码回归')
-fs.mkdirSync('dist/temp', { recursive: true })
-if (!bin) {
-  run('scripts/check-knowledge.cjs')
-  run('scripts/dist/prepare.cjs')
+
+function main() {
+  const { values, positionals: names } = parseArgs({
+    allowPositionals: true,
+    options: {
+      list: { type: 'boolean' },
+      packed: { type: 'boolean' },
+      screenshots: { type: 'boolean' },
+      level: { type: 'string' },
+      base: { type: 'string' },
+      resume: { type: 'boolean' },
+    },
+  })
+  const { level, base, resume, list, packed, screenshots } = values
+  if (screenshots) process.env.INK_SCREENSHOTS = '1'
+  if (level) {
+    if (
+      packed ||
+      names.length ||
+      !['plan', 'quick', 'local', 'release', 'deep'].includes(level)
+    )
+      throw Error('请使用一个分层命令，指定组名时用 npm test')
+    if (resume && (level === 'plan' || list))
+      throw Error('查看计划时无需 --resume')
+    const byChange = ['quick', 'local', 'plan'].includes(level)
+    if (base !== undefined && !byChange)
+      throw Error('完整回归不允许按变更缩小范围')
+    const files = byChange ? changedFiles(base) : []
+    if (byChange)
+      console.log(
+        '比较起点 ' + (base ?? 'HEAD') + '，变更 ' + files.length + ' 个文件',
+      )
+    if (level === 'plan') {
+      console.log(
+        '仅源码 ' +
+          modules.join(' ') +
+          '\n通用 ' +
+          shared.join(' ') +
+          '\n仅打包 scripts/dist/verify.cjs',
+      )
+      for (const profile of ['quick', 'local', 'release', 'deep'])
+        show(profile, plan(profile, files))
+      console.log(
+        '按上述范围发布时建议 npm run test:' + releaseLevel(files, base),
+      )
+      return
+    }
+    const selected = plan(level, files)
+    show(level, selected)
+    if (list) return
+    if (process.env.INK_BIN || process.env.ELECTRON_OVERRIDE_DIST_PATH)
+      throw Error(
+        '分层测试必须使用本轮程序，请清除 INK_BIN 和 ELECTRON_OVERRIDE_DIST_PATH',
+      )
+    return run({ level, plan: selected, resume })
+  }
+
+  // Preserve targeted local commands, including --list for check-knowledge.
+  if (base !== undefined || resume)
+    throw Error('--base 和 --resume 请配合分层测试命令使用')
+  const all = packed ? shared : groups
+  const selected = new Set(packed ? packedDefaults : [])
+  if ((!packed && !names.length) || names.includes('all'))
+    for (const name of all) selected.add(name)
+  for (const name of names) {
+    if (name === 'all') continue
+    if (!suites.has(name))
+      throw Error('未知测试组 ' + name + '。可选组 ' + all.join(', '))
+    if (!all.includes(name))
+      throw Error(name + ' 只验证源码，请用 npm test -- ' + name)
+    selected.add(name)
+  }
+  if (list) return console.log([...selected].join(' '))
+  const bin = process.env.INK_BIN || (packed && unpacked)
+  if (bin && !fs.statSync(bin, { throwIfNoEntry: false })?.isFile())
+    throw Error('未找到待测应用 ' + bin)
+  const source = [...selected].filter((name) => !bin || modules.includes(name))
+  const desktop = bin
+    ? [...selected].filter((name) => shared.includes(name))
+    : []
+  if (bin) console.log('应用 ' + bin)
+  run({
+    level: packed ? 'packed' : 'source',
+    plan: { source, packed: desktop },
+  })
 }
-let i = 0
-for (const name of selected) {
-  const t = Date.now()
-  console.log('[' + ++i + '/' + selected.size + '] ' + name)
-  run(path.join(__dirname, suites.get(name)))
-  console.log(name + ' ' + elapsed(t))
+
+try {
+  main()
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
 }
-console.log('通过 ' + i + ' 组，耗时 ' + elapsed(started))

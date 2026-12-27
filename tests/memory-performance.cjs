@@ -65,7 +65,7 @@ const code = (
 ).repeat(90)
 const round = (v) => Math.round(v / 104857.6) / 10
 async function run([build, bin], type, iter) {
-  const dir = fs.mkdtempSync(path.resolve('dist/temp/ram-user-'))
+  const dir = require('../scripts/dev-temp.cjs')('ram-user-')
   const docs = Array.from({ length: type === 'tabs' ? 9 : 1 }, (_, i) => {
     const file = path.join(dir, i + '.md')
     fs.writeFileSync(
@@ -266,8 +266,11 @@ async function run([build, bin], type, iter) {
     }
     console.log(JSON.stringify(result))
   } finally {
-    const end = app.waitForEvent('close')
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    const end = app.waitForEvent('close', { timeout: 16000 })
+    await app
+      .firstWindow()
+      .then((p) => p.evaluate(() => call('action', 'exit')))
+      .catch(() => {})
     await end
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }

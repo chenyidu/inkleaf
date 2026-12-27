@@ -551,17 +551,22 @@ module.exports = function config(dir) {
     if (row.mcp === '可更新') return '请先更新 MCP'
     if (!ok(row.mcp) || !read(row.script)?.equals(source))
       return '请检查 MCP 注册'
-    const child = require('node:child_process').execFile(node, [row.script], {
-      timeout: 5000,
-      windowsHide: true,
-    })
-    child.stdin.on('error', () => {})
-    child.stdin.end(
-      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n',
+    const child = require('node:child_process').execFile(
+      node,
+      [row.script, '--check-connection'],
+      {
+        timeout: 5000,
+        windowsHide: true,
+      },
     )
+    child.stdin.end()
     return new Promise((resolve) => {
       child.on('error', () => resolve('无法启动 MCP'))
-      child.on('close', (code) => resolve(code === 0 ? '' : 'MCP 启动失败'))
+      child.on('close', (code) =>
+        resolve(
+          code === 0 ? '' : code === 2 ? '未收到连接请求' : 'MCP 启动失败',
+        ),
+      )
     })
   }
   change.session = session

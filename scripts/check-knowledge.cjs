@@ -65,8 +65,11 @@ for (const [, ref] of index.matchAll(
       : 'src/ui/' + ref
   check(fs.existsSync(target), '模块路径不存在 ' + target)
 }
+const scripts = require('../package.json').scripts
 for (const file of docs) {
   const body = read(file)
+  for (const [, command] of body.matchAll(/\x60npm run (test:[\w-]+)\b/g))
+    check(Object.hasOwn(scripts, command), file + ' 未知测试命令 ' + command)
   for (const [, link] of body.matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^(?:[a-z]+:|#)/i.test(link)) continue
     check(

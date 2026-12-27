@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-mode-'))
+const temp = require('../scripts/dev-temp.cjs')('ink-mode-')
 const file = path.join(temp, '原文.md')
 const source = '正文\n\n末尾'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')
@@ -58,6 +58,20 @@ async function stop() {
     await p.screenshot({ path: 'dist/temp/charts.png' })
   const n = await p.locator('#templateList button').count()
   assert(n >= 32)
+  // Reopen under a stationary pointer. A layout-only pointerenter must
+  // not replace the first choice while the user is using the keyboard.
+  const underPointer = await p
+    .locator('#templateList button')
+    .nth(3)
+    .boundingBox()
+  await p.keyboard.press('Escape')
+  await p.waitForSelector('#library', { state: 'hidden' })
+  await p.mouse.move(underPointer.x + 12, underPointer.y + 12)
+  await p.keyboard.press('Control+Shift+m')
+  await p.waitForSelector('#templatePreview svg')
+  // Observe through the hover delay, including when the preview is cached.
+  await p.waitForTimeout(160)
+  assert.equal(await p.innerText('#templateTitle'), '流程图')
   await p.press('#templateQuery', 'ArrowDown')
   assert.equal(await p.innerText('#templateTitle'), '时序图')
   await p.press('#templateQuery', 'ArrowUp')
@@ -172,13 +186,28 @@ async function stop() {
     for (const preview of current.body.querySelectorAll(
       '.vditor-wysiwyg__preview',
     )) {
-      if (!preview.style.minHeight) continue
+      if (
+        !preview.style.minHeight &&
+        !preview.querySelector('[data-ink-reserved]')
+      )
+        continue
       preview.scrollIntoView({ block: 'center' })
       await new Promise((r) =>
         requestAnimationFrame(() => requestAnimationFrame(r)),
       )
     }
   })
+  // A fling cancels queued work far from the final viewport. Read the
+  // skipped blocks again and require every one to finish when visible.
+  const previews = p.locator('.vditor:visible .vditor-wysiwyg__preview')
+  for (const preview of await previews.all()) {
+    if (await preview.locator('svg,.katex').count()) continue
+    await preview.evaluate((n) => n.scrollIntoView({ block: 'center' }))
+    await preview
+      .locator('.language-mermaid svg,.katex')
+      .first()
+      .waitFor({ state: 'attached' })
+  }
   await p.waitForFunction(
     ([n, m]) =>
       current.body.querySelectorAll('.language-mermaid svg').length >= n &&

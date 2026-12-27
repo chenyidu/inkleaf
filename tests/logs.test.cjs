@@ -1,8 +1,9 @@
+const waitForResult = require('./wait-for-result.cjs')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
 const { createLogs, invoke } = require('../src/logs.cjs')
-const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-logs-'))
+const root = require('../scripts/dev-temp.cjs')('ink-logs-')
 const { _electron } = require('playwright-core')
 ;(async () => {
   let app
@@ -75,7 +76,8 @@ const { _electron } = require('playwright-core')
     assert(!content.includes(secret))
     const level = p.getByLabel('日志级别', { exact: true })
     await level.selectOption('DEBUG')
-    await p.waitForFunction(
+    await waitForResult(
+      p,
       async () => (await call('logSettings', 'status')).level === 'DEBUG',
     )
     await p.evaluate(() => window.dispatchEvent(new Event('blur')))

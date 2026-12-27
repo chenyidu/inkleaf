@@ -82,12 +82,14 @@ const statusTips = (() => {
         }, 6000)
     }
     const id = options[index]
-    tip.hidden = !id
     if (!id) {
+      if (tip.hidden) return
+      tip.hidden = true
       active = null
       tip.replaceChildren()
       return
     }
+    if (tip.hidden) tip.hidden = false
     const [command, label, gesture] = catalog[id],
       key = command ? actionKey(command) : gesture
     if (active !== id || tip.dataset.key !== (key || '')) {
@@ -98,6 +100,11 @@ const statusTips = (() => {
       tip.append(label)
       tip.animate([{ opacity: 0 }, { opacity: 1 }], 160)
     }
+  }
+  // ResizeObserver runs after layout and includes the new text dimensions.
+  // Measuring here avoids a forced reflow on each selection or mode change.
+  function placeTip() {
+    if (tip.hidden) return
     const box = footer.getBoundingClientRect(),
       half = tip.offsetWidth / 2
     const right = [...footer.children].find((n) => n !== tip && n.offsetWidth)
@@ -117,7 +124,7 @@ const statusTips = (() => {
       guide.open(id ? actions.get(id).topic : active)
     }
   }
-  const size = new ResizeObserver(scheduleTip)
+  const size = new ResizeObserver(placeTip)
   for (const n of [footer, ...footer.children]) size.observe(n)
   const state = new MutationObserver(scheduleTip)
   for (const n of [$('#find'), $('#pretty'), document.body])

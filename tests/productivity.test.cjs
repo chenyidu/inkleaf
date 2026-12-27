@@ -1,11 +1,10 @@
+const waitForResult = require('./wait-for-result.cjs')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict'),
   { _electron } = require('playwright-core')
 ;(async () => {
-  const root = fs.mkdtempSync(
-    path.join(require('node:os').tmpdir(), 'ink-productivity-'),
-  )
+  const root = require('../scripts/dev-temp.cjs')('ink-productivity-')
   const file = path.join(root, 'sample.md'),
     txt = path.join(root, 'other.txt')
   fs.writeFileSync(
@@ -336,9 +335,7 @@ const fs = require('node:fs'),
     await boxes.first().check()
     await p.click('.backupPicker button:has-text("删除所选")')
     await p.click('#confirmRemoval [value=remove]')
-    await p.waitForFunction(
-      async () => !(await call('backupPage')).items.length,
-    )
+    await waitForResult(p, async () => !(await call('backupPage')).items.length)
     assert(await p.isVisible('#prefs'))
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async (win) => {

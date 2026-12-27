@@ -64,3 +64,18 @@ svg[id^='mermaid'] foreignObject :is(.nodeLabel, .edgeLabel) {
   pointer-events: none;
   transform-origin: 0 0;
 }
+
+/* Measure the reserved area against the current column, even after resize. */
+#work .vditor-wysiwyg__preview > .language-mermaid[data-ink-reserved] {
+  display: block;
+  width: min(100%, var(--ink-width));
+  aspect-ratio: var(--ink-ratio);
+  height: auto;
+  font-size: 0;
+  line-height: 0;
+  overflow: hidden;
+}
+/* Prefer stable text when Chromium chooses a scroll anchor. */
+#work .readonly .vditor-reset :is(img, .vditor-wysiwyg__preview, .katex) {
+  overflow-anchor: none;
+}

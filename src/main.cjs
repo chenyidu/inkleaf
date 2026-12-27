@@ -48,6 +48,20 @@ function deliver(paths) {
     win.focus()
   }
 }
+// Select the profile before Electron takes the single-instance lock or
+// opens Chromium storage. Development and isolated test launches keep theirs.
+if (process.platform === 'win32' && app.isPackaged) {
+  const prior = app.getPath('userData')
+  const profile = require('./profile.cjs')(
+    path.dirname(process.execPath),
+    prior,
+    process.argv,
+  )
+  if (profile !== prior) {
+    app.setPath('userData', profile)
+    app.setPath('sessionData', profile)
+  }
+}
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', (_, args) => deliver(files(args.slice(1))))
@@ -415,6 +429,7 @@ function start() {
   wc.on('destroyed', reviews.close)
   wc.on('render-process-gone', reviews.close)
   const methods = {
+    ...require('./diagrams.cjs')(wc),
     ...reviews.methods,
     ...require('./claude.cjs')({
       app,
@@ -515,11 +530,15 @@ function start() {
         if (update.doc !== doc || !revision)
           throw Error('正文已变化，请重新读取')
         const identity = physical
-        if (update.next !== undefined) {
+        if (update.prepareOnly || update.next !== undefined) {
           if (originals.has(row.path)) throw Error('文件已打开，请重新读取')
           file.identity = physical
-          const baseline = vault.put(row.path, doc, 'Agent 修改前')
-          if (vault.read(baseline).text !== doc) throw Error('无法验证基线版本')
+          const baseline = vault.reviewBaseline(
+            row.path,
+            doc,
+            update.baselineId,
+          )
+          if (update.prepareOnly) return baseline
           const saved = await save(
             row.path,
             update.next,
@@ -534,7 +553,7 @@ function start() {
           if (!saved) throw Error('文件已变化，未保存')
           if (saved.reviewPending)
             throw Error('正文已保存，批注同步失败。重新读取时仅重试同步批注')
-          return true
+          return baseline
         }
         localNotes.notes(row.path, update.items, identity)
         return true

@@ -1,4 +1,6 @@
+!include /CHARSET=UTF8 "${PROJECT_DIR}\scripts\dist\profile.nsh"
 !macro customInstall
+  !insertmacro InkCreateProfile
   ; Offer InkLeaf in Open With. Do not change the user's default program.
   WriteRegStr HKCU "Software\Classes\Applications\InkLeaf.exe\shell\open\command" "" '"$INSTDIR\InkLeaf.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\Applications\InkLeaf.exe\SupportedTypes" ".txt" ""
@@ -60,7 +62,7 @@
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.markdown\shell\InkLeaf" "Icon" "$INSTDIR\resources\app.ico"
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.markdown\shell\InkLeaf\command" "" '"$INSTDIR\InkLeaf.exe" "%1"'
 !macroend
-!macro customUnInstall
+!macro InkRemoveAssociations
   DeleteRegKey HKCU "Software\Classes\Applications\InkLeaf.exe"
   DeleteRegKey HKCU "Software\Classes\InkLeaf.Document"
   DeleteRegValue HKCU "Software\Classes\.md\OpenWithProgids" "InkLeaf.Document"

@@ -446,6 +446,8 @@ function aiNotes() {
     browsing = undefined
     cfg.noteScope = 'current'
     search = ''
+    const field = section.querySelector('.noteSearch')
+    if (field) field.value = ''
     schedule()
     close()
     if (document.body.classList.contains('fullscreen')) $('#leaveFull').click()
@@ -1095,38 +1097,44 @@ function aiNotes() {
   const collapsed = new Set()
   const scope = () =>
     Object.hasOwn(noteScopes, cfg.noteScope) ? cfg.noteScope : 'current'
-  function scopeControls(header, render) {
-    const menu = el('select', header, 'noteScope')
-    menu.setAttribute('aria-label', '批注范围')
-    for (const [id, label] of Object.entries(noteScopes)) {
-      const option = new Option(label, id)
-      if (id === 'directory') option.disabled = !current.path
-      menu.add(option)
+  // Keep the input attached during async refreshes, including while the
+  // user has selected a query for replacement or is composing with an IME.
+  function scopeControls(render) {
+    let header = section.querySelector('.noteHeader')
+    if (!header) {
+      section.replaceChildren()
+      header = el('div', section, 'noteHeader')
+      const menu = el('select', header, 'noteScope')
+      menu.setAttribute('aria-label', '批注范围')
+      for (const [id, label] of Object.entries(noteScopes))
+        menu.add(new Option(label, id))
+      menu.onchange = () => {
+        browsing = undefined
+        cfg.noteScope = menu.value
+        schedule()
+        close()
+        list()
+      }
+      const field = el('input', header, 'noteSearch')
+      field.type = 'search'
+      field.placeholder = '搜索批注、原文或文件名'
+      field.value = search
+      field.oncompositionend = () => field.oninput()
     }
+    const menu = header.querySelector('.noteScope')
+    menu.querySelector('[value="directory"]').disabled = !current.path
     menu.value = scope()
-    menu.onchange = () => {
-      browsing = undefined
-      cfg.noteScope = menu.value
-      schedule()
-      close()
-      list()
-    }
-    const field = el('input', header, 'noteSearch')
-    field.type = 'search'
-    field.placeholder = '搜索批注、原文或文件名'
-    field.value = search
-    field.oncompositionend = () => field.oninput()
+    const field = header.querySelector('.noteSearch')
+    while (header.nextSibling) header.nextSibling.remove()
+    while (field.nextSibling) field.nextSibling.remove()
     field.oninput = (event) => {
       if (event?.isComposing) return
-      const caret = field.selectionStart
       search = field.value
       checked.clear()
       section.scrollTop = 0
       render()
-      const next = section.querySelector('.noteSearch')
-      next?.focus({ preventScroll: true })
-      next?.setSelectionRange(caret, caret)
     }
+    return header
   }
   async function jumpToNote(item, t, items) {
     if (t !== current) return
@@ -1174,8 +1182,7 @@ function aiNotes() {
       mode = scope()
     const valid = () =>
       token === request && current === t && panel === 4 && mode === scope()
-    if (!section.querySelector('.noteScope'))
-      scopeControls(el('div', section, 'noteHeader'), list)
+    if (!section.querySelector('.noteScope')) scopeControls(list)
     try {
       const context = browsing
       const origin = context?.origin ?? t
@@ -1218,11 +1225,7 @@ function aiNotes() {
         selected.clear()
         if (!valid()) return
         const scroll = section.scrollTop
-        const focus = document.activeElement?.classList.contains('noteSearch')
-        const pos = focus && document.activeElement.selectionStart
-        section.replaceChildren()
-        const header = el('div', section, 'noteHeader')
-        scopeControls(header, render)
+        const header = scopeControls(render)
         const filter = filters.get(origin) || '全部'
         const select = el('select', header, 'noteFilter')
         select.setAttribute('aria-label', '筛选批注')
@@ -1353,11 +1356,6 @@ function aiNotes() {
           }
         }
         section.scrollTop = scroll
-        if (focus) {
-          const field = section.querySelector('.noteSearch')
-          field.focus({ preventScroll: true })
-          field.setSelectionRange(pos, pos)
-        }
       }
       render()
     } catch (e) {
@@ -1383,11 +1381,10 @@ function aiNotes() {
         return scheduleNotes()
     }
     browsing = undefined
-    section.replaceChildren()
     section.scrollTop = 0
     const t = current
+    scopeControls(list)
     if (scope() !== 'current') return crossList()
-    scopeControls(el('div', section, 'noteHeader'), list)
     if (!hasDocument(t) || t.pages) {
       el('p', section, '', t.pages ? '分页文件不支持批注' : '请先打开文档')
       return
@@ -1536,10 +1533,8 @@ function aiNotes() {
     if (panel !== 4 || t !== current || !items.length) return
     if (scope() !== 'current') return crossList()
     const scroll = section.scrollTop
-    section.replaceChildren()
     const filter = filters.get(t) || '全部'
-    const header = el('div', section, 'noteHeader')
-    scopeControls(header, () => sidebar(t, items))
+    const header = scopeControls(() => sidebar(t, items))
     const searched = ordered.filter((m) =>
       noteSearch(m.item, t.path, search.trim().toLowerCase()),
     )

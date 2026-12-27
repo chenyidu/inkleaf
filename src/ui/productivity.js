@@ -7,6 +7,8 @@ function restoreCaret(t) {
 }
 function rememberCaret(t, point) {
   if (!hasDocument(t) || t.reading || t.review || t.pages) return
+  if (!point && !usesSource(t) && !t.body.contains(getSelection().anchorNode))
+    return
   const sel = usesSource(t)
     ? t.sourceView.selection()
     : point || languageCaret(t, documentValue(t))
@@ -25,18 +27,19 @@ function updateLocationSoon() {
   locationTimer = setTimeout(() => {
     const t = current,
       b = $('#location')
-    b.hidden = !hasDocument(t) || !!t.review
-    if (b.hidden) return
+    const hidden = !hasDocument(t) || !!t.review
+    if (b.hidden !== hidden) b.hidden = hidden
+    if (hidden) return
     let info, point
     if (usesSource(t)) info = t.sourceView.cursorStats()
     else {
       const selection = getSelection()
-      const selected = t.body.contains(selection.anchorNode)
-        ? selection.toString()
-        : ''
+      const inside = t.body.contains(selection.anchorNode)
+      const selected =
+        inside && !selection.isCollapsed ? selection.toString() : ''
       const lineText = selected.split('\n')
-      const text = documentValue(t)
-      point = languageCaret(t, text)
+      const text = inside || t.inline || t.caret?.head ? documentValue(t) : ''
+      if (inside || t.inline) point = languageCaret(t, text)
       const offset = point?.head ?? t.caret?.head ?? 0
       const before = text.slice(0, offset)
       info = {
@@ -46,7 +49,7 @@ function updateLocationSoon() {
         lines: lineText.length,
       }
     }
-    b.textContent =
+    const label =
       info.line +
       ' 行 ' +
       info.col +
@@ -54,6 +57,7 @@ function updateLocationSoon() {
       (info.chars
         ? ' · 选中 ' + info.chars + ' 字 / ' + info.lines + ' 行'
         : '')
+    if (b.textContent !== label) b.textContent = label
     if (t.pane.contains(document.activeElement)) {
       if (usesSource(t) || point) {
         rememberCaret(t, point)
@@ -129,14 +133,21 @@ function selectAnother() {
   }
   t.sourceView.nextOccurrence()
 }
+let modeFrame
 function slideMode() {
+  cancelAnimationFrame(modeFrame)
+  modeFrame = 0
   const bar = $('#modes'),
-    active = bar.querySelector('button.on')
-  bar.style.setProperty('--slider-x', (active?.offsetLeft || 0) + 'px')
-  bar.style.setProperty('--slider-w', (active?.offsetWidth || 0) + 'px')
+    active = bar.querySelector('button.on'),
+    left = active?.offsetLeft || 0,
+    width = active?.offsetWidth || 0
+  bar.style.setProperty('--slider-x', left + 'px')
+  bar.style.setProperty('--slider-w', width + 'px')
 }
 new ResizeObserver(slideMode).observe($('#modes'))
-window.addEventListener('document-mode', () => requestAnimationFrame(slideMode))
+window.addEventListener('document-mode', () => {
+  modeFrame ||= requestAnimationFrame(slideMode)
+})
 
 const previousLocations = [],
   nextLocations = []

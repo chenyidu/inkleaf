@@ -117,6 +117,7 @@ function loadTab(t) {
   const meta = t.lazy
   const status = el('div', $('#work'), 'tabLoad')
   status.setAttribute('role', 'status')
+  status.hidden = t !== current
   t.pane = status
   const timer = setTimeout(() => {
     if (current === t) {
@@ -129,8 +130,10 @@ function loadTab(t) {
       const file = t.path
         ? await call('read', t.path, meta.page, true)
         : { ...meta, draft: t.draft, text: t.draft }
+      if (!window.Lute && (current === t || pendingTab === t))
+        await prepareFirstMarkdown(file, meta.mode)
       if (!tabs.includes(t)) return
-      if (current !== t) {
+      if (current !== t && pendingTab !== t) {
         if (file && t.path) call('release', t.path)
         return
       }
@@ -153,6 +156,7 @@ function loadTab(t) {
       )
     } catch (error) {
       if (!tabs.includes(t)) return
+      if (t.lazy && current !== t && pendingTab !== t) return
       if (!t.lazy) {
         releaseEditors(t)
         t.pane?.remove()
@@ -175,6 +179,7 @@ function loadTab(t) {
         activate(t)
       }
       el('button', status, '', '关闭标签页').onclick = () => closeTab(t)
+      if (pendingTab === t) activate(t)
     } finally {
       clearTimeout(timer)
       delete t.mounting

@@ -10,10 +10,10 @@ const normalizeText = (text) => (text ?? '').replace(/\r\n?/g, '\n')
 // A rendered document is a projection. Do not reserialize verbatim source
 // unless the user actually changed the rich-text document.
 function documentValue(t) {
-  if (t.pristineReading) return t.raw
   if (t.inline) return t.inline.source()
   if (usesSource(t) && t.sourceView) return t.sourceView.text()
-  const rendered = t.editor.getValue()
+  if (t.pristinePreview) return t.raw
+  const rendered = richMarkdown(t)
   if (rendered === t.baseline) return t.raw
   // Saving advances the baseline. Undo must still recover the exact pre-edit source.
   if (rendered === t.undoProjection?.rendered) return t.undoProjection.text
@@ -24,16 +24,33 @@ function documentValue(t) {
     }
   return t.serialized.text
 }
+// A read-only projection has no rich edits to diff. Cancel only the timer
+// scheduled by the synchronous mount/setValue, never a pending user edit.
+function deferPreviewUndo(t) {
+  clearTimeout(t.editor.vditor.wysiwyg.afterRenderTimeoutId)
+  t.baseline = null
+}
 function project(t, text, clearStack = true) {
+  invalidateDocumentView(t)
   t.inline?.finish()
   clearTimeout(t.previewTimer)
-  t.pristineReading = false
-  if (text === t.raw && t.editor.getValue() === t.baseline) return
+  if (
+    !t.previewPending &&
+    text === t.raw &&
+    (t.pristinePreview || richMarkdown(t) === t.baseline)
+  )
+    return
+  if (t.previewPending) inkDiagrams.prepare(text)
+  t.previewPending = false
   t.undoProjection = null
-  t.editor.setValue(text, clearStack)
-  if (restoreParagraphGaps(t.body, text) && clearStack) t.editor.clearStack()
+  t.editor.setValue(text, clearStack && !t.pristinePreview)
+  const gaps = restoreParagraphGaps(t.body, text)
   t.raw = text
-  t.baseline = t.editor.getValue()
+  if (t.pristinePreview) deferPreviewUndo(t)
+  else {
+    if (gaps && clearStack) t.editor.clearStack()
+    t.baseline = richMarkdown(t)
+  }
   t.serialized = null
   updateImages(t)
 }
@@ -155,13 +172,17 @@ function reflectMode(t) {
 }
 function virtualReading(t) {
   readingLayout.dispose(t)
+  // A background reload has no useful line boxes. Measure once the pane
+  // is visible again, before restoring its saved scroll position.
+  t.pendingMeasure = t.reading && t !== current
+  if (t.pendingMeasure) return
   t.virtualReading = !!(t.reading && t.body?.childElementCount > 300)
+  t.body?.classList.toggle('virtualReading', t.virtualReading)
   const start = performance.now()
   const text = t.virtualReading ? t.body.innerText : ''
   t.readingCount = t.virtualReading ? characterCount(text) : null
-  if (t.virtualReading)
+  if (t.reading && t.body)
     readingLayout.mount(t, text.length, performance.now() - start)
-  t.body?.classList.toggle('virtualReading', t.virtualReading)
 }
 function setMode(t, mode, focus = true) {
   if (!hasDocument(t) || t.composing || !modes.includes(mode)) return
@@ -172,15 +193,16 @@ function setMode(t, mode, focus = true) {
   const keepFind = t === current && !findBar.hidden
   if (keepFind) hideFind()
   const text = documentValue(t)
-  if (t.pristineReading && mode !== 'reading') {
-    t.pristineReading = false
-    t.baseline = t.editor.getValue()
-  }
   const wasSource = usesSource(t)
   // Retain the exact anchor even when the shorter pane had to clamp its
   // scroll offset, or a tall diagram maps to only a few source pixels.
-  let position = t.position
-  if (position == null || alignedTops.get(t.scroll) !== t.scroll.scrollTop) {
+  t.followPreview = null
+  const opening = t.initializing && mode === 'reading'
+  let position = opening ? 'start' : t.position
+  if (
+    !opening &&
+    (position == null || alignedTops.get(t.scroll) !== t.scroll.scrollTop)
+  ) {
     if (!wasSource && t.scroll.scrollTop > 0) indexPreview(t, text, false)
     position = readPosition(t, t.scroll)
   }
@@ -189,10 +211,11 @@ function setMode(t, mode, focus = true) {
   if (mode !== 'source' && wasSource) project(t, text)
   clearTimeout(t.previewTimer)
   t.previewTimer = 0
+  invalidateDocumentView(t)
   t.mode = mode
   t.reading = mode === 'reading'
   t.pane.dataset.mode = mode
-  virtualReading(t)
+  if (!t.reading) virtualReading(t)
   t.scroll = usesSource(t) ? t.sourceView.scroll : t.body
   const readonly = mode !== 'edit'
   if (readonly) {
@@ -200,19 +223,24 @@ function setMode(t, mode, focus = true) {
     t.editor.disabled()
   } else {
     t.editor.enable()
-    if (t.deferInitialUndo) {
-      delete t.deferInitialUndo
-      // Source edits may already have established a baseline via project().
+    if (t.pristinePreview) {
+      t.pristinePreview = false
+      t.baseline = richMarkdown(t)
       if (!t.editor.vditor.undo.wysiwyg.undoStack.length) t.editor.clearStack()
     }
   }
   t.node.classList.toggle('readonly', readonly)
   t.body.tabIndex = 0
   t.body.setAttribute('aria-readonly', String(readonly))
+  if (t === current) reflectMode(t)
+  if (t.reading) virtualReading(t)
   if (t === current) {
-    reflectMode(t)
-    count()
-    renderNav()
+    // Reading innerText forces layout. On first mount let the pane and
+    // outline finish changing before the frame that paints their count.
+    // Virtual reading already collected it while measuring the document.
+    if (opening && !t.virtualReading) deferView(t, 'count', count)
+    else count()
+    renderDocumentNav()
     if (focus) {
       if (usesSource(t)) t.sourceView.focus()
       else t.body.focus({ preventScroll: true })
@@ -220,11 +248,16 @@ function setMode(t, mode, focus = true) {
         notice(modeNames[modes.indexOf(mode)])
     }
   }
-  if (mode !== 'source' && !(t.virtualReading && position === 'start'))
+  if (mode !== 'source' && !(t.reading && position === 'start'))
     indexPreview(t, text)
   else t.landmarks = null
   t.position = position
   if (usesSource(t)) t.sourceView.refresh()
+  protectReadingAnchor(t)
+  if (opening) {
+    t.position = null
+    return
+  }
   alignPosition(t)
   if (usesSource(t)) settlePosition(t)
   else queueAlignment(t)
@@ -249,8 +282,13 @@ modeButtons.forEach(
 
 function sourceHeadings(t) {
   if (t.language) return []
-  const text = t.sourceView.text(),
-    tokens = []
+  return markdownHeadings(t.sourceView.text()).map((h) => ({
+    ...h,
+    scrollIntoView: () => t.sourceView.goto(h.line),
+  }))
+}
+function markdownHeadings(text) {
+  const tokens = []
   tableParser.block.parse(text, tableParser, {}, tokens)
   const hs = []
   for (let i = 0; i < tokens.length; i++) {
@@ -260,7 +298,6 @@ function sourceHeadings(t) {
         tagName: token.tag.toUpperCase(),
         textContent: tokens[i + 1].content,
         line: token.map[0] + 1,
-        scrollIntoView: () => t.sourceView.goto(token.map[0] + 1),
       })
   }
   return hs

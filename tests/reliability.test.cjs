@@ -9,7 +9,33 @@ const storage = {
   encryptString: (s) => Buffer.from(s),
   decryptString: (b) => b.toString(),
 }
-const dir = fs.mkdtempSync(path.resolve('dist/temp/reliability-'))
+const dir = require('../scripts/dev-temp.cjs')('reliability-')
+function checkProfile() {
+  const select = require('../src/profile.cjs')
+  const appDir = path.join(dir, 'app')
+  const local = path.join(appDir, 'data')
+  const prior = path.join(dir, 'old', 'InkLeaf')
+  const marker = path.join(local, '.inkleaf-profile')
+  fs.mkdirSync(local, { recursive: true })
+  fs.mkdirSync(path.dirname(prior))
+  assert.equal(select(appDir, prior, []), prior)
+  fs.writeFileSync(marker, 'InkLeaf/1|another-account', 'utf16le')
+  assert.equal(select(appDir, prior, []), prior)
+  fs.writeFileSync(marker, 'InkLeaf/1|' + prior, 'utf16le')
+  assert.equal(select(appDir, prior, []), local)
+  assert.equal(select(appDir, prior, ['--user-data-dir=x']), prior)
+  assert.equal(select(appDir, prior, ['--user-data-dir', 'x']), prior)
+  if (process.platform === 'win32') {
+    fs.symlinkSync(local, prior, 'junction')
+    assert.equal(select(appDir, prior, []), prior)
+    fs.unlinkSync(prior)
+    fs.renameSync(local, prior)
+    fs.symlinkSync(prior, local, 'junction')
+    assert.equal(select(appDir, prior, []), prior)
+    fs.unlinkSync(local)
+  }
+}
+checkProfile()
 const p = path.join(dir, 'test.txt'),
   q = path.join(dir, 'other.txt')
 const notes = () =>
@@ -183,6 +209,26 @@ async function run() {
   assert.ok((await cold.list(p, 'other'))[0].unavailable)
   store.drop(snapshot)
   assert.ok(!fs.existsSync(path.join(backup, snapshot + '.info')))
+  const auto = store.put(p, 'before')
+  const settings = store.configure()
+  store.configure({ ...settings, enabled: false })
+  assert.equal(store.put(p, 'auto disabled'), undefined)
+  const prepared = store.reviewBaseline(p, 'before')
+  assert.equal(prepared.source, 'Agent 基线')
+  assert.notEqual(prepared.baselineId, auto)
+  assert.deepEqual(
+    (await store.list(p, 'after')).map((r) => [r.id, r.manual]),
+    [[prepared.baselineId, true]],
+  )
+  const verify = () => store.reviewBaseline(p, 'before', prepared.baselineId)
+  store.configure({ ...settings, exclude: dir })
+  assert.throws(verify, /排除/)
+  store.configure(settings)
+  assert.equal(verify().verified, true)
+  const record = path.join(backup, prepared.baselineId)
+  fs.writeFileSync(record, JSON.stringify({ p, text: 'stale' }))
+  assert.throws(verify, /不符/)
+  store.drop(prepared.baselineId)
   const publish = require('../src/export-files.cjs')
   await assert.rejects(
     publish(p)([p, p + '-2'], (i) => {

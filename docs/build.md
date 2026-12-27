@@ -9,6 +9,12 @@ npm ci
 npm start
 ```
 
+## 开发与测试临时目录
+
+开发启动、打包工具和自动化测试默认使用仓库内的 `dist/temp/runtime/` 存放临时文件。若要换盘，在仓库根目录创建 `.qa/temp-dir.txt`，用 UTF-8 写入一行本机绝对路径。该文件已被 Git 忽略。需要临时覆盖时，在启动命令的终端设置 `INKLEAF_TEMP_DIR`，其优先级高于文件配置。
+
+只调整当前开发进程及子进程的 `TEMP`、`TMP` 和 `TMPDIR`。不会更改 Windows 全局设置、已安装应用的用户数据、npm 共享缓存或正式安装包目录。测试进程正常通过后，自动清理自己创建的临时工作目录。构建中间产物、截图和回归记录仍在 `dist/temp/`。
+
 ## 项目布局
 
 | 路径 | 内容 |
@@ -26,20 +32,22 @@ npm start
 
 ## 验证与分发
 
-在 PowerShell 中清除遗留的 `INK_BIN`。运行 `npm test` 执行完整源码回归，也可用 `npm test -- text general` 选择受影响的组。用 `npm test -- --list` 列出可用组，重复组只执行一次。每组独立计时，失败立即停止。
+在 PowerShell 中清除遗留的 `INK_BIN` 和 `ELECTRON_OVERRIDE_DIST_PATH`。先用 `npm run test:plan` 查看变更范围，按目的选择一个命令。
 
-```powershell
-Remove-Item Env:INK_BIN -ErrorAction SilentlyContinue
-npm test
-npm run dist
-npm run test:packed
-```
+| 目的 | 命令 |
+| --- | --- |
+| 日常回归 | `npm run test:quick` |
+| 生成本地安装包并验证受影响功能 | `npm run test:local` |
+| 常规发布前完整业务回归 | `npm run test:release` |
+| Electron、构建规则变更或要求双轮完整验证 | `npm run test:deep` |
 
-打包专项直接使用本轮解包后的程序。追加本次变更相关组，例如 `npm run test:packed -- modes`。变更 Electron 或打包规则时改用 `npm run test:packed -- all`。详见[测试约定](../tests/AGENTS.md)。
+日常与本地流程默认比较 HEAD 和工作区，可用 `-- --base v1.5.5` 指定其他起点。发布与深度流程始终覆盖全部业务组，包括全新依赖安装、检查和审计。测试完成后查看 `dist/temp/tests/` 下对应的 JSON。遇到可解释的环境中断，输入和产物未变时可用原命令加 `-- --resume` 续跑。详细范围见[测试约定](../tests/AGENTS.md)。
+
+也可使用 `npm test` 单独执行完整源码回归，用 `npm test -- text general` 手动选组，或用 `npm run test:packed` 验证已有解包程序。
 
 启动、源码测试和打包会运行 `scripts/dist/prepare.cjs`，复制字体、渲染依赖并生成源码编辑器脚本。源码测试自动运行知识库结构校验，单独检查可执行 `npm run check:knowledge`。打包回归跳过源码准备。升级 Vditor 时需重新确认 Mermaid strict 模式与渲染测试。
 
-打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包时，离线资源写入 `dist/temp/vendor/`，在应用内仍使用 `src/vendor/`。打包完成后，`checksum.cjs` 将安装包从 `dist/temp/` 移至 `dist/` 根目录，并生成 `dist/SHA256SUMS.txt`。
+打包配置见 `scripts/dist/electron-builder.cjs`。`after-pack.cjs` 写入图标与版本信息，`installer.nsh` 注册当前用户的文件打开方式并在卸载时清理。打包时，离线资源写入 `dist/temp/vendor/`，在应用内仍使用 `src/vendor/`。单独执行 `npm run dist` 会自动调用 `checksum.cjs` 将安装包移至 `dist/` 根目录并生成 `dist/SHA256SUMS.txt`。分层验证把安装包留在 `dist/temp/`，校验当前 ASAR、离线资源、许可、终端、更新配置和安装包摘要。仅在正式发行时，验证通过后立即运行一次 `npm run postdist` 转入分发目录。不要重新构建。
 
 分发安装包时附上同一次构建的校验文件。免安装运行时需保留完整的 `dist/temp/win-unpacked/` 目录。当前流程不执行数字签名，也不自动上传产物。
 
@@ -53,13 +61,7 @@ npm run test:packed
 
 ## 构建依赖检查
 
-更新打包工具后，先执行以下检查，再按上面的步骤验证源码版和打包版。
-
-```powershell
-npm ci
-npm ls --all
-npm audit
-```
+更新打包工具后执行 `npm run test:deep`。流程已包含 `npm ci`、`npm ls --all` 和 `npm audit`，审计只需执行一次。
 
 当前 electron-builder 26.18.1 的部分传递依赖仍要求存在安全公告的旧版本。package.json 的 overrides 为打包工具指定了修复版本，涉及 ASAR、Universal、semver、minimatch、tar 和 temp 使用的 rimraf。升级 electron-builder 时逐项检查能否移除这些约束，并同步更新锁文件。
 

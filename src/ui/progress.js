@@ -29,19 +29,56 @@ function visibleReadingText(node, virtual) {
     return true
   return node.checkVisibility({ visibilityProperty: true })
 }
-function renderedProgress(body) {
+// A diagram, formula or highlighted block can finish well after first paint.
+// Preserve the visible runs in its unchanged neighbours while that happens.
+function progressRuns(root, virtual) {
+  const runs = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node = root.nodeType === Node.TEXT_NODE ? root : walker.nextNode()
+  for (; node; node = walker.nextNode()) {
+    const parent = node.parentElement
+    if (parent.localName === 'style' || parent.localName === 'script') continue
+    const size = characterCount(node.data)
+    if (size && visibleReadingText(parent, virtual)) runs.push(node, size)
+  }
+  return runs
+}
+// In a long document keep a single prefix per plain block. The same
+// visibility exclusions as visibleReadingText apply to all its children.
+// Complex blocks still need their individual text runs (e.g. hidden code).
+function progressBlock(block, virtual) {
+  if (
+    virtual &&
+    block.nodeType === Node.ELEMENT_NODE &&
+    block.matches('p,ul,ol,blockquote,pre') &&
+    !block.matches(
+      '[hidden],.chapterHidden,[style],.vditor-wysiwyg__block,.katex',
+    ) &&
+    !block.querySelector(
+      'style,script,[hidden],.chapterHidden,[style],.vditor-wysiwyg__block,.katex,svg',
+    )
+  ) {
+    const size = characterCount(block.textContent)
+    return size ? [block, size] : []
+  }
+  return progressRuns(block, virtual)
+}
+function renderedProgress(body, t, parts) {
   const virtual = body.classList.contains('virtualReading')
-  // Parallel arrays avoid a per-text-node wrapper for long documents.
   const nodes = [],
     starts = []
   let count = 0
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-  for (let node; (node = walker.nextNode()); ) {
-    const size = characterCount(node.data)
-    if (!size || !visibleReadingText(node.parentElement, virtual)) continue
-    nodes.push(node)
-    starts.push(count)
-    count += size
+  for (const block of virtual || parts ? body.childNodes : [body]) {
+    let runs = parts?.get(block)
+    if (!runs) {
+      runs = progressBlock(block, virtual)
+      parts?.set(block, runs)
+    }
+    for (let i = 0; i < runs.length; i += 2) {
+      nodes.push(runs[i])
+      starts.push(count)
+      count += runs[i + 1]
+    }
   }
   // Search text runs first, then the wrapped line within a long paragraph.
   // A tall image or a gap between paragraphs contributes no characters.
@@ -70,20 +107,44 @@ function renderedProgress(body) {
     }
     return lo
   }
+  let boundary, runs
+  function inside(block, bottom) {
+    if (block.getBoundingClientRect().top > bottom) return 0
+    if (boundary !== block) {
+      boundary = block
+      runs = progressRuns(block, true)
+    }
+    const at = firstBelow(runs.length / 2, (i) => {
+      const node = runs[2 * i]
+      return visible(node, node.length - 1, bottom)
+    })
+    let offset = 0
+    for (let i = 0; i < at; i++) offset += runs[2 * i + 1]
+    const node = runs[2 * at]
+    return offset + (node ? partial(node, bottom) : 0)
+  }
+  function partial(node, bottom) {
+    const end = firstBelow(node.length, (i) => visible(node, i, bottom))
+    return characterCount(node.data.slice(0, end))
+  }
   return {
-    total: body.classList.contains('virtualReading')
-      ? count
-      : characterCount(body.innerText),
+    total: virtual ? count : renderedCount(t),
     before({ bottom }) {
       const index = firstBelow(nodes.length, (i) => {
         const node = nodes[i]
+        if (node.nodeType === Node.ELEMENT_NODE)
+          return node.getBoundingClientRect().bottom <= bottom
         return visible(node, node.length - 1, bottom)
       })
       if (index === nodes.length) return count
       const node = nodes[index],
         start = starts[index]
-      const end = firstBelow(node.length, (i) => visible(node, i, bottom))
-      return start + characterCount(node.data.slice(0, end))
+      return (
+        start +
+        (node.nodeType === Node.ELEMENT_NODE
+          ? inside(node, bottom)
+          : partial(node, bottom))
+      )
     },
   }
 }
@@ -100,10 +161,16 @@ function outlineProgress(t, section) {
   const source = usesSource(t)
   const format = new Intl.NumberFormat('zh-CN').format
   let frame, index
+  let parts =
+    t.reading && !source && pane.querySelector('.vditor-wysiwyg__preview')
+      ? new WeakMap()
+      : null
   function draw() {
     frame = 0
     if (!label.isConnected || !label.offsetWidth || !pane.clientHeight) return
-    index ??= source ? sourceProgress(t.sourceView) : renderedProgress(pane)
+    index ??= t.progressIndex ??= source
+      ? sourceProgress(t.sourceView)
+      : renderedProgress(pane, t, parts)
     const { total } = index
     const end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
     const n = end
@@ -145,8 +212,19 @@ function outlineProgress(t, section) {
   typography.observe(document.documentElement, {
     attributeFilter: ['style', 'class'],
   })
-  const changes = new MutationObserver(() => {
-    index = null
+  const changes = new MutationObserver((records) => {
+    if (parts) {
+      for (const { target } of records) {
+        const block = readingLayout.block(t, target)
+        if (block) parts.delete(block)
+        else {
+          parts = new WeakMap()
+          break
+        }
+      }
+    }
+    t.progressIndex = index = null
+    t.renderedCount = null
     queue()
   })
   if (source) resize.observe(t.sourceBox.querySelector('.cm-content'))
@@ -161,7 +239,7 @@ function outlineProgress(t, section) {
     pane.addEventListener('load', queue, true)
   }
   pane.addEventListener('scroll', queue)
-  queue()
+  deferView(t, 'progress', queue)
   return () => {
     cancelAnimationFrame(frame)
     resize.disconnect()

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const store = require('../src/session-store.cjs')
-const root = fs.mkdtempSync(path.resolve('dist/temp/draft-test-'))
+const root = require('../scripts/dev-temp.cjs')('draft-test-')
 const state = path.join(root, 'session.json')
 const file = (id) => path.join(root, 'drafts', id + '.draft')
 const original = {

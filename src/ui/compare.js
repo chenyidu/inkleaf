@@ -738,16 +738,16 @@ function showHistory(t, r) {
     updateImages({ body: r.body, id: t.id })
     if (r.body.querySelector('.language-math'))
       Vditor.mathRender(r.body, { cdn, math: { engine: 'KaTeX' } })
-    if (r.body.querySelector('.language-mermaid'))
-      Vditor.mermaidRender(r.body, cdn, dark() ? 'dark' : 'classic')
   }
+  if (r.body.querySelector('.language-mermaid'))
+    Vditor.mermaidRender(r.body, cdn, dark() ? 'dark' : 'classic')
   return r.body
 }
 // One scroll container keeps both columns aligned even across inserted lines and wraps.
 function showSplit(r, host = surface) {
   const header = el('div', host, 'pairHeading')
   el('strong', header, '', '查看 · ' + r.viewLabel).title = viewSelect.title
-  el('strong', header, '', '对比 · ' + r.label).title = baseSelect.title
+  el('strong', header, 'pairBase', '对比 · ' + r.label).title = baseSelect.title
   const rows = el('div', host, 'pairRows')
   rows.tabIndex = 0
   const offsets = { view: 0, base: 0 }
@@ -840,6 +840,7 @@ let mountedReview
 function unmountReview() {
   if (mountedReview) {
     const prev = mountedReview
+    if (prev.body) inkDiagrams.release(prev.body)
     if (observed)
       prev[surface.classList.contains('sideBySide') ? 'splitTop' : 'viewTop'] =
         observed.scrollTop
@@ -879,6 +880,7 @@ function syncReview(t) {
   closeNote()
   resizeReview.disconnect()
   observed?.removeEventListener('scroll', scheduleLayout)
+  observed?.removeEventListener('scroll', highlight)
   for (const key of ['reviewAdded', 'reviewChanged']) CSS.highlights.delete(key)
   $('#diffRail').replaceChildren()
   margin.replaceChildren()
@@ -937,6 +939,12 @@ function syncReview(t) {
     observed = r.split ? showSplit(r) : showHistory(t, r)
     if (!r.split) observed.scrollTop = r.viewTop || 0
   } else observed = t.scroll
+  // The editor already listens to its own scroller. Snapshots and split
+  // views have a separate one even when no differences are displayed.
+  if (!r.busy && !t.language) {
+    if (observed !== t.scroll) observed.addEventListener('scroll', highlight)
+    if (!panel) outline()
+  }
   statusReview()
   if (!r.busy) {
     reviewRail(t, r)

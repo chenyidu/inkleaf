@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-mode-'))
+const temp = require('../scripts/dev-temp.cjs')('ink-mode-')
 const file = path.join(temp, '原文.md')
 const source =
   '# 第一章  \n\n\n正文 **加粗**  \n下一行\n\n|格式| 内容  |\n|---|---------|\n| 甲 |乙|\n\n## 代码\n\n```js\nconst foo = 123\n```\n\n## 结束'
@@ -251,6 +251,11 @@ async function stop() {
   ].join('\n\n')
   fs.writeFileSync(mixed, content)
   await p.evaluate((file) => openFiles([file]), mixed)
+  // This diagram starts more than a viewport beyond the fold. Bring it
+  // into the reading area before asserting the rendered geometry.
+  await p.evaluate(() =>
+    current.body.querySelector('[data-type="code-block"]').scrollIntoView(),
+  )
   await p.waitForFunction(
     () =>
       current.body.querySelector('[data-type="code-block"] svg') &&
@@ -409,6 +414,91 @@ async function stop() {
       '阅读位置 ' + text.length + ' / ' + text.length + ' 字\n剩余 0 字',
     )
   }
+
+  // Opening source must not parse an invisible preview. Carry *live* source
+  // (including its blank lines and table spelling) into the first projection.
+  const rawFile = path.join(temp, 'raw-first.md')
+  fs.writeFileSync(rawFile, bytes(source))
+  await p.evaluate((path) => openFiles([{ path, mode: 'source' }]), rawFile)
+  assert.equal(await text(), source)
+  assert.ok(
+    await p.evaluate(
+      () => current.previewPending && !current.body.querySelector('table, h1'),
+    ),
+  )
+  await p.locator('.docPane:not([hidden]) .cm-content').click()
+  await p.keyboard.press('Control+End')
+  await p.keyboard.insertText('更新')
+  const live = source + '更新'
+  for (const m of ['split', 'reading', 'source', 'reading', 'edit']) {
+    await p.evaluate((m) => setMode(current, m, false), m)
+    assert.equal(await text(), live)
+    assert.ok(
+      await p.evaluate(
+        () =>
+          !current.previewPending &&
+          current.body.querySelector('table') &&
+          current.body.textContent.includes('结束更新'),
+      ),
+    )
+  }
+  await p.keyboard.press('Control+s')
+  await p.waitForFunction(() => !current.saving && !current.dirty)
+  assert.equal(fs.readFileSync(rawFile, 'utf8'), bytes(live))
+
+  // Replacing a source-only file on disk must not regenerate its hidden
+  // projection. The next preview still uses the new bytes.
+  await p.evaluate(() => setMode(current, 'source', false))
+  const changed = source + '外部新版'
+  fs.writeFileSync(rawFile, bytes(changed))
+  await p.waitForFunction(
+    (s) => !current.reloading && documentValue(current) === s,
+    changed,
+  )
+  assert.ok(
+    await p.evaluate(
+      () =>
+        current.previewPending &&
+        !current.body.textContent.includes('外部新版'),
+    ),
+  )
+  for (const mode of ['reading', 'split', 'edit']) {
+    await p.evaluate((mode) => setMode(current, mode, false), mode)
+    assert.ok(
+      await p.evaluate(
+        () =>
+          !current.previewPending &&
+          current.body.textContent.includes('外部新版'),
+      ),
+    )
+    assert.equal(await text(), changed)
+  }
+  assert.equal(fs.readFileSync(rawFile, 'utf8'), bytes(changed))
+
+  // A synchronous read in the very same task as a DOM mutation cannot use a
+  // cached version. Also replace a node with identical text to catch stale ranges.
+  const immediate = path.join(temp, 'immediate.md')
+  fs.writeFileSync(immediate, '[链接](one.md)\n')
+  await p.evaluate((file) => openFiles([file]), immediate)
+  await p.evaluate(async () => {
+    const t = current
+    const a = t.body.querySelector('a')
+    if (!documentValue(t).includes('one.md')) throw Error('missing original')
+    a.setAttribute('href', 'two.md')
+    if (!documentValue(t).includes('two.md')) throw Error('stale attribute')
+    a.firstChild.data = '正文'
+    const text = documentValue(t)
+    if (!text.includes('正文')) throw Error('stale characters')
+    getSelection().collapse(a.firstChild, 1)
+    const before = languageCaret(t, text)
+    a.replaceChildren(document.createTextNode('正文'))
+    getSelection().collapse(a.firstChild, 1)
+    const after = languageCaret(t, text)
+    if (!before?.head || before.head !== after?.head) throw Error('stale caret')
+    a.firstChild.data = '新内容'
+    await save(t)
+  })
+  assert.match(fs.readFileSync(immediate, 'utf8'), /\[新内容\]\(two\.md\)/)
 
   assert(!errors.length)
   console.log('PASS themes and four modes')

@@ -174,6 +174,22 @@ const studio = (() => {
     if (t.mode !== old) setMode(t, old, false)
     dirty(t)
   }
+  function versionTime(time) {
+    const d = new Date(time),
+      pad = (n) => String(n).padStart(2, '0')
+    return (
+      (d.getFullYear() === new Date().getFullYear()
+        ? ''
+        : d.getFullYear() + '-') +
+      pad(d.getMonth() + 1) +
+      '-' +
+      pad(d.getDate()) +
+      ' ' +
+      pad(d.getHours()) +
+      ':' +
+      pad(d.getMinutes())
+    )
+  }
   async function baselines(t, live) {
     const file = t.path
     let error = ''
@@ -227,19 +243,7 @@ const studio = (() => {
       }
     }
     for (const r of history.sort((a, b) => b.time - a.time)) {
-      const d = new Date(r.time),
-        pad = (n) => String(n).padStart(2, '0')
-      const when =
-        (d.getFullYear() === new Date().getFullYear()
-          ? ''
-          : d.getFullYear() + '-') +
-        pad(d.getMonth() + 1) +
-        '-' +
-        pad(d.getDate()) +
-        ' ' +
-        pad(d.getHours()) +
-        ':' +
-        pad(d.getMinutes())
+      const when = versionTime(r.time)
       items.push([
         r.id,
         [when, r.source, r.description].filter(Boolean).join(' · '),
@@ -616,6 +620,7 @@ const studio = (() => {
   }
   return {
     baselines,
+    versionTime,
     confirmRemoval,
     backupPolicy,
     scheduleBackup,

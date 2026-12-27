@@ -2,6 +2,16 @@
   height: 100%;
   min-width: 0;
 }
+/* Preserve recent reading layouts without leaving a second interactive pane. */
+#work .docPane[hidden][data-retained][data-mode='reading'] {
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  content-visibility: hidden;
+  pointer-events: none;
+  interactivity: inert;
+}
 .docPane[data-mode='split'] {
   display: grid;
   grid-template-rows: minmax(0, 1fr);

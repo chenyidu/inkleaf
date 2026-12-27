@@ -1,11 +1,10 @@
+const waitForResult = require('./wait-for-result.cjs')
 const fs = require('node:fs'),
   path = require('node:path'),
   { _electron } = require('playwright-core'),
   assert = require('node:assert/strict')
 ;(async () => {
-  const root = fs.mkdtempSync(
-      path.join(require('node:os').tmpdir(), 'ink-work-'),
-    ),
+  const root = require('../scripts/dev-temp.cjs')('ink-work-'),
     dir = path.join(root, 'docs')
   fs.mkdirSync(dir)
   const file = path.join(dir, '文章.md'),
@@ -384,7 +383,7 @@ const fs = require('node:fs'),
     })
     await p.evaluate(() => call('exportDoc', 'html', 'cancel.md', 'cancel'))
     assert.equal(await app.evaluate(() => global.revealed.length), 4)
-    await p.waitForFunction(async () => {
+    await waitForResult(p, async () => {
       const records = await call('recoveries', true)
       return records.length === 1 && records[0].text === documentValue(current)
     })
@@ -593,7 +592,8 @@ const fs = require('node:fs'),
     // Saving and creating a snapshot run on independent timers.
     await again.waitForFunction(() => !current.dirty && !current.saving)
     assert.equal(fs.readFileSync(demo, 'utf8'), 'D')
-    await again.waitForFunction(
+    await waitForResult(
+      again,
       async () => {
         const rows = await call(
           'snapshots',

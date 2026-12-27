@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="../vendor/fonts/fonts.css" />
+    <link rel="stylesheet" href="diagram.css" />
+    <script defer src="../vendor/vditor/dist/js/mermaid/mermaid.min.js"></script>
+    <script defer src="diagram-layout.js"></script>
+  </head>
+  <!-- A detached view has no viewport width. Gantt reads its parent's offsetWidth. -->
+  <body style="margin: 0; width: 1200px"></body>
+</html>

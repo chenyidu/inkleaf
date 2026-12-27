@@ -1,11 +1,10 @@
+const waitForResult = require('./wait-for-result.cjs')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
-const root = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-review-'),
-)
+const root = require('../scripts/dev-temp.cjs')('ink-review-')
 const file = path.join(root, '示例.md'),
   profile = path.join(root, 'data')
 const original = '# 示例\n\n现在这是旧描述。\n\n旧描述！'
@@ -30,6 +29,186 @@ assert.throws(
     }),
   /重叠/,
 )
+async function compareReplies(p, tool) {
+  const doc = path.join(root, '对比批注.md')
+  const latest = '# 评审\n\n当前段落'
+  fs.writeFileSync(doc, latest)
+  await p.evaluate((f) => openFiles([f]), doc)
+  const revision = await p.evaluate(() =>
+    call('snapshot', current.path, '# 评审\n\n历史段落', '原稿'),
+  )
+  await p.evaluate((id) => compare(id), revision)
+  await p.waitForSelector('#reviewSplit:enabled')
+  const annotate = async (quote, answer) => {
+    assert.equal(
+      await p.evaluate(() => readingNotes.selection()?.item.text),
+      quote,
+    )
+    await p.keyboard.press('Control+Alt+m')
+    assert.equal(await p.textContent('.noteEditor blockquote'), quote)
+    await p.fill('.noteEditor textarea', answer)
+    await p.keyboard.press('Control+Enter')
+    await waitForResult(
+      p,
+      async (text) =>
+        (await current.aiNotes)?.some((item) => item.answer === text),
+      answer,
+    )
+    await p.waitForSelector('.noteEditor', { state: 'hidden' })
+  }
+  await p.evaluate(() => {
+    current.body.focus()
+    const text = current.body.querySelector('p').firstChild
+    getSelection().setBaseAndExtent(text, 0, text, text.length)
+  })
+  await annotate('当前段落', '为何变更？')
+  const first = await tool('list_comments')
+  assert.equal(first.comments.length, 1)
+  assert.equal(first.comments[0].at, latest.indexOf('当前段落'))
+  assert.equal((await tool('get_active_document')).snapshot, first.snapshot)
+  const request = {
+    snapshot: first.snapshot,
+    reviews: [{ id: first.comments[0].id, reply: '为澄清含义。' }],
+  }
+  assert.equal((await tool('submit_batch_review', request)).received, 1)
+  await tool('submit_batch_review', request, true)
+  await p.hover('.aiNoteMark:visible')
+  await p.waitForSelector('.noteReply:has-text("为澄清含义。")')
+  await p.getByText('标记为已解决', { exact: true }).click()
+  await p.keyboard.press('Escape')
+  const resolved = await tool('list_comments')
+  assert.equal(resolved.comments[0].awaitingChange, true)
+  assert.match(
+    await tool(
+      'create_review_baseline',
+      {
+        snapshot: resolved.snapshot,
+        commentIds: [first.comments[0].id],
+      },
+      true,
+    ),
+    /退出.*对比/,
+  )
+  assert.match(
+    await tool(
+      'apply_resolved',
+      {
+        snapshot: resolved.snapshot,
+        reviews: [
+          {
+            id: first.comments[0].id,
+            reply: '已改',
+            edits: [{ before: '当前段落', after: '新段落' }],
+          },
+        ],
+      },
+      true,
+    ),
+    /退出.*对比/,
+  )
+  await p.click('#reviewSplit')
+  await p.evaluate(() => {
+    const pre = document.querySelector('.pairRow.delta pre[data-side=base]')
+    pre.closest('.pairRows').focus()
+    getSelection().selectAllChildren(pre)
+  })
+  await annotate('历史段落', '旧文如何理解？')
+  const scoped = await tool('list_comments', {
+    scope: 'current',
+    query: '旧文',
+  })
+  const { documentId } = scoped.comments[0]
+  const history = await tool('list_comments')
+  const item = history.comments.find((n) => n.quote === '历史段落')
+  assert.equal(item.at, -1)
+  assert.match(item.comment, /^\[历史版本 · .+\] 旧文如何理解？$/)
+  assert.equal(
+    (await tool('list_comments', { documentId })).snapshot,
+    history.snapshot,
+  )
+  const { snapshot } = history
+  assert.equal(await tool('get_document', { snapshot }), latest)
+  assert.equal(
+    (
+      await tool('submit_batch_review', {
+        snapshot,
+        reviews: [{ id: item.id, reply: '旧文沿用先前的定义。' }],
+      })
+    ).received,
+    1,
+  )
+  assert.ok(await p.isChecked('#reviewSplit'))
+  assert.equal(await p.inputValue('#base'), revision)
+  await p.click('.restoreHunk')
+  await p.waitForFunction(() => pendingRestore(current) && !current.review.busy)
+  assert.match(await tool('list_comments', {}, true), /确认或撤销/)
+  assert.match(await tool('list_comments', { documentId }, true), /确认或撤销/)
+  await p.click('#undoAll')
+  await p.waitForFunction(
+    () => !pendingRestore(current) && !current.review.busy,
+  )
+  await p.selectOption('#viewVersion', revision)
+  await p.waitForFunction(
+    (id) => !current.review.busy && current.review.view === id,
+    revision,
+  )
+  await p.hover('.aiNoteMark:visible')
+  await p.getByText('重新审阅', { exact: true }).click()
+  const again = await tool('list_comments', { documentId })
+  assert.equal(
+    again.comments.find((n) => n.id === item.id).discussion[0].text,
+    '旧文沿用先前的定义。',
+  )
+  assert.equal(
+    (
+      await tool('submit_batch_review', {
+        documentId,
+        snapshot: again.snapshot,
+        reviews: [{ id: item.id, reply: '补充一点。' }],
+      })
+    ).received,
+    1,
+  )
+  await p.waitForSelector('.noteReply:has-text("补充一点。")')
+  const shown = await tool('list_comments')
+  assert.deepEqual(
+    shown.comments.map((n) => n.id),
+    [first.comments[0].id],
+  )
+  assert.equal(await tool('get_document', { snapshot: shown.snapshot }), latest)
+  await tool(
+    'add_comment',
+    {
+      snapshot: shown.snapshot,
+      quote: '当前段落',
+      question: '不可新增',
+    },
+    true,
+  )
+  assert.deepEqual(
+    await p.evaluate(async () =>
+      (
+        await call('aiNotes', current.path, undefined, current.noteIdentity)
+      ).map((n) => [
+        n.text,
+        n.version?.id ?? null,
+        n.replies.map((r) => r.text),
+      ]),
+    ),
+    [
+      ['当前段落', null, ['为澄清含义。']],
+      ['历史段落', revision, ['旧文沿用先前的定义。', '补充一点。']],
+    ],
+  )
+  assert.equal(
+    await p.evaluate(() => current.review.viewText),
+    '# 评审\n\n历史段落',
+  )
+  assert.equal(fs.readFileSync(doc, 'utf8'), latest)
+  await p.click('#diffClose')
+  await p.waitForFunction(() => !current.review)
+  assert.equal((await tool('list_comments')).snapshot, shown.snapshot)
+}
 ;(async () => {
   const home = path.join(root, 'codex')
   fs.mkdirSync(home)
@@ -175,6 +354,7 @@ assert.throws(
     const skill = path.join(root, '.agents/skills/inkleaf-review/SKILL.md')
     assert.match(fs.readFileSync(skill, 'utf8'), /submit_batch_review/)
     assert.match(fs.readFileSync(skill, 'utf8'), /apply_resolved/)
+    assert.match(fs.readFileSync(skill, 'utf8'), /create_review_baseline/)
     assert.match(fs.readFileSync(config, 'utf8'), /mcp_servers.inkleaf/)
     await p.click('#done')
     await p.click('#aiToggle')
@@ -247,6 +427,7 @@ assert.throws(
         'list_comments',
         'get_document',
         'submit_batch_review',
+        'create_review_baseline',
         'apply_resolved',
       ],
     )
@@ -351,7 +532,24 @@ assert.throws(
         },
       ],
     }
+    const detachedRequest = {
+      snapshot: detached.snapshot,
+      documentId: detachedId,
+      commentIds: [patch.reviews[0].id],
+    }
+    const otherVersion = await tool('create_review_baseline', detachedRequest)
+    assert.ok(otherVersion.verified)
+    assert.equal(
+      await p.evaluate(
+        (id) => call('versionText', id),
+        otherVersion.baselineId,
+      ),
+      '旧文字\n第二行',
+    )
+    patch.baselineId = otherVersion.baselineId
+    assert.equal(fs.readFileSync(archived, 'utf8'), source)
     fs.writeFileSync(archived, source + '!')
+    await tool('create_review_baseline', detachedRequest, true)
     await tool('apply_resolved', patch, true)
     assert.equal(fs.readFileSync(archived, 'utf8'), source + '!')
     fs.writeFileSync(archived, source)
@@ -439,6 +637,11 @@ assert.throws(
     )
     await tool('submit_batch_review', { snapshot, reviews }, true)
     await tool('apply_resolved', { snapshot, reviews }, true)
+    await tool(
+      'create_review_baseline',
+      { snapshot, commentIds: [comments[0].id] },
+      true,
+    )
     assert.equal(
       (
         await tool('submit_batch_review', {
@@ -472,7 +675,40 @@ assert.throws(
     }
     const approved = await resolveAll()
     assert.equal(fs.readFileSync(file, 'utf8'), original)
-    await tool('apply_resolved', { snapshot: approved, reviews })
+    const commentIds = reviews.map((r) => r.id)
+    const prepare = { snapshot: approved, commentIds }
+    for (const ids of [[], ['unknown'], [commentIds[0], commentIds[0]]])
+      await tool(
+        'create_review_baseline',
+        { ...prepare, commentIds: ids },
+        true,
+      )
+    await tool('create_review_baseline', { snapshot, commentIds }, true)
+    const firstVersion = await tool('create_review_baseline', prepare)
+    assert.equal(firstVersion.verified, true)
+    assert.equal(firstVersion.source, 'Agent 基线')
+    assert.equal(firstVersion.reused, false)
+    assert.equal(
+      await p.evaluate(
+        (id) => call('versionText', id),
+        firstVersion.baselineId,
+      ),
+      original,
+    )
+    assert.equal((await tool('list_comments')).snapshot, approved)
+    await p.evaluate((id) => call('dropVersion', id), firstVersion.baselineId)
+    const apply = { snapshot: approved, reviews }
+    for (const baselineId of [firstVersion.baselineId, otherVersion.baselineId])
+      await tool('apply_resolved', { ...apply, baselineId }, true)
+    assert.equal(fs.readFileSync(file, 'utf8'), original)
+    assert.equal((await tool('list_comments')).snapshot, approved)
+    const { baselineId } = await tool('create_review_baseline', prepare)
+    const again = await tool('create_review_baseline', prepare)
+    assert.equal(again.baselineId, baselineId)
+    assert.equal(again.reused, true)
+    const applied = await tool('apply_resolved', { ...apply, baselineId })
+    assert.equal(applied.saved, true)
+    assert.equal(applied.baselineId, baselineId)
     await tool('apply_resolved', { snapshot: approved, reviews }, true)
     assert.equal((await tool('list_comments')).comments.length, 0)
     assert.equal(
@@ -486,6 +722,29 @@ assert.throws(
       )
     })
     assert.deepEqual(baselines, [original])
+    await p.keyboard.press('Control+d')
+    await p.waitForSelector('#base:enabled')
+    const option = p.locator('#base option[value="' + baselineId + '"]')
+    assert.equal(
+      await option.textContent(),
+      again.when + ' · ' + again.source + ' · Agent 修改前',
+    )
+    assert.ok(await option.isEnabled())
+    await p.selectOption('#base', baselineId)
+    await p.waitForFunction(
+      (id) => current.review?.revision === id && !current.review.busy,
+      baselineId,
+    )
+    assert.deepEqual(
+      await p.evaluate(() => [
+        current.review.view,
+        current.review.text,
+        current.review.viewText,
+      ]),
+      ['latest', original, fs.readFileSync(file, 'utf8')],
+    )
+    await p.keyboard.press('Control+d')
+    await p.waitForFunction(() => !current.review)
     await p.selectOption('.noteFilter', '已解决')
     assert.equal(await p.locator('.noteEntry').count(), 2)
     await p.selectOption('.noteFilter', '全部')
@@ -526,8 +785,20 @@ assert.throws(
         reply: '建议补充核对结果。',
       })),
     })
+    const finalSnapshot = await resolveAll()
+    const manualId = await p.evaluate(() =>
+      call('snapshot', current.path, documentValue(current), '我的版本'),
+    )
+    const manual = await tool('create_review_baseline', {
+      snapshot: finalSnapshot,
+      commentIds: all.comments.map((n) => n.id),
+    })
+    assert.equal(manual.source, '手动创建')
+    assert.equal(manual.reused, true)
+    assert.equal(manual.baselineId, manualId)
     await tool('apply_resolved', {
-      snapshot: await resolveAll(),
+      snapshot: finalSnapshot,
+      baselineId: manualId,
       reviews: all.comments.map((c) => ({
         id: c.id,
         reply: '整批',
@@ -537,6 +808,14 @@ assert.throws(
     await p.waitForFunction(
       () => current.savedText.split('已核对').length === 3,
     )
+    const retained = await p.evaluate(() =>
+      call('snapshots', current.path, documentValue(current)),
+    )
+    assert.equal(
+      retained.find((r) => r.id === manualId).description,
+      '我的版本',
+    )
+    assert.equal(retained.filter((r) => r.manual).length, 2)
     assert.equal(
       fs.readFileSync(file, 'utf8'),
       '# 示例\n\n现在这是第一处的新描述已核对。\n\n另一个描述已核对',
@@ -689,6 +968,7 @@ assert.throws(
     assert.equal(discarded, path.join(profile, 'discussions', '临时稿.md'))
     fs.unlinkSync(discarded)
     assert.equal((await tool('list_drafts')).length, 1)
+    await compareReplies(p, tool)
     await p.evaluate(() => settings('reviewSettings'))
     await setPart('mcp', false)
     assert(await p.isChecked('#agentService'))
@@ -706,6 +986,7 @@ assert.throws(
       async () => (await call('logSettings', 'view')).text,
     )
     assert.match(logs, /安装或更新 MCP 成功/)
+    assert.match(logs, /MCP · create_review_baseline 成功/)
     assert.match(logs, /MCP · submit_batch_review 成功 数量=2/)
     assert.match(logs, /MCP · submit_batch_review 失败/)
     assert.match(logs, /本地服务停止/)

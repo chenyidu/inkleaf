@@ -6,7 +6,7 @@ fs.mkdirSync('dist/temp', { recursive: true })
 const para =
   '正文 **测试** [链接](./0.md) ' + '内容与行内元素测试。'.repeat(8) + '\n\n'
 async function measure([build, bin]) {
-  const root = fs.mkdtempSync(path.resolve('dist/temp/jumps-'))
+  const root = require('../scripts/dev-temp.cjs')('jumps-')
   const file = path.join(root, 'long.md'),
     book = path.join(root, 'chapters.md'),
     rich = path.join(root, 'rich.md')
@@ -112,12 +112,24 @@ async function measure([build, bin]) {
         }
       }),
     )
-    await p.evaluate(async (f) => {
-      await openBook(f)
-      await waitPaint()
-    }, large)
-    await p.waitForTimeout(650)
+    await step('largeOpen', (f) => timed(() => openBook(f)), large)
+    const height = await p.evaluate(() => current.body.scrollHeight)
     r.largeStrategy = await p.evaluate(() => current.readLayout?.strategy)
+    // Compare jumps with the same set of blocks windowed on both builds.
+    // Keep idle preparation separate from the time to visible content.
+    if (r.largeStrategy === 'window') {
+      const start = performance.now()
+      await p.waitForFunction(
+        () =>
+          current.body.querySelectorAll('[data-ink-height]').length ===
+          current.readLayout.nodes.length,
+        null,
+        { timeout: 15000, polling: 100 },
+      )
+      await p.evaluate(() => waitPaint())
+      r.largeIdle = Math.round(performance.now() - start)
+      assert.equal(await p.evaluate(() => current.body.scrollHeight), height)
+    }
     await step('large', () =>
       timed(async () => {
         for (let i = 1; i <= 10; i++) {
@@ -235,7 +247,10 @@ async function measure([build, bin]) {
     console.log(JSON.stringify(r))
   } finally {
     const end = app.waitForEvent('close')
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app
+      .firstWindow()
+      .then((p) => p.evaluate(() => call('action', 'exit')))
+      .catch(() => {})
     await end
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 })
   }

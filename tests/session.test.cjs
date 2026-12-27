@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
-const root = fs.mkdtempSync(path.resolve('dist/temp/session-'))
+const root = require('../scripts/dev-temp.cjs')('session-')
 const state = path.join(root, 'session.json')
 const files = ['一.md', '二.md', '三.txt', '四.md', '五.md', '六.md'].map((n) =>
   path.join(root, n),
@@ -124,10 +124,35 @@ async function run() {
   await p.evaluate(() => closeTab(tabs[1]))
   assert.equal(await p.evaluate(() => tabs[1].draft), draft.text)
   await p.evaluate(() => hideFind())
-  await p.evaluate(() => {
-    activate(tabs[0])
-    activate(tabs[3])
+  // Clicking back to the original tab cancels the pending read.
+  await p.evaluate(async () => {
+    const selected = current
+    const click = (i) => $('#tabs').children[i].click()
+    click(0)
+    const loading = tabs[0].opening
+    if (!loading || current !== selected || !selected.pane.clientHeight)
+      throw Error('Top tab cleared the active pane before reading')
+    click(2)
+    await loading
+    if (current !== selected || !tabs[0].lazy)
+      throw Error('Canceled selection stole focus')
+    focusFileSearch()
   })
+  await p.waitForSelector('.fileResults button[title$="三.txt"]')
+  // Check the interval between a directory click and the read IPC response.
+  // A fast local read can finish before Playwright samples the next frame.
+  assert.ok(
+    await p.evaluate(async () => {
+      const visible = current
+      const row = $('.fileResults button[title$="三.txt"]')
+      row.click()
+      await Promise.resolve()
+      const held =
+        tabs[3].opening && current === visible && visible.pane.clientHeight > 0
+      await queue
+      return !!held && row.isConnected && row.classList.contains('on')
+    }),
+  )
   await p.waitForFunction(() => current.sourceView && !current.opening)
   assert.deepEqual(
     await p.evaluate(() => [
@@ -150,6 +175,34 @@ async function run() {
       return t.sourceView === v
     }),
   )
+  await p.evaluate(async () => {
+    const pending = openFiles([tabs[0].path])
+    await Promise.resolve()
+    activate(tabs[2])
+    await pending
+  })
+  assert.equal(await p.evaluate(() => current.path), files[1])
+  assert.deepEqual(await opened(), [files[1], files[2]])
+  await p.evaluate(async () => {
+    const before = current
+    const next = () =>
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      )
+    next()
+    if (current !== tabs[3]) throw Error('Expected an already loaded tab')
+    next()
+    next()
+    if (current !== tabs[3] || !tabs[5].opening)
+      throw Error('Consecutive Ctrl+Tab skipped the pending position')
+    activate(before)
+    await Promise.all([tabs[4].opening, tabs[5].opening])
+    if (current !== before || tabs[4].failure) throw Error('Stale read won')
+  })
   await p.click('.tab:has-text("四.md")')
   await p.waitForSelector('.tabLoad:has-text("文件不存在")')
   fs.writeFileSync(files[3], '已经找回')
@@ -182,6 +235,49 @@ async function run() {
   await stop()
   await start(files[5])
   assert.deepEqual(await opened(), [files[5]])
+  await stop()
+  // A first switch from a text file must keep the old pane interactive even
+  // when the local Markdown parser is still being loaded.
+  fs.writeFileSync(state, JSON.stringify({ ...initial, active: files[2] }))
+  await start()
+  await p.evaluate(async () => {
+    if (!current.sourceView || window.Lute)
+      throw Error('text startup parsed Markdown')
+    const prior = current
+    const prepare = window.prepareFirstMarkdown
+    let release, started
+    const ready = new Promise((r) => (started = r))
+    window.prepareFirstMarkdown = async (...args) => {
+      started()
+      await new Promise((r) => (release = r))
+      return prepare(...args)
+    }
+    const opening = activate(tabs[0])
+    await ready
+    await new Promise(requestAnimationFrame)
+    if (current !== prior || !prior.scroll.clientHeight || prior.pane.hidden)
+      throw Error('cold switch blank')
+    release()
+    await opening
+    window.prepareFirstMarkdown = prepare
+    if (!current.body?.querySelector('h1') || current !== tabs[0])
+      throw Error('Markdown did not open')
+  })
+  await stop()
+  fs.writeFileSync(state, JSON.stringify({ cfg: { restore: false } }))
+  await start()
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
+  }, files[1])
+  await p.click('#browse')
+  await p.waitForFunction(() => current?.body?.querySelector('h1'))
+  assert.equal(
+    await p.evaluate(
+      () => document.querySelectorAll('#vditorLuteScript').length,
+    ),
+    1,
+  )
+  assert.equal(await p.evaluate(() => current.path), files[1])
   assert.deepEqual(errors, [])
   console.log(
     'PASS lazy tabs, selection, drafts, search, caret, retry and shell priority',

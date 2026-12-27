@@ -214,6 +214,38 @@ function versions(dir, storage, onReplace, log = () => {}) {
       )
     })
   }
+  function latest(k, draft) {
+    return sorted().find(
+      (r) => !prior.has(r.id) && r.key === k && r.draft === draft,
+    )
+  }
+  // The Skill prepares one version per file. Verify the encrypted full text
+  // again just before saving, even when the summary still matches.
+  function reviewBaseline(p, text, expected) {
+    if (!p || excluded(p)) throw Error('文件位于排除范围，无法创建版本')
+    const k = historyKey(p)
+    if (!k) throw Error('文件已删除，请先保存')
+    let row = latest(k, false)
+    if (expected !== undefined && (!row?.manual || row.id !== expected))
+      throw Error('修改前版本已删除或变化，请重新审阅')
+    let record = row?.manual ? read(row.id) : null
+    const reused = record?.text === text
+    if (!reused) {
+      if (expected !== undefined)
+        throw Error('修改前版本与当前正文不符，请重新审阅')
+      const id = put(p, text, 'Agent 修改前')
+      row = rows.get(id)
+      record = read(id)
+    }
+    if (row.key !== k || record.text !== text) throw Error('无法验证修改前版本')
+    return {
+      baselineId: row.id,
+      verified: true,
+      reused,
+      time: row.time,
+      source: record.description === 'Agent 修改前' ? 'Agent 基线' : '手动创建',
+    }
+  }
   function put(p, text, description = null, draft = false, language) {
     const manual = !draft && description !== null
     if (!p || excluded(p) || typeof text !== 'string') {
@@ -228,9 +260,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
       if (manual) throw Error('文件已删除，请先保存')
       return
     }
-    const old = sorted().find(
-      (r) => !prior.has(r.id) && r.key === k && r.draft === draft,
-    )
+    const old = latest(k, draft)
     let replace = draft && old
     if (old && !draft) {
       let priorData
@@ -299,6 +329,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
     replace,
     detach,
     put,
+    reviewBaseline,
     describe,
     read,
     drop,

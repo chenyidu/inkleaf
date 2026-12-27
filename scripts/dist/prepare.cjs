@@ -1,3 +1,4 @@
+require('../dev-temp.cjs')
 const fs = require('fs')
 const path = require('node:path')
 const packaging = process.argv.includes('--package')
@@ -10,7 +11,6 @@ fs.copyFileSync(
   path.join(vendor, 'lucide.js'),
 )
 
-// Keep diagrams in strict mode, including when opening an untrusted document.
 for (const file of [
   'xterm/lib/xterm.js',
   'xterm/css/xterm.css',
@@ -22,43 +22,44 @@ for (const file of [
   )
 const bundle = path.join(vendor, 'vditor/dist/index.min.js')
 const source = fs.readFileSync(bundle, 'utf8')
-// Measure with the same bundled font used in the final SVG. Load only
-// the subsets needed by this diagram before Mermaid calculates node boxes.
-const config =
-  'securityLevel:"loose",altFontFamily:"sans-serif",fontFamily:"sans-serif"'
-const render = 'mermaid.render(n,e.textContent)'
+// Route both initial previews and Vditor's incremental edits to the same
+// scheduler. Never load Mermaid or measure its SVG in the editor document.
+const adapter =
+  /var c=o\.mermaidRenderAdapter\.getElements\(e\);[\s\S]*?(?=}},\d+:\(e,t,n\)=>)/
+const original = source.match(adapter)?.[0]
 if (
-  !source.includes(config) ||
-  !source.includes(render) ||
+  !original?.includes('mermaid.render(n,e.textContent)') ||
+  !original.endsWith('))') ||
   !source.includes('I(t,e),t.previousElementSibling.setAttribute')
 )
-  throw Error('Review Mermaid configuration after updating Vditor')
-const font = 'Noto Sans SC Variable, sans-serif'
-const renderWithFont = async (id, text) => {
-  try {
-    await document.fonts.load('16px "Noto Sans SC Variable"', text)
-  } catch {
-    // Keep diagrams available with the fallback font if a font file is missing.
-  }
-  return mermaid.render(id, text)
-}
-fs.writeFileSync(
-  bundle,
-  source
-    .replace(
-      'I(t,e),t.previousElementSibling.setAttribute',
-      'window.deferInkBlock(t,()=>I(t,e)),t.previousElementSibling.setAttribute',
-    )
-    .replace(
-      config,
-      'securityLevel:"strict",altFontFamily:"' +
-        font +
-        '",fontFamily:"' +
-        font +
-        '"',
-    )
-    .replace(render, '(' + renderWithFont.toString() + ')(n,e.textContent)'),
+  throw Error('Review Mermaid adapter after updating Vditor')
+// InkLeaf controls both paddings in style.css. Vditor measures a full
+// document twice to compute inline paddings overridden by !important.
+const padding =
+  /Z=function\(e\)\{var t=window.innerWidth<=i\.g\.MOBILE_WIDTH[\s\S]*?\},J=function/
+const layout = source.match(padding)?.[0]
+if (
+  !layout?.includes('e.toolbar.element.style.paddingLeft') ||
+  layout.length > 1050
 )
+  throw Error('Review Vditor padding calculation')
+const patched = source
+  .replace(padding, 'Z=function(){},J=function')
+  .replace(
+    'I(t,e),t.previousElementSibling.setAttribute',
+    'window.deferInkBlock(t,()=>I(t,e)),t.previousElementSibling.setAttribute',
+  )
+  .replace(
+    adapter,
+    'return window.inkDiagrams.render(o.mermaidRenderAdapter.getElements(e),n==="dark")',
+  )
+if (
+  patched.includes('mermaid.render(') ||
+  patched.includes('vditorMermaidScript')
+)
+  throw Error('Unexpected Mermaid entry in Vditor')
+fs.writeFileSync(bundle, patched)
+
 // Sequence notes spanning actors have a fixed width. Wrap before Mermaid
 // measures their height and positions the following messages.
 const drawNoteText = (group, style, draw) => {

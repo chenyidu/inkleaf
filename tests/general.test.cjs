@@ -3,9 +3,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { _electron } = require('playwright-core')
 const { language, load } = require('../src/files.cjs')
-const root = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-general-'),
-)
+const root = require('../scripts/dev-temp.cjs')('ink-general-')
 const dir = path.join(root, 'docs')
 fs.mkdirSync(dir)
 function write(name, bytes) {

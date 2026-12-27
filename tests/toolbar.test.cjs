@@ -3,7 +3,7 @@ const { _electron } = require('playwright-core'),
   fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-mode-'))
+const temp = require('../scripts/dev-temp.cjs')('ink-mode-')
 const file = path.join(temp, '原文.md')
 const source = '正文\n\n末尾'
 const bytes = (s) => '\ufeff' + s.replaceAll('\n', '\r\n')

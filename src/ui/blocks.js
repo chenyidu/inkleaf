@@ -22,49 +22,65 @@ function chapterKey(h, seen) {
     value = (Math.imul(value, 31) + title.charCodeAt(i)) | 0
   return n + '-' + (value >>> 0).toString(36)
 }
-function chapterButtons(body, layer) {
-  const buttons = new Map()
-  // Anchor positioning of every offscreen button otherwise forces layout
-  // across the entire chapter list whenever a paragraph enters the viewport.
-  let observer
-  const nearby = new Set()
-  function place(heading, button) {
-    const enabled =
-      (!observer || nearby.has(heading)) &&
-      !heading.classList.contains('chapterHidden')
-    button.hidden = !enabled
-    const anchor = enabled ? button.style.positionAnchor : ''
-    if (heading.style.anchorName !== anchor) heading.style.anchorName = anchor
-  }
-  function limitAnchors(active) {
-    observer?.disconnect()
-    nearby.clear()
-    observer = active
-      ? new IntersectionObserver(
-          (entries, owner) => {
-            if (owner !== observer) return
-            for (const { target, isIntersecting } of entries) {
-              const button = buttons.get(target)
-              if (!button) continue
-              if (isIntersecting) nearby.add(target)
-              else nearby.delete(target)
-              place(target, button)
-            }
-          },
-          { root: body, rootMargin: '700px 0px' },
-        )
-      : null
-    for (const [heading, button] of buttons) {
-      observer?.observe(heading)
-      place(heading, button)
+// CSS anchor positioning participates in layout even for controls thousands of
+// lines away. Use one observer per document for headings *and* block tools.
+function blockAnchors(body) {
+  const controls = new Map()
+  let paused = false
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (paused) return
+      for (const { target, isIntersecting } of entries) {
+        const item = controls.get(target)
+        if (!item || item.near === isIntersecting) continue
+        item.near = isIntersecting
+        place(target)
+      }
+    },
+    { root: body, rootMargin: '500px 0px' },
+  )
+
+  function place(node) {
+    const item = controls.get(node)
+    if (!item) return
+    const visible = item.near && !node.classList.contains('chapterHidden')
+    const name = visible ? item.bar.style.positionAnchor : ''
+    if (node.style.anchorName !== name) node.style.anchorName = name
+    if (item.bar.hidden === visible) item.bar.hidden = !visible
+    if (item.grip) {
+      const hidden = !visible || node.hasAttribute('data-folded')
+      if (item.grip.hidden !== hidden) item.grip.hidden = hidden
     }
   }
+  function add(node, bar, grip) {
+    const name = '--ink-block-' + ++blockAnchor
+    bar.style.positionAnchor = name
+    if (grip) grip.style.positionAnchor = name
+    controls.set(node, { bar, grip, near: false })
+    place(node)
+    if (!paused) observer.observe(node)
+  }
+  function remove(node) {
+    observer.unobserve(node)
+    const item = controls.get(node)
+    item?.bar.remove()
+    item?.grip?.remove()
+    controls.delete(node)
+    node.style.anchorName = ''
+  }
+  function observe(active) {
+    if (paused === !active) return
+    paused = !active
+    if (paused) observer.disconnect()
+    else for (const node of controls.keys()) observer.observe(node)
+  }
+  return { add, remove, observe, place }
+}
+function chapterButtons(body, layer, anchors) {
+  const buttons = new Map()
   function remove(heading) {
-    observer?.unobserve(heading)
-    nearby.delete(heading)
-    buttons.get(heading)?.remove()
+    anchors.remove(heading)
     buttons.delete(heading)
-    heading.style.anchorName = ''
   }
   function layout() {
     let depth = 7
@@ -76,7 +92,7 @@ function chapterButtons(body, layer) {
       const folded = node.classList.contains('chapterFold')
       const button = buttons.get(node)
       if (button) {
-        place(node, button)
+        anchors.place(node)
         button.title = folded ? '展开章节' : '折叠章节'
         button.setAttribute('aria-expanded', String(!folded))
       }
@@ -113,8 +129,7 @@ function chapterButtons(body, layer) {
       if (!button) {
         button = el('button', layer, 'chapterAction')
         buttons.set(h, button)
-        observer?.observe(h)
-        button.style.positionAnchor = '--ink-heading-' + ++blockAnchor
+        anchors.add(h, button)
         button.append(lucide.createElement(lucide.icons.ChevronDown))
         button.onmousedown = (e) => e.preventDefault()
         button.onclick = () => {
@@ -136,11 +151,12 @@ function chapterButtons(body, layer) {
     }
     layout()
   }
-  return { sync, limitAnchors }
+  return sync
 }
 function blockPanes(body) {
   const layer = el('div', body.parentElement, 'blockTools')
-  const headings = chapterButtons(body, layer)
+  const anchors = blockAnchors(body)
+  const syncHeadings = chapterButtons(body, layer, anchors)
   const dialog = $('#blockHeight')
   const input = dialog.querySelector('input')
   const panes = new Map()
@@ -154,7 +170,6 @@ function blockPanes(body) {
 
   function create(block, label, previous) {
     const state = previous || { folded: false, height: 0 }
-    const anchor = '--ink-block-' + ++blockAnchor
     const bar = el('div', layer, 'blockBar')
     const fold = el('button', bar, 'blockFold')
     icon('chevron-down', fold)
@@ -162,7 +177,7 @@ function blockPanes(body) {
     const size = el('button', bar, 'blockSize')
     const value = el('span', size)
     const grip = el('div', layer, 'blockGrip')
-    bar.style.positionAnchor = grip.style.positionAnchor = anchor
+    anchors.add(block, bar, grip)
     if (block.dataset.type === 'code-block') {
       const copy = el('button', bar, 'blockCopy')
       copy.title = '复制代码'
@@ -178,13 +193,11 @@ function blockPanes(body) {
       }
     }
     icon('move-vertical', size)
-    lucide.createIcons({ root: bar })
     grip.title = '拖动调整高度，双击恢复自动高度'
     size.title = '设置窗格高度'
     size.setAttribute('aria-label', '设置' + label + '窗格高度')
 
     function paint() {
-      block.style.anchorName = anchor
       block.toggleAttribute('data-folded', state.folded)
       block.toggleAttribute('data-fixed', !!state.height)
       block.style.setProperty(
@@ -194,7 +207,7 @@ function blockPanes(body) {
       fold.setAttribute('aria-expanded', String(!state.folded))
       fold.title = (state.folded ? '展开' : '折叠') + label
       value.textContent = state.height ? state.height + ' px' : '自动'
-      grip.hidden = state.folded
+      anchors.place(block)
     }
     function resize(height) {
       state.height = height
@@ -243,8 +256,7 @@ function blockPanes(body) {
       paint,
       name,
       remove() {
-        bar.remove()
-        grip.remove()
+        anchors.remove(block)
       },
     }
   }
@@ -252,7 +264,7 @@ function blockPanes(body) {
   // A split preview rebuild replaces the DOM. Transfer only matching blocks,
   // in document order, so an insertion cannot fold unrelated content.
   function syncBlocks() {
-    headings.sync()
+    syncHeadings()
     const removed = new Map()
     for (const [block, pane] of panes) {
       if (body.contains(block)) continue
@@ -288,6 +300,6 @@ function blockPanes(body) {
       pane.key = key
     }
   }
-  syncBlocks.limitAnchors = headings.limitAnchors
+  syncBlocks.observe = anchors.observe
   return syncBlocks
 }

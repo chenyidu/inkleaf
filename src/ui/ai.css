@@ -1,11 +1,11 @@
-body:has(#claudePanel:not([hidden])) aside {
+body:has(> #claudePanel:not([hidden])) aside {
   overflow: hidden;
 }
 @media (max-width: 960px) {
-  body:has(#claudePanel:not([hidden])):not(.fullscreen) {
+  body:has(> #claudePanel:not([hidden])):not(.fullscreen) {
     grid-template-columns: 0 minmax(0, 1fr) var(--aiWidth) !important;
   }
-  body:has(#claudePanel:not([hidden])) aside {
+  body:has(> #claudePanel:not([hidden])) aside {
     visibility: hidden;
   }
 }
@@ -13,7 +13,7 @@ body:has(#claudePanel:not([hidden])) aside {
   font-weight: 700;
   letter-spacing: 0.6px;
 }
-body:has(#claudePanel:not([hidden])):not(.fullscreen) {
+body:has(> #claudePanel:not([hidden])):not(.fullscreen) {
   grid-template-columns:
     min(var(--side), max(0px, calc(100vw - var(--aiWidth) - 420px)))
     minmax(0, 1fr) var(--aiWidth);
@@ -79,7 +79,7 @@ body {
 .aiNoteRail .aiNoteMark:is(:hover,:focus-visible,.active) {
   box-shadow: inset 0 0 0 1px currentColor;
 }
-#work:has(.aiNoteMark) .docPane[data-mode='source']:not(.textFile) .cm-line {
+#work:has(> :where(.aiNoteRail) > .aiNoteMark) .docPane[data-mode='source']:not(.textFile) .cm-line {
   padding-right: 44px;
 }
 .aiNoteRail .noteNav {

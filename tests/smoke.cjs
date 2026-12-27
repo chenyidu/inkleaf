@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core'),
   fs = require('fs'),
   path = require('path'),
   assert = require('assert/strict')
-const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ink-test-'))
+const dir = require('../scripts/dev-temp.cjs')('ink-test-')
 const file = path.join(dir, '中文.md'),
   file2 = path.join(dir, 'other.markdown')
 fs.writeFileSync(

@@ -271,7 +271,10 @@ for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart'])
   window.addEventListener(
     event,
     () => {
-      if (current) current.settling = null
+      if (current) {
+        current.settling = null
+        current.followPreview = null
+      }
     },
     { capture: true, passive: true },
   )
@@ -279,12 +282,34 @@ function paneScrolled(t, from) {
   if (t.settling && t.position != null) return
   if (current !== t || (t.mode !== 'split' && from !== t.scroll)) return
   if (Math.abs(alignedTops.get(from) - from.scrollTop) < 1) return
+  // CodeMirror may compensate its scrollTop after measuring wrapped lines.
+  // Only correct feedback from the preview while the estimate is changing.
+  if (
+    from !== t.body &&
+    t.followPreview &&
+    t.mode === 'split' &&
+    Number.isFinite(t.position) &&
+    from.scrollTop > 0 &&
+    Math.abs(t.sourceView.topAtLine(t.position) - alignedTops.get(from)) > 1
+  ) {
+    placePosition(t, from, t.position)
+    return
+  }
+  t.followPreview = null
   alignedTops.set(from, from.scrollTop)
   if (t.mode !== 'split' || t.previewTimer) {
     t.position = null
     return
   }
   t.position = readPosition(t, from)
+  if (from === t.body) {
+    const token = (t.followPreview = {})
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (t.followPreview === token) t.followPreview = null
+      }),
+    )
+  }
   placePosition(t, from === t.body ? t.sourceView.scroll : t.body, t.position)
 }
 
@@ -301,18 +326,10 @@ function languageCaret(t, text, restore) {
   }
   const selection = getSelection()
   if (!restore && !t.body.contains(selection.anchorNode)) return
-  let offset = 0
-  const runs = []
-  for (const block of textBlocks(t.body)) {
-    for (const { node } of block.nodes) {
-      const value = node.data.replace(/[\u200b\n]+$/g, '')
-      if (!value) continue
-      const start = text.indexOf(value, offset)
-      if (start < 0) continue
-      offset = start + value.length
-      runs.push({ node, start, end: offset })
-    }
-  }
+  const snapshot = viewSnapshot(t)
+  if (snapshot.caret?.text !== text)
+    snapshot.caret = { text, runs: caretRuns(t, text) }
+  const { runs } = snapshot.caret
   if (!runs.length) return
   if (restore) {
     const point = (pos) => {
@@ -334,4 +351,20 @@ function languageCaret(t, text, restore) {
     anchor: source(selection.anchorNode, selection.anchorOffset),
     head: source(selection.focusNode, selection.focusOffset),
   }
+}
+
+function caretRuns(t, text) {
+  let offset = 0
+  const runs = []
+  for (const block of textBlocks(t.body)) {
+    for (const { node } of block.nodes) {
+      const value = node.data.replace(/[\u200b\n]+$/g, '')
+      if (!value) continue
+      const start = text.indexOf(value, offset)
+      if (start < 0) continue
+      offset = start + value.length
+      runs.push({ node, start, end: offset })
+    }
+  }
+  return runs
 }

@@ -5,7 +5,7 @@
 ## 增量接入、互不干扰、可独立卸载
 
 - 增量接入。先识别客户端及当前项目已有的 MCP、Skill。Claude Code 新建和 --resume 均按缺项组合 --plugin-dir 和 --mcp-config，禁止 strict 模式、替换用户主目录或重写项目配置。无法判定、同名冲突时不注入。Codex 仅提供永久安装。未确认增量接入方式的客户端不提供临时选项。DSH 尚无适配。
-- 互不干扰。设置里的永久安装按客户端分别调用原生 MCP 命令，Claude 只操作 user 范围。用户数据 agents 下的 mcp、skills、adapters 是应用资源，runtime 存运行凭据，不写入日志或仓库。客户端注册脚本、Skill 目录及 installed 记录独立。永久开关和终端临时使用分别计数，收起面板不释放，等待终端宿主实际退出才撤销临时通道并返回首页，避免立即恢复时误判会话占用。自动开启的服务在最后一个已知注册移除后才可停用，手动开启保持原样。连接时间来自实际 MCP 请求。
+- 互不干扰。设置里的永久安装按客户端分别调用原生 MCP 命令，Claude 只操作 user 范围。用户数据 agents 下的 mcp、skills、adapters 是应用资源，runtime 存运行凭据，不写入日志或仓库。客户端注册脚本、Skill 目录及 installed 记录独立。永久开关和终端临时使用分别计数，收起面板不释放，等待终端宿主实际退出才撤销临时通道并返回首页，避免立即恢复时误判会话占用。自动开启的服务在最后一个已知注册移除后才可停用，手动开启保持原样。连接时间来自实际 MCP 请求。工具发现允许离线使用，不能以 tools/list 成功作为连通证据。设置中单独以 --check-connection 启动受管脚本，等待本地服务应答并核验对应客户端的请求时间。
 - 可独立卸载。每个客户端分别管理 MCP、Review Skill、Writing Skill。安装和删除前重新核验目标、注册内容与文件散列。外部同内容只复用，无可靠归属、内容改变、冲突或检测失败都不覆盖、不删除。只移除受管文件和空目录，不递归删除客户端目录。回归覆盖用户修改、同名复用、单项缺失、跨客户端卸载、临时服务与永久安装并存。
 - 历史只按需读取 Claude projects 或 Codex sessions 的 JSONL 首尾及会话索引，在 [历史查询](../../src/claude-history.cjs) 中按时间及 ID 排序，每页 50 条，多读一个匹配判定能否继续。按目录、关键词搜索整个快照，完整 UUID 优先按文件名筛选。同一面板复用已读摘要，刷新、切换客户端或范围时重建快照。新查询使旧请求失效，追加页保留选择和恢复目录。原目录和 UUID 交给原生 --resume 或 resume。无法确认使用状态时不宣称会话空闲，列表不完整时保留原生选择器及完整 ID 入口。
 
@@ -32,6 +32,7 @@
 - [配置](../../src/review-config.cjs)使用 codex mcp list/add/remove 维护用户级 stdio 注册，Skill 模板随应用打包，勾选组件后独立安装，安装 MCP 自动开启服务。不能覆盖同名外部配置。测试隔离 CODEX_HOME 和 USERPROFILE，保留 APPDATA 查找 npm 安装的 Codex CLI。
 - [stdio 服务](../../src/inkleaf-review-client.cjs)无外部依赖，通过用户数据中的临时端口和密钥连接[主进程](../../src/codex-review.cjs)。服务仅绑定回环，拒绝 Origin。默认列出当前文件待处理与新解决待落实的批注。显式 scope 通过 list_comments 分页查询摘要，按客户端短期记录已列出的 documentId，仅允许按目标 ID 和独立快照读取正文、提交回复或落实已解决讨论。当前客户端可用的写作 Skill 或本次临时加载该 Skill 的 Claude 会话额外开放六项工具。仅活动讨论稿可在无待处理或待落实批注时读取正文，用 get_active_document 的 includeDiscussion 查看含已解决项的讨论。待决策问题由用户回复后才交给审阅。无监听、无心跳、不拉起模型。Skill 在用户原会话按需调用。
 - [渲染层](../../src/ui/note-review.js)仅收集人工批注，未解决的新增批注和追问标为待处理。仅高亮、AI 批注不参与。提交时核验文件身份、全文与讨论快照、范围唯一性及跨条目重叠，回复纯文本展示、加密存储。普通 submit_batch_review 只写自然语言回复。仅用户新标记解决时置 awaitingChange，重开、追问、重新关联时取消。旧 resolved 和历史 edits 不授予权限。apply_resolved 只处理带该标志的已解决项，空修改只回复。按原文坐标一次拼接，先核验磁盘和基线，再保存正文并清除标志。
+- [审阅 Skill](../../src/ui/inkleaf-review.md) 按文件、按提交调用 create_review_baseline，只传需修改的已解决且已定位的 commentIds。复核 verified 和 baselineId，以同一 snapshot 和 baselineId 调用 apply_resolved。跨文件两步传同一 documentId。版本准备不改变快照或批注，重复请求复用已核验版本。无正文改动不建版本。旧客户端未传标识时仍在写前兜底创建，明确传错标识时必须拒绝，不能回退。成功后按 when 和 source 指引用户用 Ctrl+D 核对。详见[版本规则](versions.md#文件身份与保留规则)。
 - 讨论稿只接受 userData/discussions 下的普通 Markdown 文件。重命名保留物理身份、历史绑定和批注，更新监视及页签路径。归档始终由用户预览和选址，主进程再次核对原稿，独占新建目标，不能把 pending_user_confirmation 当作归档成功。
 - npm test -- collaboration notes ai 使用临时目录、真实 Codex 配置子命令和 stdio 协议，不运行模型或读取工作文档。线上联调需单独授权。
 
@@ -49,7 +50,8 @@
 ## 跨文件审阅
 
 - [工具定义](../../src/inkleaf-review-client.cjs)和[审阅模板](../../src/ui/inkleaf-review.md)共用 current、opened、directory、all。先收集分页结果再提交，避免待处理列表缩短后跳项。documentId 只从已关联的加密批注记录产生，返回后 30 分钟内有效。不得直接接受调用者提供的本地路径读取正文。
-- [审阅](../../src/ui/note-review.js)优先取已挂载编辑器的当前值，未打开及节能文件只在定向请求时读取磁盘。提交检查文件身份、快照、批注版本和选区，后台回复不激活标签或直接写正文。关联方案用 topic，跨文件的 apply_resolved 按文件创建独立基线，未打开文件走 reviewTarget 检查身份、批注修订和正文，再复用带冲突检查的保存流程。测试见[跨文件协作](../../tests/collaboration.test.cjs)。
+- [审阅](../../src/ui/note-review.js)优先取已挂载编辑器的当前值，未打开及节能文件只在定向请求时读取磁盘。提交检查文件身份、快照、批注版本和选区，后台回复不激活标签或直接写正文。关联方案用 topic，跨文件的 create_review_baseline 和 apply_resolved 逐文件核验各自基线，未打开文件走 reviewTarget 检查身份、批注修订和正文，再复用带冲突检查的保存流程。测试见[跨文件协作](../../tests/collaboration.test.cjs)。
+- 对比稳定时，默认当前页签和指定 documentId 使用相同检查。inspect 始终以当前版本的 documentValue 生成快照，历史批注带版本标签和原选文，at 为 -1。只开放读取和 submit_batch_review 的原线程回复，不授权新增决策、归档、create_review_baseline 或 apply_resolved。加载对比和未确认恢复时拒绝以上文档请求，范围目录仍只能返回摘要。异步读取批注前后都要核对活动目标和文件身份。
 
 ## Agent 正文与批注同步
 

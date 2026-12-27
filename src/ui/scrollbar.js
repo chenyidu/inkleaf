@@ -85,7 +85,7 @@ const documentScroll = (() => {
     const max = h && pane.scrollHeight - h
     const paged = t?.pages && !t.review
     if (h < 2 || (!paged && max <= 1)) {
-      track.hidden = true
+      if (!track.hidden) track.hidden = true
       return
     }
     const top =
@@ -95,11 +95,13 @@ const documentScroll = (() => {
       : pane.scrollHeight
     size = Math.min(h - 1, Math.max(30, (h * h) / length))
     travel = h - size
-    track.hidden = false
+    const position =
+      !drag && (paged ? pagePosition(t, max) : pane.scrollTop / max)
+    if (track.hidden) track.hidden = false
     track.style.top = top + 'px'
     track.style.height = h + 'px'
     thumb.style.height = size + 'px'
-    if (!drag) paint(paged ? pagePosition(t, max) : pane.scrollTop / max)
+    if (!drag) paint(position)
   }
 
   async function go(value) {
@@ -121,9 +123,14 @@ const documentScroll = (() => {
           const mounted = t.scroll
           await new Promise(requestAnimationFrame)
           if (
-            t !== current || id !== seek || t.review ||
-            t.scroll !== mounted || t.page !== index || t.loadingPage
-          ) return
+            t !== current ||
+            id !== seek ||
+            t.review ||
+            t.scroll !== mounted ||
+            t.page !== index ||
+            t.loadingPage
+          )
+            return
         }
       }
       const s = t.scroll

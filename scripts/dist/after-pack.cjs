@@ -29,4 +29,8 @@ module.exports = async ({ appOutDir }) => {
   }
   data.outputResource(exe)
   fs.writeFileSync(file, Buffer.from(exe.generate()))
+  fs.writeFileSync(
+    path.join(__dirname, '../../dist/temp/program-files.nsh'),
+    require('./program-files.cjs')(appOutDir),
+  )
 }

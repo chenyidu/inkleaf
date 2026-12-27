@@ -46,6 +46,13 @@ function validateEdits(doc, args, selection) {
   }
 }
 
+const reviewing = [
+  'list_comments',
+  'get_document',
+  'submit_batch_review',
+  'create_review_baseline',
+  'apply_resolved',
+]
 const writing = [
   'list_drafts',
   'create_draft',
@@ -192,18 +199,14 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
     const documentId = args.documentId
     if (
       documentId != null &&
-      (![
-        'list_comments',
-        'get_document',
-        'submit_batch_review',
-        'apply_resolved',
-      ].includes(name) ||
+      (!reviewing.includes(name) ||
         !(listed.get(client)?.get(documentId) > Date.now()))
     )
       throw Error('请先按范围查询批注')
     const state = await ask('inspect', {
       documentId,
       keep: [
+        'create_review_baseline',
         'submit_batch_review',
         'apply_resolved',
         'add_comment',
@@ -276,6 +279,21 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
     if (!comments.length && (!draft || documentId))
       throw Error('当前文件没有待处理批注')
     if (name === 'get_document') return doc
+    if (name === 'create_review_baseline') {
+      const ids = args.commentIds
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        new Set(ids).size !== ids.length
+      )
+        throw Error('请选择需要修改的批注，不能重复')
+      const allowed = new Set(
+        comments.filter((c) => c.awaitingChange && c.at >= 0).map((c) => c.id),
+      )
+      if (!ids.every((id) => allowed.has(id)))
+        throw Error('请先将批注关联到当前正文并标记为已解决')
+      return ask('baseline', { nonce, documentId, revision: digest(doc) })
+    }
     if (
       !['submit_batch_review', 'apply_resolved'].includes(name) ||
       !Array.isArray(args.reviews) ||
@@ -314,12 +332,21 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
       )
     )
       throw Error('各批注的修改范围不能重叠')
+    if (
+      args.baselineId !== undefined &&
+      (!applying ||
+        !edits.length ||
+        typeof args.baselineId !== 'string' ||
+        !args.baselineId)
+    )
+      throw Error('仅修改正文时可指定有效的修改前版本')
     const topic =
       typeof args.topic === 'string'
         ? args.topic.trim().slice(0, 80)
         : undefined
     return ask('deliver', {
       applying,
+      baselineId: args.baselineId,
       nonce,
       results,
       documentId,
@@ -399,15 +426,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
         if (local && !wc.isDestroyed())
           wc.send('claudeOutput', 'connected', client)
         if (body.name === 'connection') return send(200, { data: true })
-        if (
-          ![
-            ...writing,
-            'list_comments',
-            'get_document',
-            'submit_batch_review',
-            'apply_resolved',
-          ].includes(body.name)
-        )
+        if (!writing.includes(body.name) && !reviewing.includes(body.name))
           throw Error('未知操作')
         tool = body.name
         if (Array.isArray(body.args?.reviews)) count = body.args.reviews.length
@@ -524,7 +543,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
           busy = false
         }
       },
-      reviewBaseline(p, base, revision) {
+      reviewBaseline(p, base, revision, baselineId) {
         const file = originals.get(p)
         if (
           !file ||
@@ -533,9 +552,7 @@ function service({ app, originals, vault, wc, discussions, log = () => {} }) {
           digest(base) !== revision
         )
           throw Error('正文或文件已变化，请重新审阅')
-        const id = vault.put(p, base, 'Agent 修改前')
-        if (vault.read(id).text !== base) throw Error('无法验证基线版本')
-        return id
+        return vault.reviewBaseline(p, base, baselineId)
       },
     },
   }

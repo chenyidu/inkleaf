@@ -95,13 +95,32 @@ const tools = [
     ),
   },
   {
-    name: 'apply_resolved',
+    name: 'create_review_baseline',
     description:
-      'Only for explicitly resolved discussions marked awaitingChange. Save exact agreed changes after creating a local baseline. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
+      'Before changing text for resolved comments, save or reuse and verify the current source in InkLeaf local history. Pass the IDs requiring edits. Use the returned baselineId with apply_resolved and the same snapshot. Never use for replies alone.',
     inputSchema: object(
       {
         snapshot: string,
         documentId: string,
+        commentIds: {
+          type: 'array',
+          items: string,
+          minItems: 1,
+          uniqueItems: true,
+        },
+      },
+      ['snapshot', 'commentIds'],
+    ),
+  },
+  {
+    name: 'apply_resolved',
+    description:
+      'Only for explicitly resolved discussions marked awaitingChange. For text edits first call create_review_baseline and pass its verified baselineId. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
+    inputSchema: object(
+      {
+        snapshot: string,
+        documentId: string,
+        baselineId: string,
         reviews: {
           type: 'array',
           items: object({
@@ -221,6 +240,18 @@ async function handle(line) {
     })
   }
 }
-require('node:readline')
-  .createInterface({ input: process.stdin, crlfDelay: Infinity })
-  .on('line', handle)
+// Tool discovery stays available offline. The Settings probe, in contrast,
+// succeeds only after this particular client receives a service response.
+if (process.argv[2] === '--check-connection') {
+  request('connection', {})
+    .then((ok) => {
+      if (ok !== true) process.exitCode = 2
+    })
+    .catch(() => {
+      process.exitCode = 2
+    })
+} else {
+  require('node:readline')
+    .createInterface({ input: process.stdin, crlfDelay: Infinity })
+    .on('line', handle)
+}

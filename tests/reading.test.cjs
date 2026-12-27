@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ink-reading-'))
+const dir = require('../scripts/dev-temp.cjs')('ink-reading-')
 const file = path.join(dir, 'index.md'),
   other = path.join(dir, '子目录', '目标 A.md')
 fs.mkdirSync(path.dirname(other))
@@ -198,8 +198,11 @@ async function checkDocumentScroll(page) {
       )
     })
     if (mode === 'reading')
-      assert.equal(await page.evaluate(() => current.body.scrollTop), 0,
-        'Switching immediately after a split preview seek must preserve the top')
+      assert.equal(
+        await page.evaluate(() => current.body.scrollTop),
+        0,
+        'Switching immediately after a split preview seek must preserve the top',
+      )
     if (mode !== 'source') await wheelInMargins(page)
     const track = await rail.boundingBox()
     const x = track.x + track.width / 2
@@ -209,7 +212,9 @@ async function checkDocumentScroll(page) {
       return (
         Math.abs(s.scrollTop / (s.scrollHeight - s.clientHeight) - 0.5) <
           0.03 &&
-        Math.abs(Number($('#documentScroll').getAttribute('aria-valuenow')) - 50) < 3 &&
+        Math.abs(
+          Number($('#documentScroll').getAttribute('aria-valuenow')) - 50,
+        ) < 3 &&
         (current.mode !== 'split' || current.sourceView.scroll.scrollTop > 0)
       )
     })
@@ -282,6 +287,317 @@ async function checkDocumentScroll(page) {
   fs.writeFileSync(small, 'short')
   await page.evaluate((f) => openFiles([f]), small)
   await rail.waitFor({ state: 'hidden' })
+}
+async function checkReadingLayouts(page) {
+  const files = Array.from({ length: 4 }, (_, i) =>
+    path.join(dir, 'layout-' + i + '.md'),
+  )
+  const code = Array.from(
+    { length: 18 },
+    (_, i) =>
+      '## 示例 ' +
+      i +
+      '\n\n~~~js\nconst n = ' +
+      i +
+      '\n~~~\n\n' +
+      '测试换行与滚动。'.repeat(60),
+  ).join('\n\n')
+  for (const [i, file] of files.entries())
+    fs.writeFileSync(
+      file,
+      i
+        ? '# 标题 ' +
+            i +
+            '\n\n' +
+            ('测试换行与滚动。'.repeat(10) + '\n\n').repeat(i === 3 ? 350 : 120)
+        : code,
+    )
+  await page.evaluate(async (file) => {
+    const icon = document.querySelector('nav button svg')
+    await openFiles([{ path: file, mode: 'reading' }])
+    if (!icon.isConnected) throw Error('static icon was recreated')
+  }, files[0])
+  await page.waitForFunction(() => {
+    const bars = current.pane.querySelectorAll('.blockBar')
+    return bars.length === 18 && !bars[0].hidden && bars[17].hidden
+  })
+  await page.evaluate(() =>
+    current.body
+      .querySelectorAll('div[data-type="code-block"]')[17]
+      .scrollIntoView({ block: 'center' }),
+  )
+  await page.waitForFunction(() => {
+    const bars = current.pane.querySelectorAll('.blockBar')
+    const block = current.body.querySelectorAll(
+      'div[data-type="code-block"]',
+    )[17]
+    return (
+      bars[0].hidden &&
+      !bars[17].hidden &&
+      Math.abs(
+        bars[17].getBoundingClientRect().top -
+          block.getBoundingClientRect().top,
+      ) < 2
+    )
+  })
+  await page.evaluate(async (files) => {
+    const a = current,
+      top = a.body.scrollTop
+    const b = async () => openFiles([{ path: files[1], mode: 'reading' }])
+    const checkCount = () => {
+      const expected =
+        '字数 ' + current.body.innerText.replace(/\s/g, '').length
+      if ($('#count').textContent !== expected)
+        throw Error('reading count belongs to another tab')
+    }
+    await b()
+    if (
+      !a.pane.hidden ||
+      getComputedStyle(a.pane).contentVisibility !== 'hidden'
+    )
+      throw Error('reading pane still painting')
+    a.body.focus({ preventScroll: true })
+    if (a.pane.contains(document.activeElement)) throw Error('background focus')
+    await activate(a)
+    await new Promise(requestAnimationFrame)
+    checkCount()
+    if (Math.abs(top - a.body.scrollTop) > 1)
+      throw Error('reading offset changed')
+    await b()
+    await new Promise(requestAnimationFrame)
+    checkCount()
+    await openFiles(files.slice(2).map((path) => ({ path, mode: 'reading' })))
+    const retained = () => document.querySelectorAll('.docPane[data-retained]')
+    if (retained().length !== 2 || a.pane.hasAttribute('data-retained'))
+      throw Error('layout limit')
+    releaseUnderPressure(0)
+    if (retained().length) throw Error('layouts kept under pressure')
+    await activate(a)
+    if (Math.abs(top - a.body.scrollTop) > 1)
+      throw Error('released layout moved')
+  }, files)
+  assert.equal(await page.evaluate(() => documentValue(current)), code)
+  // Pages that keep all their line boxes must follow the same paragraph
+  // as the large-document strategy when the available line width changes.
+  await page.evaluate(async (files) => {
+    const frame = () => new Promise(requestAnimationFrame)
+    const root = document.documentElement
+    for (const file of files.slice(2)) {
+      const t = tabs.find((tab) => tab.path === file)
+      await activate(t)
+      const body = t.body
+      const target = body.children[70]
+      const offset = () =>
+        target.getBoundingClientRect().top - body.getBoundingClientRect().top
+      root.classList.remove('wide')
+      root.style.setProperty('--width', '720px')
+      await frame()
+      await frame()
+      target.scrollIntoView({ block: 'start' })
+      await frame()
+      await frame()
+      const y = offset()
+      const height = body.scrollHeight
+      root.style.setProperty('--width', '310px')
+      await frame()
+      await frame()
+      if (height >= body.scrollHeight || Math.abs(offset() - y) > 1)
+        throw Error('Reading paragraph moved on resize ' + (offset() - y))
+      await activate(tabs.find((tab) => tab.path === files[1]))
+      root.style.setProperty('--width', '640px')
+      await frame()
+      await activate(t)
+      await frame()
+      await frame()
+      if (Math.abs(offset() - y) > 1)
+        throw Error('Background resize moved document')
+      body.scrollTop = body.scrollHeight
+      // A font can finish loading after scrollIntoView but before the
+      // next scroll event. This must not restore the previous paragraph.
+      document.fonts.dispatchEvent(
+        new FontFaceSetLoadEvent('loadingdone', {
+          fontfaces: [new FontFace('Noto Sans SC Variable', 'local("Arial")')],
+        }),
+      )
+      if (Math.abs(body.scrollHeight - body.clientHeight - body.scrollTop) > 1)
+        throw Error('Late font undid scroll to end')
+      await frame()
+      await frame()
+      root.style.setProperty('--width', '360px')
+      await frame()
+      await frame()
+      if (Math.abs(body.scrollHeight - body.clientHeight - body.scrollTop) > 1)
+        throw Error('Reading position left end of document')
+    }
+    apply()
+  }, files)
+}
+async function checkDirectorySwitch(page) {
+  const paths = ['switch-a.md', 'switch-b.md'].map((n) => path.join(dir, n))
+  for (let i = 0; i < 40; i++)
+    fs.writeFileSync(path.join(dir, 'pad' + i + '.txt'), '')
+  for (const file of paths) {
+    fs.writeFileSync(file, '# 正文\n\n' + '测试段落\n\n'.repeat(140))
+    await page.evaluate(async (file) => {
+      await openFiles([file])
+      const id = await call('snapshot', file, '# 原版\n', '切换测试')
+      await compare(id)
+      current.body.scrollTop = file.endsWith('a.md') ? 600 : 1100
+    }, file)
+  }
+  await page.click('nav button[title="所在目录"]')
+  await page.waitForSelector('.fileResults button[title$="switch-b.md"]')
+  for (const flat of [false, true]) {
+    if (flat) {
+      await page.click('.dirView')
+      await page.waitForSelector('.fileResults .history[title$="switch-b.md"]')
+    }
+    assert.ok(
+      await page.evaluate(async () => {
+        const a = $('.fileResults button[title$="switch-a.md"]')
+        const b = $('.fileResults button[title$="switch-b.md"]')
+        a.scrollIntoView({ block: 'center' })
+        const top = section.scrollTop
+        for (const [row, position] of [
+          [a, 600],
+          [b, 1100],
+        ]) {
+          row.click()
+          await queue
+          await new Promise(requestAnimationFrame)
+          if (
+            !row.isConnected ||
+            !row.classList.contains('on') ||
+            current.path !== row.title ||
+            !current.review ||
+            !current.body.clientHeight ||
+            current.body.scrollTop !== position ||
+            section.scrollTop !== top
+          )
+            return false
+        }
+        return top > 0
+      }),
+    )
+  }
+  await page.fill('#fileSearch', 'switch-')
+  await page.waitForSelector('.fileResults .history[title$="switch-a.md"]')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => current.path.endsWith('switch-a.md'))
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => current.path.endsWith('switch-b.md'))
+  assert.equal(await page.inputValue('#fileSearch'), 'switch-')
+}
+async function checkReviewOutline(page) {
+  const file = path.join(dir, 'outline.md')
+  const body = Array.from(
+    { length: 55 },
+    (_, i) => '## 第' + i + '节\n\n' + '正文\n\n'.repeat(5),
+  ).join('')
+  const live = '# 当前标题\n\n' + body
+  fs.writeFileSync(file, live)
+  await page.evaluate((f) => openFiles([f]), file)
+  await page.click('nav button[title="当前内容标题"]')
+  const { history, base } = await page.evaluate(async (body) => {
+    const save = (s) => call('snapshot', current.path, s, '大纲测试')
+    const history = await save('# 历史标题\n\n' + body)
+    const base = await save('# 对照独有\n\n' + '额外内容\n\n'.repeat(20) + body)
+    await compare(base)
+    return { history, base }
+  }, body)
+  const active = (title) =>
+    page.waitForFunction((title) => {
+      const selected = $('section > button.on')
+      if (selected?.title !== title) return false
+      const bounds = $('section').getBoundingClientRect()
+      const rect = selected.getBoundingClientRect()
+      return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
+    }, title)
+  async function jump(i, split = false) {
+    const title = '第' + i + '节'
+    await page.locator('section > button[title="' + title + '"]').click()
+    await page.waitForFunction(
+      ({ title, split }) => {
+        const top = observed.getBoundingClientRect().top
+        if (split) {
+          const key = '## ' + title
+          const pre = [
+            ...observed.querySelectorAll('pre[data-side="view"]'),
+          ].find((node) => node.textContent.split('\n').includes(key))
+          if (!pre) return false
+          const range = new Range()
+          range.setStart(pre.firstChild, pre.textContent.indexOf(key))
+          range.collapse(true)
+          return Math.abs(range.getBoundingClientRect().top - top - 12) < 2
+        }
+        const h = [...observed.querySelectorAll('h2')].find(
+          (h) => h.textContent === title,
+        )
+        return (
+          h &&
+          Math.abs(
+            h.getBoundingClientRect().top -
+              top -
+              parseFloat(getComputedStyle(h).scrollMarginTop),
+          ) < 2
+        )
+      },
+      { title, split },
+    )
+    await active(title)
+  }
+  await jump(12)
+  await page.click('#reviewSplit:enabled')
+  await jump(34, true)
+  await page.click('#reviewSplit')
+  await active('第12节')
+  const background = await page.evaluate(() => current.scroll.scrollTop)
+  await page.evaluate(
+    (history) => loadReview(current, 'none', history),
+    history,
+  )
+  await active('历史标题')
+  await jump(20)
+  await page.evaluate(() =>
+    observed.querySelectorAll('h2')[48].scrollIntoView(),
+  )
+  await active('第48节')
+  await page.click('section .navActions button')
+  await jump(16)
+  await page.evaluate(() =>
+    observed.querySelectorAll('h2')[28].scrollIntoView(),
+  )
+  await page.waitForFunction(() => !reviewHeadingFrame)
+  await active('第16节')
+  await page.click('section .navActions button')
+  await active('第28节')
+  await page.evaluate((base) => loadReview(current, base), base)
+  await page.click('#reviewSplit:enabled')
+  assert.equal(
+    await page.locator('section > button').first().innerText(),
+    '历史标题',
+  )
+  await jump(8, true)
+  await page.evaluate(() => {
+    const left = observed.querySelectorAll('pre[data-side="view"]')
+    ;[...left].find((p) => p.textContent === '## 第45节').scrollIntoView()
+  })
+  await active('第45节')
+  // Exercise multiple headings per row just as in an 8000+ line diff.
+  await page.evaluate(() => {
+    current.review.chunk = 100
+    syncReview(current)
+  })
+  await page.fill('#outlineSearch', '第23节')
+  await jump(23, true)
+  await page.fill('#outlineSearch', '')
+  await page.click('#reviewSplit')
+  await jump(6)
+  assert.equal(await page.evaluate(() => current.scroll.scrollTop), background)
+  await page.evaluate(() => endReview(current))
+  await page.waitForSelector('section > button[title="当前标题"]')
+  assert.equal(fs.readFileSync(file, 'utf8'), live)
 }
 let app
 ;(async () => {
@@ -557,6 +873,9 @@ let app
   assert(!fs.readFileSync(file, 'utf8').includes('改动'))
   await checkBlockPanes(page)
   await checkDocumentScroll(page)
+  await checkReviewOutline(page)
+  await checkDirectorySwitch(page)
+  await checkReadingLayouts(page)
   console.log('PASS reading, editing links, Mermaid preview and block panes')
 })()
   .catch((e) => {

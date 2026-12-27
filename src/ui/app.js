@@ -9,7 +9,15 @@ const el = (tag, parent, cls, txt) => {
   parent.append(n)
   return n
 }
-const icon = (name, parent) => (el('i', parent).dataset.lucide = name)
+// createIcons scans the whole document in our Lucide build. Construct only
+// the requested icon, especially when mounting many code blocks at once.
+function icon(name, parent) {
+  const key = name.replace(/(?:^|-)([a-z])/g, (_, c) => c.toUpperCase())
+  const svg = lucide.createElement(lucide.icons[key])
+  svg.classList.add('lucide', 'lucide-' + name)
+  svg.dataset.lucide = name
+  parent.append(svg)
+}
 const basename = (p) => p.split(/[\\/]/).pop()
 const system = matchMedia('(prefers-color-scheme:dark)')
 let cfg = {
@@ -413,12 +421,14 @@ function drawTitle() {
   document.title = title.textContent
   title.title = directory + file
 }
+const tabButtons = new WeakMap()
 function drawTabs() {
   tabs.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
   const list = $('#tabs')
   list.replaceChildren()
   for (const t of tabs) {
     const tab = el('div', list, 'tab' + (t === current ? ' selected' : ''))
+    tabButtons.set(t, tab)
     tab.title = t.path || name(t)
     if (t.keepActive && cfg.energySaving) tab.title += '\n本次保持活跃'
     tab.classList.toggle('pinned', !!t.pinned)
@@ -440,7 +450,7 @@ function drawTabs() {
     }
     tab.onclick = (e) => {
       if (e.detail === 2 && !t.pinned) closeTab(t)
-      else if (t !== current) activate(t)
+      else if (t !== current || pendingTab) activate(t)
     }
     tab.ondblclick = (e) => {
       if (!t.pinned && !t.closing && !e.target.closest('button')) closeTab(t)
@@ -463,11 +473,16 @@ function drawTabs() {
       schedule()
     }
   }
-  $('#tabs .selected')?.scrollIntoView({
-    inline: 'nearest',
-    block: 'nearest',
-    container: 'nearest',
-  })
+  reflectActiveTab()
+}
+function reflectActiveTab() {
+  deferView(current, 'tab', () =>
+    $('#tabs .selected')?.scrollIntoView({
+      inline: 'nearest',
+      block: 'nearest',
+      container: 'nearest',
+    }),
+  )
   drawTitle()
   statusTips()
   $('#compare').disabled = !current.path || !!current.lazy
@@ -556,8 +571,23 @@ async function flushAuto(t) {
 window.addEventListener('blur', () => {
   if (!quitting) flushAuto(current)
 })
+let pendingTab
 function activate(t) {
   if (!tabs.includes(t)) return
+  pendingTab = null
+  // Keep the old tab and its controls together until disk I/O completes.
+  // A later selection (including returning to the old tab) wins.
+  if (
+    t !== current &&
+    t.lazy &&
+    t.path &&
+    !t.failure &&
+    tabs.includes(current) &&
+    hasDocument(current)
+  ) {
+    pendingTab = t
+    return loadTab(t)
+  }
   if (current !== t) {
     if (tabs.includes(current)) rememberLocation()
     current?.inline?.finish()
@@ -565,16 +595,36 @@ function activate(t) {
     flushAuto(current)
     inkIdle(current)
   }
-  inkResume(t)
+  const previous = current
   current = t
   updateLocationSoon()
   reflectMode(t)
   hideFind()
-  for (const item of tabs) if (item.pane) item.pane.hidden = item !== t
+  if (previous !== t) retainReadingLayout(previous, t)
+  for (const item of tabs) {
+    const hidden = item !== t
+    if (item.pane && item.pane.hidden !== hidden) item.pane.hidden = hidden
+  }
+  inkResume(t)
   $('#home').hidden = !t.home
-  drawTabs()
-  renderNav()
-  count()
+  // Switching between mounted documents does not change the strip's layout.
+  const button = tabButtons.get(t)
+  if (
+    hasDocument(previous) &&
+    hasDocument(t) &&
+    !t.mounting &&
+    button?.isConnected &&
+    tabs.includes(previous)
+  ) {
+    tabButtons.get(previous)?.classList.remove('selected')
+    button.classList.add('selected')
+    reflectActiveTab()
+  } else drawTabs()
+  if (!t.initializing) {
+    if (t.reading) protectReadingAnchor(t)
+    renderDocumentNav()
+    count()
+  }
   schedule()
   restoreScroll(t)
   syncReview(t)
@@ -593,6 +643,9 @@ function characterCount(text) {
   while (whitespace.test(text)) count--
   return count
 }
+function renderedCount(t) {
+  return (t.renderedCount ??= characterCount(t.body.innerText))
+}
 function count() {
   if (current.language) {
     $('#count').textContent = current.sourceView.lines() + ' 行'
@@ -604,11 +657,9 @@ function count() {
   }
   $('#count').textContent = current.editor
     ? '字数 ' +
-      characterCount(
-        usesSource(current)
-          ? current.sourceView.text()
-          : current.body.innerText,
-      )
+      (usesSource(current)
+        ? (current.sourceCount ??= characterCount(current.sourceView.text()))
+        : renderedCount(current))
     : ''
 }
 function modified(t, value = documentValue(t)) {
@@ -621,6 +672,7 @@ function modified(t, value = documentValue(t)) {
   )
 }
 function dirty(t) {
+  invalidateDocumentView(t)
   if (!hasDocument(t) || t.pages || !tabs.includes(t)) return
   const value = documentValue(t)
   if (t === current && t.language) updateSyntax(t)
@@ -647,8 +699,10 @@ function dirty(t) {
 }
 // Vditor highlights asynchronously. Decorate its finished previews without
 // rebuilding the editor or feeding line numbers back into the Markdown.
-function syncCodeLines(t, reset = false) {
-  for (const code of t.body.querySelectorAll('pre > code.hljs')) {
+function syncCodeLines(t, reset = false, root = t.body) {
+  for (const code of root.matches('pre > code.hljs')
+    ? [root]
+    : root.querySelectorAll('pre > code.hljs')) {
     const old = code.querySelector(':scope > .vditor-linenumber__rows')
     if (old && !reset) continue
     old?.remove()
@@ -665,9 +719,11 @@ function syncCodeLines(t, reset = false) {
     code.append(rows)
   }
 }
-function updateImages(t) {
+function updateImages(t, root = t.body) {
   if (!t.id) return
-  for (const img of t.body.querySelectorAll('img')) {
+  for (const img of root.matches('img')
+    ? [root]
+    : root.querySelectorAll('img')) {
     const src = img.getAttribute('src')
     if (src && (/^[a-z]:\//i.test(src) || !/^(?:[a-z]+:|\/|#)/i.test(src))) {
       let file = src.split(/[?#]/)[0].replaceAll('\\', '/')
@@ -709,13 +765,28 @@ async function create(data = {}, top = 0, existing) {
     if (!t.text && t === current) t.sourceView.focus()
     return
   }
-  activate(t)
-  await mountMarkdown(t, initialMode, top)
+  t.initializing = true
+  try {
+    activate(t)
+    await mountMarkdown(t, initialMode, top)
+  } finally {
+    delete t.initializing
+  }
   restoreCaret(t)
 }
 async function mountMarkdown(t, initialMode, top = 0) {
+  invalidateDocumentView(t)
+  // The source pane owns the Markdown. Its hidden preview can wait until
+  // reading, split, compare or rich editing actually needs the projection.
+  t.previewPending = initialMode === 'source'
+  t.pane.dataset.mode = initialMode
+  if (!t.previewPending) inkDiagrams.prepare(t.text)
   t.pane.style.setProperty('--tab-width', t.tabSize)
+  if (parserLoading) await parserLoading
+  if (!tabs.includes(t)) return
   t.node = el('div', t.pane)
+  // Avoid laying out an editable tree before its read-only styles apply.
+  if (initialMode === 'reading') t.node.hidden = true
   await new Promise((resolve, reject) => {
     const v = new Vditor(t.node, {
       cdn,
@@ -733,7 +804,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
       lang: 'zh_CN',
       height: '100%',
       cache: { enable: false },
-      value: t.text || '',
+      value: t.previewPending ? '' : t.text || '',
       placeholder: '开始书写…',
       theme: dark() ? 'dark' : 'classic',
       toolbar: [
@@ -771,9 +842,12 @@ async function mountMarkdown(t, initialMode, top = 0) {
         },
         math: { engine: 'KaTeX', inlineDigit: true },
       },
-      input: () => {
-        if (!t.editor || t.switchingLanguage) return
+      input: (markdown) => {
+        if (t.editor !== v || t.switchingLanguage) return
         if (t.mode === 'edit') {
+          // Vditor has just serialized this exact DOM in its input callback.
+          if (typeof markdown === 'string' && !t.inline)
+            viewSnapshot(t).markdown = markdown
           expandChapters(t)
           t.position = null
           t.positionObserver?.disconnect()
@@ -788,6 +862,7 @@ async function mountMarkdown(t, initialMode, top = 0) {
             resolve()
             return
           }
+          t.node.hidden = false
           t.editor = v
           bindInlineUndo(t)
           for (const action of ['undo', 'redo']) {
@@ -807,19 +882,15 @@ async function mountMarkdown(t, initialMode, top = 0) {
           t.raw = t.text = normalizeText(t.text)
           t.savedText = t.draft ? '' : t.raw
           t.undoProjection = null
-          if (restoreParagraphGaps(t.body, t.raw)) v.clearStack()
-          // A long read-only document already has a verbatim source. Defer
-          // the round trip through Lute until editing actually begins.
-          t.pristineReading =
-            initialMode === 'reading' && t.body.childElementCount > 300
-          // The initial WYSIWYG render schedules a full Markdown conversion
-          // and undo diff 800ms later, even when opened read-only. Cancel only
-          // this mount timer, before a user edit can have been scheduled.
-          if (t.pristineReading) {
-            clearTimeout(v.vditor.wysiwyg.afterRenderTimeoutId)
-            t.deferInitialUndo = true
-          }
-          t.baseline = t.pristineReading ? null : v.getValue()
+          t.pristinePreview = initialMode !== 'edit'
+          if (
+            !t.previewPending &&
+            restoreParagraphGaps(t.body, t.raw) &&
+            !t.pristinePreview
+          )
+            v.clearStack()
+          if (t.pristinePreview) deferPreviewUndo(t)
+          else t.baseline = richMarkdown(t)
           if (initialMode !== 'edit') setMode(t, initialMode, false)
           else if (t === current) reflectMode(t)
           if (folds?.length) {
@@ -840,29 +911,20 @@ async function mountMarkdown(t, initialMode, top = 0) {
             t.composing = false
             dirty(t)
           })
-          t.body.onscroll = () => {
+          t.body.onscroll = (event) => {
+            if (t.body !== event.currentTarget || current !== t) return
+            const top = t.body.scrollTop
+            inkDiagrams.scroll(t.body, top - (t.diagramTop || 0))
+            t.diagramTop = top
             paneScrolled(t, t.body)
-            if (t === current) {
-              highlight()
-              schedule()
-            }
+            highlight()
+            schedule()
           }
-          t.observer = new MutationObserver(() => {
-            t.syncBlocks()
-            if (t === current) queueWhitespace()
-            updateImages(t)
-            if (cfg.lines) syncCodeLines(t)
-          })
-          t.observer.observe(t.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['src'],
-          })
+          observeDocumentView(t)
           updateImages(t)
           if (cfg.lines) syncCodeLines(t)
-          if (t === current) {
-            renderNav()
+          if (t === current && initialMode === 'edit') {
+            renderDocumentNav()
             count()
             if (!t.text && t.mode === 'edit') v.focus()
           }
@@ -909,6 +971,8 @@ function openFiles(paths, restore = false) {
               !(typeof item.anchor === 'string' && item.anchor)
                 ? memory
                 : {}
+            if (!window.Lute)
+              await prepareFirstMarkdown(data, item.mode ?? view.mode)
             await create(
               {
                 ...data,
@@ -1003,9 +1067,14 @@ async function save(t = current, as = false, automatic = false, reviewItems) {
       } else Object.assign(t, result, { language: t.language })
       t.savedText = value
       if (t.review) loadReview(t, t.review.revision)
-      if (!t.inline && !usesSource(t) && documentValue(t) === value) {
+      if (
+        !t.inline &&
+        !t.pristinePreview &&
+        !usesSource(t) &&
+        documentValue(t) === value
+      ) {
         t.raw = value
-        t.baseline = t.editor.getValue()
+        t.baseline = richMarkdown(t)
         t.serialized = null
       }
       t.dirty = modified(t)
@@ -1204,6 +1273,7 @@ function removeTab(t) {
   const i = tabs.indexOf(t)
   if (i < 0) return
   tabs.splice(i, 1)
+  if (pendingTab === t) pendingTab = null
   if (t === current) hideFind()
   releaseEditors(t)
   t.pane?.remove()
@@ -1232,13 +1302,17 @@ async function remount(t, data, text, mode) {
 }
 function releaseEditors(t) {
   t.inline?.finish()
-  t.pristineReading = t.virtualReading = false
+  t.pristinePreview = t.previewPending = t.virtualReading = false
   t.readingCount = null
+  delete t.pendingMeasure
+  invalidateDocumentView(t)
   inkRelease(t)
   t.positionObserver?.disconnect()
   cancelAnimationFrame(t.alignFrame)
   t.releaseTableToolbar?.()
   t.observer?.disconnect()
+  if (t.body) t.body.onscroll = null
+  delete t.diagramTop
   t.syncBlocks = null
   // Vditor removes the shared icon script when any instance is destroyed.
   const icons = $('#vditorIconScript')
@@ -1281,8 +1355,7 @@ async function requestQuit(restart) {
     try {
       await persist()
     } catch (error) {
-      for (const t of tabs)
-        if (t.draft != null && !t.path) t.saveError = true
+      for (const t of tabs) if (t.draft != null && !t.path) t.saveError = true
       showSaveState()
       notice(error)
       return
@@ -1418,6 +1491,8 @@ function relocatedPosition(t, after) {
     after.length > 4000000
   )
     return
+  if (t.scroll === t.body && !t.landmarks && t.scroll.scrollTop > 0)
+    indexPreview(t, documentValue(t), false)
   const position = readPosition(t, t.scroll)
   if (!Number.isFinite(position)) return position
   const before = documentValue(t)
@@ -1447,7 +1522,7 @@ async function applyDisk(t, data) {
   const searching = t === current && !findBar.hidden
   const focused = t === current && t.sourceBox?.contains(document.activeElement)
   const selection = !t.pages && usesSource(t) && t.sourceView.selection()
-  const top = t.restoreTop || pageScrollTop(t)
+  const top = t.restoreTop || (t.idleTop ?? pageScrollTop(t))
   if (searching) hideFind()
   clearTimeout(t.timer)
   clearTimeout(t.backupTimer)
@@ -1472,15 +1547,26 @@ async function applyDisk(t, data) {
     t.sourceView.setReadonly(t.reading)
   } else {
     const text = (t.text = normalizeText(data.text))
-    project(t, text)
+    if (t.mode === 'source' && !t.review) {
+      // Refresh CodeMirror now. Keep any hidden rich projection out of the
+      // external-reload path until a mode actually needs the new Markdown.
+      invalidateDocumentView(t)
+      t.previewPending = true
+      t.raw = text
+      t.undoProjection = t.serialized = null
+    } else project(t, text)
     virtualReading(t)
+    protectReadingAnchor(t)
     t.previewTimer = 0
     t.savedText = text
     if (usesSource(t)) {
       ensureSource(t, text)
       t.scroll = t.sourceView.scroll
     }
-    if (t.mode !== 'source') indexPreview(t, text)
+    t.positionObserver?.disconnect()
+    t.landmarks = null
+    if (t.mode === 'split' || (t.mode !== 'source' && Number.isFinite(anchor)))
+      indexPreview(t, text)
   }
   applyIndent(t)
   if (t.review) loadReview(t, t.review.revision)

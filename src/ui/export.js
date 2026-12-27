@@ -49,8 +49,7 @@ const publishDocument = (() => {
       }
       if (node.querySelector('.language-math'))
         Vditor.mathRender(node, { cdn, math: { engine: 'KaTeX' } })
-      if (node.querySelector('.language-mermaid'))
-        Vditor.mermaidRender(node, cdn, 'classic')
+      await inkDiagrams.exportAll(node)
       const start = performance.now()
       while (
         [...node.querySelectorAll('.language-mermaid,.language-math')].some(

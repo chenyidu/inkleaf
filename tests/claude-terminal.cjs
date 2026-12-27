@@ -4,7 +4,7 @@ const { _electron } = require('playwright-core'),
   path = require('path'),
   assert = require('assert/strict'),
   http = require('http')
-const root = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ink-claude-')),
+const root = require('../scripts/dev-temp.cjs')('ink-claude-'),
   profile = path.join(root, 'data'),
   dir = path.join(root, '项目 A'),
   file = path.join(dir, '设计 A.md'),
@@ -15,7 +15,12 @@ fs.writeFileSync(
   JSON.stringify({
     permissions: {
       defaultMode: 'default',
-      allow: ['mcp__inkleaf__list_comments'],
+      allow: [
+        'mcp__inkleaf__list_comments',
+        'mcp__inkleaf__submit_batch_review',
+        'mcp__inkleaf__create_review_baseline',
+        'mcp__inkleaf__apply_resolved',
+      ],
     },
   }),
 )
@@ -30,7 +35,25 @@ fs.writeFileSync(
   }),
 )
 const requests = []
-let sent = false
+let requested = false,
+  replied = false
+let stage
+function toolResult(messages, id) {
+  for (const m of messages || []) {
+    if (!Array.isArray(m.content)) continue
+    const result = m.content.find(
+      (block) => block.type === 'tool_result' && block.tool_use_id === id,
+    )
+    if (!result || result.is_error) continue
+    const content = result.content
+    const value = typeof content === 'string' ? content : content?.[0]?.text
+    try {
+      return JSON.parse(value)
+    } catch {
+      return
+    }
+  }
+}
 const server = http.createServer((req, res) => {
   req.setEncoding('utf8')
   let raw = ''
@@ -75,24 +98,86 @@ const server = http.createServer((req, res) => {
       )
     }
     event('message_start', { message: m })
+    const list = toolResult(body.messages, 'toolu_ink123')
+    const solved = toolResult(body.messages, 'toolu_latest')
+    const baseline = toolResult(body.messages, 'toolu_create')
+    const result = toolResult(body.messages, 'toolu_edit')
+    let tool
     if (
-      !sent &&
+      !requested &&
       msg.includes('submit_batch_review') &&
       msg.includes('/inkleaf:review')
     ) {
-      sent = true
+      requested = true
+      tool = ['toolu_ink123', 'mcp__inkleaf__list_comments', {}]
+    } else if (
+      !replied &&
+      list?.snapshot &&
+      list.comments?.length === 1 &&
+      list.comments[0].at === -1 &&
+      list.comments[0].quote === '旧版材料'
+    ) {
+      replied = true
+      tool = [
+        'toolu_reply',
+        'mcp__inkleaf__submit_batch_review',
+        {
+          snapshot: list.snapshot,
+          reviews: [
+            { id: list.comments[0].id, reply: '这是旧版中使用的名称。' },
+          ],
+        },
+      ]
+    } else if (stage === 'review' && msg.includes('create_review_baseline')) {
+      stage = 'prepare'
+      tool = ['toolu_latest', 'mcp__inkleaf__list_comments', {}]
+    } else if (stage === 'prepare' && solved?.comments?.[0]?.awaitingChange) {
+      stage = 'apply'
+      tool = [
+        'toolu_create',
+        'mcp__inkleaf__create_review_baseline',
+        {
+          snapshot: solved.snapshot,
+          commentIds: [solved.comments[0].id],
+        },
+      ]
+    } else if (stage === 'apply' && baseline?.verified && baseline.baselineId) {
+      stage = 'finish'
+      tool = [
+        'toolu_edit',
+        'mcp__inkleaf__apply_resolved',
+        {
+          snapshot: solved.snapshot,
+          baselineId: baseline.baselineId,
+          reviews: [
+            {
+              id: solved.comments[0].id,
+              reply: '已改成 ABC456。',
+              edits: [{ before: 'ABC123', after: 'ABC456' }],
+            },
+          ],
+        },
+      ]
+    } else if (
+      stage === 'finish' &&
+      baseline &&
+      result?.saved &&
+      result.baselineId === baseline.baselineId
+    ) {
+      stage = 'done'
+    }
+    if (tool) {
+      const [id, name, input] = tool
       event('content_block_start', {
         index: 0,
-        content_block: {
-          type: 'tool_use',
-          id: 'toolu_ink123',
-          name: 'mcp__inkleaf__list_comments',
-          input: {},
-        },
+        content_block: { type: 'tool_use', id, name, input: {} },
       })
       event('content_block_delta', {
         index: 0,
-        delta: { type: 'input_json_delta', partial_json: '{}' },
+        delta: {
+          type: 'input_json_delta',
+          partial_json: JSON.stringify(input),
+        },
       })
     } else {
       event('content_block_start', {
@@ -107,8 +192,7 @@ const server = http.createServer((req, res) => {
     event('content_block_stop', { index: 0 })
     event('message_delta', {
       delta: {
-        stop_reason:
-          sent && !msg.includes('toolu_ink123') ? 'tool_use' : 'end_turn',
+        stop_reason: tool ? 'tool_use' : 'end_turn',
       },
       usage: m.usage,
     })
@@ -125,6 +209,9 @@ const server = http.createServer((req, res) => {
   )
   const env = {
     ...clean,
+    USERPROFILE: root,
+    HOME: root,
+    CODEX_HOME: path.join(root, 'codex'),
     CLAUDE_CONFIG_DIR: home,
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + server.address().port,
     ANTHROPIC_AUTH_TOKEN: 'dummy',
@@ -247,6 +334,22 @@ const server = http.createServer((req, res) => {
     await p.click('#ccGo')
     await until(async () => (await view()).includes('INK_OK_123'), '恢复对话')
     assert.ok((await view()).includes('INK_OK_123'))
+    // Use the real resumed harness and a deterministic local model to reply
+    // to a historical selection without leaving the comparison.
+    await p.evaluate(async () => {
+      const id = await call('snapshot', current.path, '旧版材料\n', '原稿')
+      await compare(id)
+    })
+    await p.click('#reviewSplit:enabled')
+    await p.evaluate(() => {
+      const pre = document.querySelector('.pairRow.delta pre[data-side=base]')
+      pre.closest('.pairRows').focus()
+      getSelection().selectAllChildren(pre)
+    })
+    await p.keyboard.press('Control+Alt+m')
+    await p.fill('.noteEditor textarea', '之前的名称是什么意思？')
+    await p.keyboard.press('Control+Enter')
+    await p.waitForSelector('.aiNoteMark:visible')
     await p.click('#ccReview')
     await paste(await copied())
     await wait(300)
@@ -268,9 +371,49 @@ const server = http.createServer((req, res) => {
       ),
     )
     assert.ok(requests.some((r) => r.msg.includes('submit_batch_review')))
+    await until(
+      () =>
+        requests.some(
+          (r) => r.msg.includes('toolu_reply') && r.msg.includes('received'),
+        ),
+      'MCP 原线程回复',
+    )
+    assert.ok(await p.isChecked('#reviewSplit'))
+    await p.hover('.aiNoteMark:visible')
+    await p.waitForSelector('.noteReply:has-text("这是旧版中使用的名称。")')
+    assert.equal(fs.readFileSync(file, 'utf8'), '这是 **合成材料** ABC123。\n')
+    await p.keyboard.press('Escape')
+    await p.click('#diffClose')
+    await p.waitForFunction(() => !current.review)
+    await p.evaluate(() => {
+      current.body.focus()
+      const text = current.body.querySelector('p').lastChild
+      const at = text.data.indexOf('ABC123')
+      getSelection().setBaseAndExtent(text, at, text, at + 6)
+    })
+    await p.keyboard.press('Control+Alt+m')
+    await p.fill('.noteEditor textarea', '把编号改成 ABC456。')
+    await p.keyboard.press('Control+Enter')
+    await p.hover('.aiNoteMark:visible')
+    await p.getByText('标记为已解决', { exact: true }).click()
+    await p.keyboard.press('Escape')
+    await p.click('#ccReview')
+    await paste(await copied())
+    await wait(300)
+    stage = 'review'
+    await p.keyboard.press('Enter')
+    await until(() => stage === 'done', 'MCP 先创建本地版本再按批注修改')
+    assert.equal(fs.readFileSync(file, 'utf8'), '这是 **合成材料** ABC456。\n')
+    const saved = await p.evaluate(async () => {
+      const rows = await call('snapshots', current.path, documentValue(current))
+      return Promise.all(
+        rows.filter((r) => r.manual).map((r) => call('versionText', r.id)),
+      )
+    })
+    assert.deepEqual(saved, ['这是 **合成材料** ABC123。\n', '旧版材料\n'])
     assert.deepEqual(errors, [])
     console.log(
-      'PASS Claude Code session restore, selection, path, Skill and MCP via loopback',
+      'PASS Claude Code session restore, selection, path, Skill, compare reply and versioned MCP edit via loopback',
     )
     await p.evaluate(() => call('claudeStop'))
     await p.waitForSelector('#ccHome')

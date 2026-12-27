@@ -1,4 +1,12 @@
+lucide.createIcons()
 const section = $('section')
+// Reading scrollTop just after unhiding a document forces layout of the
+// entire editor. Remember the sidebar's actual position as it scrolls.
+let sidebarTop = 0
+section.addEventListener('scroll', () => {
+  sidebarTop = section.scrollTop
+  if (!panel && current) current.outlineTop = sidebarTop
+})
 for (const [i, [title, id]] of [
   ['当前内容标题', 'list-tree'],
   ['所在目录', 'folder'],
@@ -15,42 +23,52 @@ for (const [i, [title, id]] of [
     renderNav()
   }
 }
+let reviewHeadingFrame
 function highlight() {
   if (panel || !current.body || cfg.noFollow) return
+  if (current.review) {
+    reviewHeadingFrame ||= requestAnimationFrame(() => {
+      reviewHeadingFrame = 0
+      if (current?.review && !current.review.busy) measureHeading()?.()
+    })
+    return
+  }
+  if (!current.readLayout) {
+    deferView(current, 'outline', () => measureHeading()?.())
+    return
+  }
   readingLayout.measure(current, 'outline', measureHeading)
 }
 function measureHeading() {
-  if (panel || !current.body) return
-  const top = current.scroll.getBoundingClientRect().top + 70
-  const line = usesSource(current) ? current.sourceView.position() : 0
-  let selected
-  if (current.readLayout && !line && !current.review) {
-    const rows = (current.rows || []).filter(
-      ([h]) => !h.classList.contains('chapterHidden'),
+  const pane = current.review ? observed : current.scroll
+  if (panel || !current.body || !pane || cfg.noFollow) return
+  const top =
+    pane.getBoundingClientRect().top + (current.review?.split ? 20 : 70)
+  const line =
+    !current.review && usesSource(current) ? current.sourceView.position() : 0
+  let rows = current.rows || []
+  // Headings are already in document order. Only a collapsed chapter can
+  // leave a row without a visible location in the rendered pane.
+  if (pane === current.body && current.folds?.length)
+    rows = rows.filter(([h]) => !h.classList.contains('chapterHidden'))
+  let lo = 0,
+    hi = rows.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    const heading = rows[mid][0]
+    if (
+      line ? heading.line <= line : heading.getBoundingClientRect().top <= top
     )
-    let lo = 0,
-      hi = rows.length
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (rows[mid][0].getBoundingClientRect().top <= top) lo = mid + 1
-      else hi = mid
-    }
-    selected = rows[Math.max(0, lo - 1)]?.[1]
-  } else
-    for (const [heading, btn] of current.rows || []) {
-      if (heading.classList?.contains('chapterHidden')) continue
-      if (
-        (line
-          ? heading.line <= line
-          : heading.getBoundingClientRect().top <= top) ||
-        !selected
-      )
-        selected = btn
-    }
-  if (cfg.noFollow || !selected || selected.classList.contains('on')) return
+      lo = mid + 1
+    else hi = mid
+  }
+  const selected = rows[Math.max(0, lo - 1)]?.[1]
+  if (!selected || selected.classList.contains('on')) return
+  const rect = selected.getBoundingClientRect()
+  const bounds = section.getBoundingClientRect()
   const outside =
-    selected.offsetTop < section.scrollTop + 35 ||
-    selected.offsetTop > section.scrollTop + section.clientHeight
+    rect.top < bounds.top + (current.review ? 0 : 35) ||
+    rect.bottom > bounds.bottom
   return () => {
     section.querySelector(':scope > button.on')?.classList.remove('on')
     selected.classList.add('on')
@@ -125,12 +143,52 @@ function arrangeFavorite(btn, p, refresh) {
     schedule()
   }
 }
+// Resolve source offsets in the left column only. A single pairRow may
+// contain 100 lines, and an inserted row on the right has no left anchor.
+function splitHeadings(review) {
+  if (mountedReview !== review) return []
+  const pane = observed
+  const cells = pane.querySelectorAll('pre[data-side="view"]')
+  const headings = []
+  let line = 1,
+    offset = 0
+  for (const h of markdownHeadings(review.viewText)) {
+    while (line < h.line) {
+      offset = review.viewText.indexOf('\n', offset) + 1
+      line++
+    }
+    const [anchor] = splitNoteRanges(cells, offset, offset + 1)
+    if (!anchor) continue
+    headings.push({
+      ...h,
+      getBoundingClientRect: () => anchor.getBoundingClientRect(),
+      scrollIntoView() {
+        pane.scrollTop +=
+          anchor.getBoundingClientRect().top -
+          pane.getBoundingClientRect().top -
+          12
+      },
+    })
+  }
+  return headings
+}
+// Keep only document anchors, never a detached sidebar or its listeners.
+function outlineHeadings(t, body) {
+  if (t.review) return t.review.split ? splitHeadings(t.review) : rendered()
+  if (!body || !t.editor) return []
+  return (t.headingIndex ??= usesSource(t) ? sourceHeadings(t) : rendered())
+  function rendered() {
+    return [...(body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || [])].filter(
+      (h) => !h.closest('.vditor-wysiwyg__preview'),
+    )
+  }
+}
 let stopProgress
 function outline() {
   stopProgress?.()
   stopProgress = null
   const t = current,
-    prev = section.scrollTop
+    prev = t.outlineTop || 0
   section.replaceChildren()
   t.rows = []
   if (t.language) {
@@ -145,17 +203,15 @@ function outline() {
     )
     return
   }
-  if (author.headings(t, section)) {
-    section.scrollTop = prev
+  if (t.review) author.finishHeadings()
+  else if (author.headings(t, section)) {
+    if (prev || sidebarTop) section.scrollTop = prev
     return
   }
   if (t.editor && t.scroll && !t.review)
     stopProgress = outlineProgress(t, section)
-  const hs = usesSource(t)
-    ? sourceHeadings(t)
-    : [...(t.body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || [])].filter(
-        (h) => !h.closest('.vditor-wysiwyg__preview'),
-      )
+  const body = t.review?.body || t.body
+  const hs = outlineHeadings(t, body)
   if (!hs.length) {
     el('p', section, '', '暂无标题')
     return
@@ -181,10 +237,11 @@ function outline() {
     while (tools.nextSibling) tools.nextSibling.remove()
     const term = search.value.toLowerCase().trim()
     const base = Math.min(...hs.map((h) => +h.tagName[1]))
+    const fragment = document.createDocumentFragment()
     hs.forEach((h, i) => {
       const level = +h.tagName[1]
       if (term && !h.textContent.toLowerCase().includes(term)) return
-      const btn = el('button', section)
+      const btn = el('button', fragment)
       btn.style.paddingLeft = (level - base) * 14 + 5 + 'px'
       el('span', btn, 'label', h.textContent)
       btn.title = h.textContent
@@ -198,11 +255,15 @@ function outline() {
         })
       t.rows.push([h, btn])
     })
+    section.append(fragment)
     if (!t.rows.length) el('p', section, '', '没有匹配的标题')
     highlight()
   }
   paintHeadings()
-  section.scrollTop = prev
+  if (prev || sidebarTop) section.scrollTop = prev
+}
+function openListedFile() {
+  return openFiles([this.dataset.file])
 }
 async function tree(dir, parent, refreshGit) {
   for (const f of await call('list', dir)) {
@@ -221,13 +282,16 @@ async function tree(dir, parent, refreshGit) {
       }
     } else {
       btn.dataset.file = f.path
-      btn.onclick = () => openFiles([f.path])
+      btn.onclick = openListedFile
     }
   }
-  lucide.createIcons({ root: parent })
   refreshGit?.()
 }
-let stopFileSearch
+let stopFileSearch, syncDirectory
+function renderDocumentNav() {
+  if (panel === 1 && syncDirectory?.()) return
+  renderNav()
+}
 function focusFileSearch() {
   if (!cfg.show) {
     cfg.show = true
@@ -243,7 +307,7 @@ function focusFileSearch() {
   input.select()
 }
 function fileBrowser(revision) {
-  const t = current
+  let t = current
   const header = el('div', section, 'fileSearchHeader')
   const input = el('input', header)
   input.id = 'fileSearch'
@@ -362,7 +426,31 @@ function fileBrowser(revision) {
     if (document.hasFocus() && cfg.show) refreshGit()
   }, 10000)
   window.addEventListener('focus', refreshGit)
+  // Switching within this directory must not detach the focused row, scroll
+  // the tree back to the top or clear Git badges while waiting for IPC.
+  syncDirectory = () => {
+    if (
+      !valid() ||
+      !dir ||
+      !current.path ||
+      (scope === 'folder' && current.dir !== dir)
+    )
+      return false
+    t = current
+    menu.querySelector('[data-scope=current]').disabled = !hasDocument(t)
+    const selected = list.querySelector(
+      'button[data-file="' + CSS.escape(t.path) + '" i]',
+    )
+    cursor = selected
+      ? [...list.querySelectorAll('button')].indexOf(selected)
+      : -1
+    list.querySelector('.on')?.classList.remove('on')
+    selected?.classList.add('on')
+    refreshGit()
+    return true
+  }
   stopFileSearch = () => {
+    syncDirectory = null
     gitEpoch++
     clearInterval(checkGit)
     clearTimeout(gitTimer)
@@ -433,10 +521,10 @@ function fileBrowser(revision) {
         b.title = doc && !doc.tab.path ? item.relative : item.path
         const label = el('span', b, 'label', basename(item.relative))
         el('small', label, '', dir ? item.relative : doc?.tab.path || '草稿')
-        b.onclick = () =>
-          doc && tabs.includes(doc.tab)
-            ? activate(doc.tab)
-            : openFiles([item.path])
+        if (b.dataset.file) {
+          b.classList.toggle('on', !term && item.path === current.path)
+          b.onclick = openListedFile
+        } else b.onclick = () => tabs.includes(doc.tab) && activate(doc.tab)
       }
       if (files.length && term) {
         cursor = 0
@@ -694,7 +782,12 @@ $('#format').onclick = () => {
   schedule()
 }
 $('#star').onclick = toggleStar
-$('#browse').onclick = async () => openFiles(await call('choose'))
+$('#browse').onclick = async () => {
+  const files = call('choose')
+  if (current?.home) warmMarkdown()
+  return openFiles(await files)
+}
+$('#create').onpointerenter = warmMarkdown
 $('#add').onclick = home
 $('#create').onclick = () => create()
 
@@ -881,7 +974,9 @@ window.addEventListener(
         ? () =>
             activate(
               tabs[
-                (tabs.indexOf(current) + (e.shiftKey ? -1 : 1) + tabs.length) %
+                (tabs.indexOf(pendingTab || current) +
+                  (e.shiftKey ? -1 : 1) +
+                  tabs.length) %
                   tabs.length
               ],
             )
@@ -895,7 +990,6 @@ window.addEventListener(
   true,
 )
 async function init() {
-  lucide.createIcons()
   const { data, paths, warning } = await call('init')
   Object.assign(cfg, data.cfg)
   recent = data.recent || []

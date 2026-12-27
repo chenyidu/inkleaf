@@ -299,23 +299,23 @@
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
-#work:has(#reviewSurface:not([hidden])) #spaceOverlay {
+#work:has(> #reviewSurface:not([hidden])) #spaceOverlay {
   display: none;
 }
 
 /* Use the outer margin first. Only reserve space inside a full pane
    when the note marker and the resize handle need to share that edge. */
-#work:has(.aiNoteMark) {
+#work:has(> :where(.aiNoteRail) > .aiNoteMark) {
   --note-margin: max(0px, (100% - var(--width) - 88px) / 2);
 }
-.wide #work:has(.aiNoteMark) {
+.wide #work:has(> :where(.aiNoteRail) > .aiNoteMark) {
   --note-margin: 0px;
 }
-#work:has(.aiNoteMark) .vditor-reset,
-#work:has(.aiNoteMark) .textFile .sourceBox {
+#work:has(> :where(.aiNoteRail) > .aiNoteMark) .vditor-reset,
+#work:has(> :where(.aiNoteRail) > .aiNoteMark) .textFile .sourceBox {
   padding-right: max(44px, var(--grip-edge) + 56px - var(--note-margin)) !important;
 }
-#work:has(.sideBySide) #widthGrip {
+#work:has(> .sideBySide) #widthGrip {
   display: none;
 }
 .pairRow pre.noNewline:after {
@@ -490,18 +490,20 @@
 #diskStatus{cursor:pointer;color:var(--accent)}
 
 /* Reserve separate lanes for diff markers and personal notes. */
-#work:has(#annotations:not([hidden])) .vditor-reset {
+#work:has(> #annotations:not([hidden])) .vditor-reset {
   padding-right: calc(var(--grip-edge) + 86px) !important;
 }
-#work:has(#annotations:not([hidden])) .textFile .sourceBox {
+#work:has(> #annotations:not([hidden])) .textFile .sourceBox {
   padding-right: calc(var(--grip-edge) + 86px) !important;
 }
 #reviewSurface .pairRow > div {
   padding-right: 46px;
 }
-#work:has(#reviewSurface.sideBySide) .aiNoteRail .noteNav {
+#work:has(> #reviewSurface.sideBySide) .aiNoteRail .noteNav {
   top: -30px;
 }
-#work:has(.aiNoteMark) #reviewSurface .pairHeading strong:last-child {
+/* Keep the selector specific to the comparison header. Matching a bare
+   strong here invalidates every bold inline span on unrelated UI changes. */
+#work:has(> :where(.aiNoteRail) > .aiNoteMark) #reviewSurface .pairBase {
   padding-right: 145px;
 }

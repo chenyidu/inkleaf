@@ -5,9 +5,7 @@ const { generateKeyPairSync, sign } = require('node:crypto')
 const { _electron } = require('playwright-core')
 const { makeUpdater, updates, latest, releases } = require('../src/updates.cjs')
 const { filename, digest, payload } = require('../src/manifest.cjs')
-const temp = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-update-'),
-)
+const temp = require('../scripts/dev-temp.cjs')('ink-update-')
 async function simulate() {
   if (process.env.INK_BIN) {
     const resources = path.join(path.dirname(process.env.INK_BIN), 'resources')

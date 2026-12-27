@@ -3,7 +3,7 @@ const fs = require('node:fs'),
   { _electron } = require('playwright-core')
 fs.mkdirSync('dist/temp', { recursive: true })
 async function run(bin) {
-  const root = fs.mkdtempSync(path.resolve('dist/temp/reading-'))
+  const root = require('../scripts/dev-temp.cjs')('reading-')
   const log = path.join(root, 'large.log')
   fs.writeFileSync(
     log,

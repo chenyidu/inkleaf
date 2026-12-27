@@ -3,7 +3,7 @@ const fs = require('node:fs'),
   { _electron } = require('playwright-core'),
   assert = require('node:assert/strict')
 ;(async () => {
-  const root = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ink-speed-'))
+  const root = require('../scripts/dev-temp.cjs')('ink-speed-')
   const paths = Array.from({ length: 8 }, (_, i) => path.join(root, i + '.md'))
   paths.forEach((p) =>
     fs.writeFileSync(

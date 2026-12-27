@@ -2,9 +2,7 @@ const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict'),
   { _electron } = require('playwright-core')
-const dir = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-inline-'),
-)
+const dir = require('../scripts/dev-temp.cjs')('ink-inline-')
 const doc = path.join(dir, 'inline.md')
 const md =
   [

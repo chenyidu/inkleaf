@@ -1,9 +1,7 @@
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const root = fs.mkdtempSync(
-  path.join(require('node:os').tmpdir(), 'ink-incremental-'),
-)
+const root = require('../scripts/dev-temp.cjs')('ink-incremental-')
 process.env.USERPROFILE = root
 process.env.CODEX_HOME = path.join(root, 'codex')
 process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude')
@@ -142,6 +140,14 @@ async function test() {
     const runtime = config.dirs.runtime
     const check = (h) => fs.existsSync(path.join(runtime, h + '.json'))
     await reviews.methods.reviewConfig('install', 'mcp', 'codex')
+    const channel = path.join(runtime, 'codex.json')
+    fs.renameSync(channel, channel + '.paused')
+    try {
+      assert.equal(await reviews.methods.agentProbe('codex'), '未收到连接请求')
+    } finally {
+      fs.renameSync(channel + '.paused', channel)
+    }
+    assert.equal(await reviews.methods.agentProbe('codex'), '连接正常')
     await reviews.acquire('claude', ['mcp', 'writing'])
     assert(check('session') && check('codex'))
     await reviews.methods.reviewConfig('remove', 'mcp', 'codex')

@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core')
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-tabs-'))
+const temp = require('../scripts/dev-temp.cjs')('ink-tabs-')
 const files = ['a.txt', '配置 2.测试.yaml', 'c.md'].map((name) =>
   path.join(temp, name),
 )
@@ -29,6 +29,22 @@ let app
     assert.equal(await page.title(), expected + ' - InkLeaf')
   }
   await checkTitle(files[2])
+  assert.ok(
+    await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('#tabs .tab')]
+      for (const i of [1, 0, 2]) {
+        buttons[i].click()
+        if (
+          !buttons[i].isConnected ||
+          !buttons[i].classList.contains('selected') ||
+          current !== tabs[i] ||
+          !current.pane.clientHeight
+        )
+          return false
+      }
+      return true
+    }),
+  )
   assert.equal(
     await page.textContent('#tabs .selected span'),
     path.basename(files[2]),

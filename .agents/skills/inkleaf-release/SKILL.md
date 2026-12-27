@@ -6,8 +6,11 @@ description: 在用户授权发布 InkLeaf 正式版本或验证自动更新时�
 # 发布 Windows 正式版
 
 1. 确认版本和授权范围。检查[远端同步](../../notes/sync.md)、[构建约定](../../../scripts/dist/AGENTS.md)和[签名密钥](../../notes/updates.md)。确认本地和两个远端的目标标签未占用，GitHub 无冲突发行版。若为中断重试，先比对已有提交、标签和附件，仅补缺项。
-2. 需要升级时执行 `npm version <版本号> --no-git-tag-version`。同步 README、安装手册、锁文件和 CHANGELOG。签名脚本读取 `## 版本号 · 日期` 下的发行说明。按[测试约定](../../../tests/AGENTS.md)完成一次完整源码回归、构建和打包验证，按改动扩充组。记录实际组数和耗时，禁止复用旧包。
+2. 需要升级时执行 `npm version <版本号> --no-git-tag-version`。同步 README、安装手册、锁文件和 CHANGELOG。签名脚本读取 `## 版本号 · 日期` 下的发行说明。清除 INK_BIN 和 ELECTRON_OVERRIDE_DIST_PATH，以最近正式发布标签为起点执行 `npm run test:plan -- --base <上版标签>`。按[测试约定](../../../tests/AGENTS.md)选择一次验证。常规执行 `npm run test:release`，涉及 Electron、构建器、分发规则变动或要求双轮全量时改用 `npm run test:deep`。命令已含依赖、审计、知识、构建和回归，禁止另行构建替换已测包。
+   - 失败先排查。未改变输入或产物的中断可按[续跑约定](../../notes/testing.md)在原命令后加 `-- --resume`。修复代码后重新验证。
+   - 核对退出码、`dist/temp/tests/` 中对应报告的 passed 状态、各环境通过数和业务组无缺项。记录复用数及耗时，检查 `git diff --check` 和 `git status -sb`。仅在授权发行时，紧接着对本轮产物运行一次 `npm run postdist`，将安装包转入 dist 并生成校验文件。若已完成转移则核对原产物，避免再次移动。
 3. 核对安装包与主程序产品版本、许可文件和 SHA256SUMS.txt。运行一次 `npm run release:sign`，该脚本会验签并复制差量文件。核对 dist/latest.yml 的 files[0] 名称、大小和 SHA-512。失败时排查密钥或产物，不自动初始化密钥。
+   - 涉及安装器、升级清理或用户数据位置时，在推送和发布前用本轮安装包完成[安装与卸载](../../../tests/AGENTS.md#安装与卸载)的隔离验证。核实覆盖升级、卸载保留、明确确认删除，记录结果。禁止对用户原件做删除验证。
 4. 在 master 上创建一次发布提交和版本标签。核实 publish 仅指向两家代码仓库后，在 PowerShell 中运行以下命令。如缺少聚合远端，针对两个已核实的远端分别执行同一原子推送。
 
 ```powershell

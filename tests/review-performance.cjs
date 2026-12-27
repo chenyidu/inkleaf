@@ -66,7 +66,7 @@ async function measureUpgrade(app, root, dense) {
 }
 
 async function run(bin) {
-  const root = fs.mkdtempSync(path.resolve('dist/temp/perf-review-'))
+  const root = require('../scripts/dev-temp.cjs')('perf-review-')
   function fixture(name, text) {
     const file = path.join(root, name)
     fs.writeFileSync(file, text)

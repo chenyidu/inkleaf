@@ -5,7 +5,7 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict')
 const iconv = require('iconv-lite')
 const { load, encode, language, readPage } = require('../src/files.cjs')
-const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ink-text-'))
+const root = require('../scripts/dev-temp.cjs')('ink-text-')
 const file = (name) => path.join(root, name)
 const sample = 'app:\r\n  name: 你好  \r\n  port: 8080\r\n\r\n'
 const yaml = file('设置.YML'),

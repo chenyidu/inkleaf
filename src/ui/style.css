@@ -265,10 +265,10 @@ main {
   --rail-edge: 12px;
   --grip-edge: var(--rail-edge);
 }
-body:has(#claudePanel:not([hidden])):not(.fullscreen) #work {
+body:has(> #claudePanel:not([hidden])):not(.fullscreen) #work {
   --rail-edge: 16px;
 }
-#work:has(#diffRail:not(:empty)) {
+#work:has(> #diffRail:not(:empty)) {
   --grip-edge: calc(var(--rail-edge) + 15px);
 }
 #work .docPane:not(.textFile)[data-mode='source'] .sourceBox,
@@ -1198,9 +1198,6 @@ section .outlineTop .batchHeadings {
 #work .virtualReading[data-windowed] > [data-ink-height]:not([data-ink-warm]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto attr(data-ink-height px, 2lh);
-}
-#work .virtualReading[data-windowed="reflow"] > [data-ink-height]:not([data-ink-warm]) {
-  contain-intrinsic-block-size: auto 2lh;
 }
 @media print {
   #work .virtualReading > * { content-visibility: visible !important; }

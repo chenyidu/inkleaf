@@ -2,7 +2,7 @@ const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ink-table-'))
+const dir = require('../scripts/dev-temp.cjs')('ink-table-')
 const file = path.join(dir, 'table.md')
 const raw =
   '| 名称 | 地址 | 说明 |\n|---|:---:|---:|\n|短|' +

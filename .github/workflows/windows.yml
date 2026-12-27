@@ -26,5 +26,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Verify test selection and checkpoints
+        run: npm run test:runner
       - name: Knowledge, storage, recovery and editor smoke
         run: npm test -- session-store reliability smoke session
