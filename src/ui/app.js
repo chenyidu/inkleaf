@@ -1005,7 +1005,7 @@ function openFiles(paths, restore = false) {
     .catch(notice)
   return queue
 }
-async function save(t = current, as = false, automatic = false, reviewItems) {
+async function save(t = current, as = false, automatic = false, reviewItems, reviewedText) {
   if (!hasDocument(t) || t.pages || t.trashing || t.switchingLanguage)
     return false
   if (t.confirming) return false
@@ -1016,7 +1016,9 @@ async function save(t = current, as = false, automatic = false, reviewItems) {
     if (!as && (!t.dirty || t.saveError || !ok)) return ok
   }
   clearTimeout(t.timer)
-  const value = batch?.text ?? documentValue(t),
+  const comparing = reviewedText !== undefined
+  if (comparing && (!t.review || !reviewItems || batch || modified(t))) return false
+  const value = reviewedText ?? batch?.text ?? documentValue(t),
     old = t.path,
     targetEol = t.targetEol,
     targetEncoding = t.targetEncoding
@@ -1038,6 +1040,10 @@ async function save(t = current, as = false, automatic = false, reviewItems) {
         if (automatic) t.saveError = true
         return false
       }
+      const anchor = comparing && t.review?.view === 'latest'
+        ? exitPosition(t, t.review)
+        : undefined
+      if (comparing) projectReviewedText(t, value)
       if (batch) await applyRestore(t, batch, true)
       delete t.draft
       if (t.targetEol === targetEol) delete t.targetEol
@@ -1070,7 +1076,10 @@ async function save(t = current, as = false, automatic = false, reviewItems) {
         }
       } else Object.assign(t, result, { language: t.language })
       t.savedText = value
-      if (t.review) loadReview(t, t.review.revision)
+      if (t.review) {
+        if (comparing) refreshAfterReview(t, anchor).catch(notice)
+        else loadReview(t, t.review.revision)
+      }
       if (
         !t.inline &&
         !t.pristinePreview &&

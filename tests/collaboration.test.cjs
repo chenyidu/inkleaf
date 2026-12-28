@@ -78,34 +78,27 @@ async function compareReplies(p, tool) {
   await p.keyboard.press('Escape')
   const resolved = await tool('list_comments')
   assert.equal(resolved.comments[0].awaitingChange, true)
-  assert.match(
-    await tool(
-      'create_review_baseline',
-      {
-        snapshot: resolved.snapshot,
-        commentIds: [first.comments[0].id],
-      },
-      true,
-    ),
-    /退出.*对比/,
-  )
-  assert.match(
-    await tool(
-      'apply_resolved',
-      {
-        snapshot: resolved.snapshot,
-        reviews: [
-          {
-            id: first.comments[0].id,
-            reply: '已改',
-            edits: [{ before: '当前段落', after: '新段落' }],
-          },
-        ],
-      },
-      true,
-    ),
-    /退出.*对比/,
-  )
+  for (const [flag, reason] of [['dirty', /保存/], ['external', /外部变更/]]) {
+    await p.evaluate((key) => { current[key] = true }, flag)
+    try {
+      assert.match(await tool('create_review_baseline', {
+        snapshot: resolved.snapshot, commentIds: [first.comments[0].id],
+      }, true), reason)
+    } finally {
+      await p.evaluate((key) => { current[key] = false }, flag)
+    }
+  }
+  const prepared = await tool('create_review_baseline', {
+    snapshot: resolved.snapshot, commentIds: [first.comments[0].id],
+  })
+  assert.ok(prepared.verified)
+  assert.equal(await p.evaluate((id) => call('versionText', id), prepared.baselineId), latest)
+  assert.ok(await p.isDisabled('#base option[value="' + prepared.baselineId + '"]'))
+  const reviews = [{
+    id: first.comments[0].id, reply: '已改',
+    edits: [{ before: '当前段落', after: '新段落' }],
+  }]
+  assert.match(await tool('apply_resolved', { snapshot: resolved.snapshot, reviews }, true), /基线/)
   await p.click('#reviewSplit')
   await p.evaluate(() => {
     const pre = document.querySelector('.pairRow.delta pre[data-side=base]')
@@ -205,9 +198,53 @@ async function compareReplies(p, tool) {
     '# 评审\n\n历史段落',
   )
   assert.equal(fs.readFileSync(doc, 'utf8'), latest)
+  const scopedBase = await tool('create_review_baseline', {
+    documentId, snapshot: shown.snapshot, commentIds: [first.comments[0].id],
+  })
+  assert.equal(scopedBase.baselineId, prepared.baselineId)
+  const saved = await tool('apply_resolved', {
+    documentId, snapshot: shown.snapshot, baselineId: scopedBase.baselineId, reviews,
+  })
+  assert.equal(saved.saved, true)
+  await p.waitForFunction(() => current.review && !current.review.busy)
+  assert.equal(await p.inputValue('#viewVersion'), revision)
+  assert.equal(await p.evaluate(() => current.review.viewText), '# 评审\n\n历史段落')
+  assert.equal(fs.readFileSync(doc, 'utf8'), latest.replace('当前段落', '新段落'))
   await p.click('#diffClose')
   await p.waitForFunction(() => !current.review)
-  assert.equal((await tool('list_comments')).snapshot, shown.snapshot)
+  assert.equal((await tool('list_comments')).comments.length, 0)
+  for (const split of [false, true]) {
+    const f = path.join(root, '审阅' + split + '.md')
+    const before = '# 开头\n\n原始记录\n\n' + Array.from({length: 180}, (_, n) => '段落' + n).join('\n\n')
+    fs.writeFileSync(f, before)
+    await p.evaluate(async ([f, before]) => {
+      await call('aiNotes', f, [{manual: true, resolved: true, awaitingChange: true,
+        text: '原始记录', answer: '更新'}])
+      await openFiles([f])
+      await compare(await call('snapshot', f, before.replace('原始记录', '原稿'), '历史'))
+    }, [f, before])
+    if (split) await p.click('#reviewSplit:enabled')
+    const base = await p.inputValue('#base')
+    const top = await p.evaluate(() => {
+      observed.scrollTop = 1100
+      return observed.scrollTop
+    })
+    assert.ok(top > 0)
+    const { snapshot, comments } = await tool('list_comments')
+    const id = comments[0].id
+    const { baselineId } = await tool('create_review_baseline', {snapshot, commentIds:[id]})
+    const patch = { snapshot, baselineId, reviews: [{id, reply:'已更新',
+      edits:[{before:'原始记录', after:'更新记录'}]}] }
+    assert.ok((await tool('apply_resolved', patch)).saved)
+    await p.waitForFunction(() => current.review && !current.review.busy)
+    assert.equal(await p.inputValue('#base'), base)
+    assert.equal(await p.isChecked('#reviewSplit'), split)
+    assert.ok(Math.abs(await p.evaluate(() => observed.scrollTop) - top) < 40)
+    assert.equal(await p.evaluate(() => current.review.viewText), before.replace('原始记录','更新记录'))
+    assert.equal(await p.evaluate((id) => call('versionText', id), baselineId), before)
+    await p.click('#diffClose')
+    await p.waitForFunction(() => !current.review)
+  }
 }
 ;(async () => {
   const home = path.join(root, 'codex')

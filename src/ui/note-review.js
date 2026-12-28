@@ -223,8 +223,7 @@ function attachReview(load, refresh) {
             ? !noteTab(target)
             : t === noteTab(target)
           : t === current
-      // Compare panes are projections. Review the live document and allow
-      // thread replies without granting access to edit either revision.
+      // The comparison is a projection. Only the live source can be updated.
       const checkTarget = () => {
         if (!active() || !t?.path) throw Error('请打开已保存的目标文档')
         if (t.detached) return
@@ -241,14 +240,12 @@ function attachReview(load, refresh) {
         if (t.review.busy) throw Error('版本对比正在加载，请稍后重试')
         if (pendingRestore(t))
           throw Error('请先确认或撤销待恢复的内容，再审阅批注')
-        if (kind !== 'inspect' && !(kind === 'deliver' && !data.applying))
-          throw Error(
-            '版本对比中仅可读取和回复批注，执行此操作请先退出版本对比',
-          )
+        if (!['inspect', 'deliver', 'baseline'].includes(kind))
+          throw Error('新增决策或归档前请先退出版本对比')
       }
       // Atomic saves can briefly trigger a redundant file watcher check.
       const until = performance.now() + 1500
-      while (active() && t?.reloading && performance.now() < until)
+      while (active() && (t?.reloading || t?.review?.busy) && performance.now() < until)
         await new Promise((resolve) => setTimeout(resolve, 25))
       checkTarget()
       if (t.reviewPending) {
@@ -337,8 +334,12 @@ function attachReview(load, refresh) {
         t.detached ||
         (t.path === value.p &&
           t.noteIdentity === value.identity &&
-          !t.review &&
+          !t.review?.busy &&
+          !pendingRestore(t) &&
+          !t.confirming &&
+          !t.composing &&
           !t.dirty &&
+          !modified(t) &&
           t.savedText === value.doc &&
           !t.saving &&
           !t.reloading &&
@@ -354,6 +355,7 @@ function attachReview(load, refresh) {
               prepareOnly: true,
             })
           : await call('reviewBaseline', t.path, value.doc, data.revision)
+        if (t.review) await refreshLocalVersions(t, t.review)
         return call('reviewResponse', id, {
           ...result,
           when: studio.versionTime(result.time),
@@ -404,7 +406,7 @@ function attachReview(load, refresh) {
               JSON.stringify(inspect(t, items).threads) !==
                 JSON.stringify(value.threads))
           )
-            throw Error('请先保存正文、退出对比并重新核对批注')
+            throw Error('请先保存正文、处理待恢复内容并重新核对批注')
         }
         check()
         const locate = quoteLookup(t.detached ? t : items, base)
@@ -451,6 +453,8 @@ function attachReview(load, refresh) {
           t.acceptingReview = true
           try {
             if (edits.length) {
+              if (t.review && !data.baselineId)
+                throw Error('请先创建并核验修改前基线')
               baseline = await call(
                 'reviewBaseline',
                 t.path,
@@ -459,14 +463,16 @@ function attachReview(load, refresh) {
                 data.baselineId,
               )
               check()
-              studio.edit(t, base, next)
+              const comparing = !!t.review
+              if (!comparing) studio.edit(t, base, next)
               if (
-                documentValue(t) !== next ||
+                (!comparing && documentValue(t) !== next) ||
                 !(await window.save(
                   t,
                   false,
                   true,
                   items.map((item, i) => ({ ...item, ...revised[i] })),
+                  comparing ? next : undefined,
                 ))
               )
                 throw Error('已创建基线，保存未完成，请核对正文，勿重复执行')

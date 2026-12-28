@@ -28,20 +28,29 @@ function versionDescription(action, value = '') {
 window.addEventListener('blur', () => {
   if ($('#versionName').open) $('#versionName').close('cancel')
 })
+function checkVersionSource(t) {
+  if (!hasDocument(t) || !t.path) throw Error('请先保存文件')
+  if (pendingRestore(t)) throw Error('请先确认并保存恢复内容，或撤销恢复')
+  if (t.external) throw Error('请先核对外部修改')
+  if (t.saving || t.reloading || t.review?.busy) throw Error('文件正在更新，请稍后重试')
+  if (t.dirty || (!t.pages && modified(t))) throw Error('请先保存修改，再创建本地版本')
+}
 const createVersion = studio.guard(async () => {
   const t = current
-  if (t.review || t.reading || t.pages) return notice('请在编辑模式下创建版本')
-  if (!hasDocument(t) || !t.path) return notice('请先保存文件')
-  const text = documentValue(t),
-    path = t.path
+  checkVersionSource(t)
+  const { path, id, review } = t
   const description = await versionDescription('创建版本')
-  if (description === null || t !== current || t.path !== path) return
-  if (t.saving) await t.saving
-  if (t.path !== path) return notice('文件路径已变更，请重新创建版本')
-  studio.validate(t, text)
-  await call('snapshot', path, text, description)
-  notice('已创建本地版本')
+  if (description === null || t !== current) return
+  if (t.path !== path || t.id !== id || t.review !== review)
+    throw Error('文件状态已变化，请重新创建版本')
+  checkVersionSource(t)
+  if (t.pages) notice('正在创建完整文件版本…')
+  else studio.validate(t, t.savedText)
+  await call('snapshotSaved', path, id, description)
+  if (review && t.review === review) await refreshLocalVersions(t, review)
+  if (current === t) notice('已创建本地版本')
 })
+$('#reviewCreate').onclick = createVersion
 function versionActions(parent, item, t, r) {
   const locked = t.batch?.revision === item.id
   function action(label, help, fn) {
@@ -63,6 +72,10 @@ function versionActions(parent, item, t, r) {
     b.title = locked ? '请先确认或撤销此版本的恢复操作' : help
     return b
   }
+  if (item.paged && !item.unavailable)
+    action('另存副本', '将完整文件保存到新路径', async () => {
+      if (await call('copyPagedVersion', item.id)) notice('已另存完整文件副本')
+    })
   if (!item.manual) {
     const keep = action('保留', '保留为手动版本，不参与自动清理', async () => {
       const description = await versionDescription('保留版本', item.description)
@@ -116,6 +129,7 @@ function versionChoices(select) {
       )
       el('span', row, 'desc', item.description)
       if (item.same) row.title = '与当前版本内容相同 · ' + option.text
+      if (item.paged) row.title = '完整文件版本，可另存副本后查看'
       if (item.unavailable) row.title = '版本无法读取'
       if (item.id.endsWith('.snap')) versionActions(line, item, t, r)
     } else row.textContent = option.text

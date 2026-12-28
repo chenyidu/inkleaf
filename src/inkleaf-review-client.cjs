@@ -97,7 +97,7 @@ const tools = [
   {
     name: 'create_review_baseline',
     description:
-      'Before changing text for resolved comments, save or reuse and verify the current source in InkLeaf local history. Pass the IDs requiring edits. Use the returned baselineId with apply_resolved and the same snapshot. Never use for replies alone.',
+      'Before changing text for resolved comments, save or reuse and verify the current source in InkLeaf local history. Pass the IDs requiring edits. Use the returned baselineId with apply_resolved and the same snapshot. Never use for replies alone. Works in comparison mode, including historical and split views. Use the saved live source, never a comparison pane.',
     inputSchema: object(
       {
         snapshot: string,
@@ -115,7 +115,7 @@ const tools = [
   {
     name: 'apply_resolved',
     description:
-      'Only for explicitly resolved discussions marked awaitingChange. For text edits first call create_review_baseline and pass its verified baselineId. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
+      'Only for explicitly resolved discussions marked awaitingChange. For text edits first call create_review_baseline and pass its verified baselineId. Comparison can stay open. Only change the saved live document, never a historical revision. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
     inputSchema: object(
       {
         snapshot: string,

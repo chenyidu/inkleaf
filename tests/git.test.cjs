@@ -575,6 +575,10 @@ let app
     configBytes(configText.replace('key199: 199', 'key199: 999')),
   )
   await page.evaluate((p) => openFiles([p]), paged)
+  await page.keyboard.press('Control+Shift+d')
+  await page.fill('#versionName input', '完整日志')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => $('#toast').textContent === '已创建本地版本')
   await page.click('#compare')
   await selectHead()
   await page.waitForFunction(() => current.review && !current.review.busy)
@@ -585,6 +589,28 @@ let app
   assert.equal(await page.evaluate(() => current.review.changes.length), 1)
   await page.locator('#annotations button').first().hover()
   assert.match(await page.innerText('#note'), /xyz/)
+  await page.click('#reviewCreate')
+  await page.fill('#versionName input', '第二页创建')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() =>
+    current.review.options.some((row) => row[4]?.description === '第二页创建'),
+  )
+  assert.equal(await page.inputValue('#base'), 'HEAD')
+  assert.equal(await page.evaluate(() => current.page), 1)
+  await page.click('#base')
+  const copy = path.join(dir, '完整副本.log')
+  await app.evaluate(({ dialog }, filePath) => {
+    const original = dialog.showSaveDialog
+    dialog.showSaveDialog = async () => {
+      dialog.showSaveDialog = original
+      return { filePath }
+    }
+  }, copy)
+  const copyButton = page.locator('#versionChoices').getByText('另存副本', { exact: true })
+  assert.equal(await copyButton.count(), 1)
+  await copyButton.click()
+  await page.waitForFunction(() => $('#toast').textContent === '已另存完整文件副本')
+  assert.ok(fs.readFileSync(copy).equals(fs.readFileSync(paged)))
   await page.click('#prevPage')
   await page.waitForFunction(() => current.page === 0)
   await page.waitForSelector('#base:enabled', { timeout: 20000 })

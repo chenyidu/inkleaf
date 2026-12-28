@@ -196,6 +196,7 @@ function finishReload(p, id, accepted) {
 }
 function info(p, file, id = randomUUID()) {
   const dir = path.dirname(p)
+  if (file.pages) file.stamp = require('./record-stamp.cjs')(p)
   file.id = id
   roots.add(dir)
   images.set(id, dir)
@@ -509,6 +510,29 @@ function start() {
     },
     metrics: () =>
       app.getAppMetrics().map((m) => [m.type, m.memory.workingSetSize]),
+    snapshotSaved: (p, id, description) => {
+      const file = originals.get(p)
+      if (!file || file.id !== id || (!file.pages && !file.bytes))
+        throw Error('文件状态已变化，请重新创建版本')
+      if (file.pages)
+        return vault.putPaged(p, file, description, () => originals.get(p) === file)
+      if (
+        vault.identity(p) !== file.identity ||
+        load(p, 0, file.bytes, file.override)
+      )
+        throw Error('文件已变更，请先核对外部修改')
+      return vault.put(p, file.text.replace(/\r\n?/g, '\n'), description)
+    },
+    copyPagedVersion: async (id) => {
+      const { name, dir, ext } = path.parse(vault.readPagedPath(id))
+      const result = await dialog.showSaveDialog(win, {
+        title: '另存大文件版本副本（请选择新文件名）',
+        defaultPath: path.join(dir, name + '-副本' + ext),
+      })
+      if (result.canceled || !result.filePath) return false
+      await vault.copyPaged(id, result.filePath)
+      return true
+    },
     snapshots: (p, live) => vault.list(p, live),
     snapshot: (p, text, description) => {
       if (originals.get(p)?.identity !== vault.identity(p)) {

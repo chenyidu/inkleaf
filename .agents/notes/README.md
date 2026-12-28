@@ -21,7 +21,7 @@
 | [TIP、操作指引与快捷键分层](../notes/operation-guidance.md)、中文右键菜单 | `src/ui/tips.js`、`guide.js`、`guide.css`、`productivity.js`、`navigation.js`、`src/main.cjs` | `productivity.test.cjs`、`modes.test.cjs`、`reading.test.cjs`、`ai.test.cjs` |
 | [即时模式行内源码](readonly-preview.md) | `src/ui/inline.js`、`source.js`、`author.js`、`position.js` | `inline.test.cjs`、`reading.test.cjs` |
 | 表格解析、序列化和布局 | `src/ui/tables.js`、`style.css` | `table.test.cjs` |
-| [版本创建、Agent 基线、备份、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `collaboration.test.cjs`、`productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`reliability.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
+| [版本创建、Agent 基线、备份、对比与分批恢复](versions.md) | `src/versions.cjs`、`src/paged-version.cjs`、`src/git.cjs`、`src/ui/studio.js`、`src/ui/compare.js`、`versions.js`、`compare.css` | `collaboration.test.cjs`、`productivity.test.cjs`、`git.test.cjs`、`workspace.test.cjs`、`reliability.test.cjs`、`tabs.test.cjs`、`text.test.cjs`、`smoke.cjs` |
 | Mermaid 渲染与缩放、Mermaid 和 LaTeX 模板 | `scripts/dist/prepare.cjs`、`src/diagrams.cjs`、`src/ui/diagrams.js`、`src/ui/document-view.js`、`diagram-layout.js`、`catalog.js`、`templates.js`、`templates.css` | `templates.test.cjs`、`mermaid.test.cjs` |
 | [跨文件查找与撤销](../notes/workspace.md) | `src/versions.cjs`、`src/workspace.cjs`、`src/search-worker.cjs`、`src/ui/matching.js`、`src/export-files.cjs`、`studio.js`、`workspace.js` | `workspace.test.cjs`、`reliability.test.cjs`、`text.test.cjs` |
 | 标题、粘贴图片、资源和导出 | `navigation.js`、`src/assets.cjs`、`src/export.cjs`、`src/word.cjs`、`author.js`、`export.js` | `workspace.test.cjs`、`productivity.test.cjs` |

@@ -1,6 +1,7 @@
 const fs = require('node:fs'),
   path = require('node:path'),
   { createHash, randomUUID } = require('node:crypto')
+const paged = require('./paged-version.cjs')
 const hash = (data) => createHash('sha256').update(data).digest('hex')
 function identity(p) {
   const stat = fs.statSync(p, { bigint: true, throwIfNoEntry: false })
@@ -37,6 +38,10 @@ function versions(dir, storage, onReplace, log = () => {}) {
     return summary
   }
   function summary(id) {
+    if (rows.get(id)?.paged) {
+      const { p, description, digest } = paged.metadata(path.join(dir, id), storage)
+      return { p, description, digest }
+    }
     const signature = stamp(path.join(dir, id))
     let record = summaries.get(id)
     if (record?.signature === signature) return record
@@ -73,12 +78,13 @@ function versions(dir, storage, onReplace, log = () => {}) {
   }
   function read(id) {
     if (!rows.has(id)) throw Error('记录已清理')
+    if (rows.get(id).paged) throw Error('大文件版本请另存副本后查看')
     return JSON.parse(
       storage.decryptString(fs.readFileSync(path.join(dir, id))),
     )
   }
   for (const id of fs.readdirSync(dir)) {
-    const m = /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)([mu]?)\.(snap|recover)$/.exec(
+    const m = /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)([mup]?)\.(snap|recover)$/.exec(
       id,
     )
     if (m)
@@ -86,7 +92,8 @@ function versions(dir, storage, onReplace, log = () => {}) {
         id,
         key: m[1],
         time: +m[2],
-        manual: m[4] === 'm',
+        manual: m[4] === 'm' || m[4] === 'p',
+        paged: m[4] === 'p',
         legacy: !m[4],
         draft: m[5] === 'recover',
         size: fs.statSync(path.join(dir, id)).size,
@@ -228,7 +235,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
     let row = latest(k, false)
     if (expected !== undefined && (!row?.manual || row.id !== expected))
       throw Error('修改前版本已删除或变化，请重新审阅')
-    let record = row?.manual ? read(row.id) : null
+    let record = row?.manual && !row.paged ? read(row.id) : null
     const reused = record?.text === text
     if (!reused) {
       if (expected !== undefined)
@@ -302,6 +309,48 @@ function versions(dir, storage, onReplace, log = () => {}) {
     } else log('DEBUG', '版本 · 写入恢复草稿')
     return id
   }
+  const packing = new Set()
+  async function putPaged(p, file, description, active) {
+    if (excluded(p)) throw Error('文件位于排除范围，无法创建版本')
+    if (!storage.isEncryptionAvailable()) throw Error('系统加密不可用，未写入本地版本')
+    const k = historyKey(p)
+    if (!k || identity(p) !== file.identity || stamp(p) !== file.stamp)
+      throw Error('文件已变更，请先核对外部修改')
+    if (packing.has(k)) throw Error('正在创建此文件的版本')
+    const tmp = path.join(dir, randomUUID() + '.snap.tmp')
+    packing.add(k)
+    try {
+      const data = await paged.pack(p, tmp, file.size)
+      const old = latest(k, false)
+      let same
+      if (old?.paged) {
+        try {
+          const meta = summary(old.id)
+          if (meta.digest === data.digest) same = meta
+        } catch {} // Keep unreadable history for explicit cleanup.
+      }
+      const time = Math.max(Date.now(), (old?.time || 0) + 1)
+      const id = [k, time, randomUUID()].join('-') + 'p.snap'
+      paged.seal(tmp, storage, {
+        ...data, p, description: description.trim() || same?.description || '',
+      })
+      if (!active() || excluded(p) || stamp(p) !== file.stamp || historyKey(p) !== k)
+        throw Error('文件或备份设置已变化，未创建版本')
+      const size = fs.statSync(tmp).size
+      fs.renameSync(tmp, path.join(dir, id))
+      rows.set(id, { id, key: k, time, draft: false, manual: true, paged: true, size })
+      if (same) drop(old.id)
+      log('INFO', '版本 · 创建或更新大文件版本')
+      return id
+    } finally {
+      packing.delete(k)
+      require('./unlink.cjs')(tmp)
+    }
+  }
+  function copyPaged(id, target) {
+    if (!rows.get(id)?.paged) throw Error('大文件版本不存在')
+    return paged.copy(path.join(dir, id), target, storage)
+  }
   function describe(id, description) {
     const row = rows.get(id)
     if (!row || row.draft) throw Error('版本不存在')
@@ -329,6 +378,12 @@ function versions(dir, storage, onReplace, log = () => {}) {
     replace,
     detach,
     put,
+    putPaged,
+    copyPaged,
+    readPagedPath(id) {
+      if (!rows.get(id)?.paged) throw Error('大文件版本不存在')
+      return summary(id).p
+    },
     reviewBaseline,
     describe,
     read,
@@ -410,7 +465,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
           result.push({
             ...row,
             description: meta.description,
-            same: current === meta.digest,
+            same: !row.paged && current === meta.digest,
           })
         } catch {
           result.push({ ...row, unavailable: true })

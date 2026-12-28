@@ -48,11 +48,12 @@ const statusTips = (() => {
         !t.pages && 'annotate',
         ai && 'selected',
       ]
-    if (t.pages) return [saved && 'compare']
+    if (t.pages) return [saved && 'compare', saved && 'create']
     if (!edit)
       return [
         !t.language && 'modes',
         saved && 'compare',
+        saved && 'create',
         saved && !t.language && 'links',
       ]
     if (t.language)

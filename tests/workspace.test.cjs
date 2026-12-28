@@ -517,8 +517,9 @@ const fs = require('node:fs'),
       again.evaluate(() =>
         call('snapshots', current.path, documentValue(current)),
       )
-    async function createLocal(description) {
-      await again.keyboard.press('Control+Shift+d')
+    async function createLocal(description, button = false) {
+      if (button) await again.click('#reviewCreate')
+      else await again.keyboard.press('Control+Shift+d')
       await again.fill('#versionName input', description)
       await again.keyboard.press('Enter')
       await again.waitForSelector('#versionName', { state: 'hidden' })
@@ -528,6 +529,23 @@ const fs = require('node:fs'),
       await again.evaluate(() => ($('#toast').textContent = ''))
       assert.equal((await list())[0].description, description)
     }
+    const markdown = path.join(root, 'snapshot-modes.md')
+    const raw = '# 版本\r\n\r\n**A**\r\n'
+    fs.writeFileSync(markdown, raw)
+    await again.evaluate((p) => openFiles([p]), markdown)
+    for (const mode of ['reading', 'edit', 'split', 'source']) {
+      await again.evaluate((m) => setMode(current, m), mode)
+      await createLocal(mode)
+      assert.equal(await again.evaluate(() => current.mode), mode)
+      const rows = await list()
+      assert.equal(rows.length, 1)
+      assert.equal(
+        await again.evaluate((id) => call('versionText', id), rows[0].id),
+        raw.replaceAll('\r\n', '\n'),
+      )
+    }
+    assert.equal(fs.readFileSync(markdown, 'utf8'), raw)
+    await again.evaluate((p) => openFiles([p]), demo)
     await createLocal('第一版')
     const first = (await list())[0]
     await createLocal('更新说明')
@@ -535,8 +553,30 @@ const fs = require('node:fs'),
     assert.equal(updated.length, 1)
     assert.ok(updated[0].time > first.time)
     await again.evaluate(() => studio.edit(current, 'A', 'B'))
-    await createLocal('第二版')
+    await again.keyboard.press('Control+Shift+d')
+    await again.waitForFunction(() => $('#toast').textContent.includes('请先保存修改'))
+    assert.equal((await list()).length, 1)
     assert.equal(fs.readFileSync(demo, 'utf8'), 'A')
+    await again.evaluate(() => save())
+    await again.keyboard.press('Control+d')
+    await again.waitForSelector('#viewVersion:enabled')
+    await again.selectOption('#viewVersion', updated[0].id)
+    await again.waitForSelector('#viewVersion:enabled')
+    await createLocal('第二版', true)
+    const second = (await list())[0].id
+    assert.equal(await again.evaluate((id) => call('versionText', id), second), 'B')
+    assert.equal(await again.inputValue('#viewVersion'), updated[0].id)
+    assert.ok(await again.isDisabled('#base option[value="' + second + '"]'))
+    await again.selectOption('#viewVersion', 'latest')
+    await again.waitForSelector('#base:enabled')
+    await again.selectOption('#base', updated[0].id)
+    await again.click('#reviewSplit:enabled')
+    await createLocal('第二版')
+    assert.ok(await again.isChecked('#reviewSplit'))
+    assert.equal(await again.inputValue('#base'), updated[0].id)
+    assert.equal(await again.locator('#base option:disabled').count(), 1)
+    await again.click('#diffClose')
+    await again.waitForSelector('#comparison', { state: 'hidden' })
     await again.evaluate(async () => {
       studio.edit(current, 'B', 'C')
       await save()
@@ -552,6 +592,9 @@ const fs = require('node:fs'),
     await again.click('#reviewSplit:enabled')
     await again.click('.restoreHunk')
     await again.waitForSelector('#undoPart:enabled')
+    await again.click('#reviewCreate')
+    await again.waitForFunction(() => $('#toast').textContent.includes('撤销恢复'))
+    assert.equal((await list()).length, 2)
     assert.equal(await again.evaluate(() => reviewText(current)), 'A')
     await again.keyboard.press('Control+w')
     await again.waitForSelector('#restoreConfirm[open]')

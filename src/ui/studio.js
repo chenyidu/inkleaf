@@ -190,11 +190,33 @@ const studio = (() => {
       pad(d.getMinutes())
     )
   }
+  function appendHistory(items, list, commits) {
+    const history = list.map((r) => ({
+      ...r,
+      source:
+        r.description === 'Agent 修改前'
+          ? 'Agent 基线'
+          : r.manual
+            ? '手动创建'
+            : '自动备份',
+    }))
+    history.push(...commits)
+    for (const r of history.sort((a, b) => b.time - a.time)) {
+      const when = versionTime(r.time)
+      items.push([
+        r.id,
+        [when, r.source, r.description].filter(Boolean).join(' · '),
+        r.same || r.unavailable || r.paged,
+        r.source,
+        { ...r, when },
+      ])
+    }
+  }
   async function baselines(t, live) {
     const file = t.path
     let error = ''
     const [list, head, disk] = await Promise.all([
-      t.pages ? [] : call('snapshots', file, live),
+      call('snapshots', file, t.pages ? undefined : live),
       call('gitBase', file, 'HEAD', t.page).catch((e) => {
         error = e.message.split('Error: ').pop()
       }),
@@ -218,15 +240,7 @@ const studio = (() => {
           ]
         : []),
     ]
-    const history = list.map((r) => ({
-      ...r,
-      source:
-        r.description === 'Agent 修改前'
-          ? 'Agent 基线'
-          : r.manual
-            ? '手动创建'
-            : '自动备份',
-    }))
+    const history = []
     if (head) {
       if (head.stagedChange) items.push(['index', '暂存版本', false, 'Git'])
       for (const v of head.missing
@@ -242,16 +256,7 @@ const studio = (() => {
           })
       }
     }
-    for (const r of history.sort((a, b) => b.time - a.time)) {
-      const when = versionTime(r.time)
-      items.push([
-        r.id,
-        [when, r.source, r.description].filter(Boolean).join(' · '),
-        r.same || r.unavailable,
-        r.source,
-        { ...r, when },
-      ])
-    }
+    appendHistory(items, t.pages ? list.filter((r) => r.paged) : list, history)
     async function get(id) {
       if (id === 'disk') return disk
       if (id.endsWith('.snap'))
@@ -651,6 +656,7 @@ const studio = (() => {
   }
   return {
     baselines,
+    appendHistory,
     versionTime,
     confirmRemoval,
     backupPolicy,

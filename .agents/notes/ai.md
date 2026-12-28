@@ -51,7 +51,7 @@
 
 - [工具定义](../../src/inkleaf-review-client.cjs)和[审阅模板](../../src/ui/inkleaf-review.md)共用 current、opened、directory、all。先收集分页结果再提交，避免待处理列表缩短后跳项。documentId 只从已关联的加密批注记录产生，返回后 30 分钟内有效。不得直接接受调用者提供的本地路径读取正文。
 - [审阅](../../src/ui/note-review.js)优先取已挂载编辑器的当前值，未打开及节能文件只在定向请求时读取磁盘。提交检查文件身份、快照、批注版本和选区，后台回复不激活标签或直接写正文。关联方案用 topic，跨文件的 create_review_baseline 和 apply_resolved 逐文件核验各自基线，未打开文件走 reviewTarget 检查身份、批注修订和正文，再复用带冲突检查的保存流程。测试见[跨文件协作](../../tests/collaboration.test.cjs)。
-- 对比稳定时，默认当前页签和指定 documentId 使用相同检查。inspect 始终以当前版本的 documentValue 生成快照，历史批注带版本标签和原选文，at 为 -1。只开放读取和 submit_batch_review 的原线程回复，不授权新增决策、归档、create_review_baseline 或 apply_resolved。加载对比和未确认恢复时拒绝以上文档请求，范围目录仍只能返回摘要。异步读取批注前后都要核对活动目标和文件身份。
+- 对比稳定时，默认当前页签和指定 documentId 使用相同检查。inspect 始终以当前版本的 documentValue 生成快照，历史批注带版本标签和原选文，at 为 -1。允许读取、原线程回复和对当前已保存正文执行 create_review_baseline、apply_resolved。历史引文不能直接用于编辑。对比写入必须提供核验过的 baselineId，在原子保存成功后才调用 projectReviewedText 更新编辑器并清除旧恢复栈。refreshAfterReview 异步刷新对比，按源码行映射当前阅读位置，保留历史选择、分屏和忽略选项。禁止在对比中新增决策或归档。加载对比和未确认恢复时拒绝以上文档请求，范围目录仍只能返回摘要。异步读取批注前后都要核对活动目标和文件身份。
 
 ## Agent 正文与批注同步
 

@@ -328,6 +328,7 @@ function updateBindings() {
   const hints = {
     '#side': ['侧栏', 'sidebar'],
     '#compare': ['版本对比', 'compare'],
+    '#reviewCreate': ['以当前文件最新保存的内容创建本地版本', 'create'],
     '#diffClose': ['结束对比', 'compare'],
     '#search': [!canStartEdit(current) ? '查找' : '查找替换', 'find'],
     '#location': ['跳转到行', 'jump'],

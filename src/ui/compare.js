@@ -873,6 +873,44 @@ function statusReview() {
       (r.revision === 'none' ? '选择对比版本后查看差异' : '悬停查看批注')
   $('#diffPrev').disabled = $('#diffNext').disabled = !n || r.busy
 }
+// Refresh local history without replacing the comparison surface or re-reading Git.
+async function refreshLocalVersions(t, r) {
+  const list = await call('snapshots', r.file, t.pages ? undefined : r.current)
+  if (t.review !== r) return
+  const items = r.options.filter((option) => !option[4])
+  const commits = r.options.map((option) => option[4]).filter((row) => row?.commit)
+  studio.appendHistory(items, t.pages ? list.filter((row) => row.paged) : list, commits)
+  r.options = items
+  if (current === t) {
+    $('#versionChoices').hidePopover()
+    fillVersionMenus(r)
+  }
+}
+function fillVersionMenus(r) {
+  studio.fill(viewSelect, r.options)
+  studio.fill(baseSelect, [
+    ['none', '无', false, '对比'],
+    ...r.options
+      .filter(([key]) => key !== 'latest')
+      .map(([key, title, disabled, group]) => [
+        key,
+        title,
+        disabled || key === r.view,
+        group,
+      ]),
+  ])
+  for (const [menu, value] of [
+    [viewSelect, r.view],
+    [baseSelect, r.revision],
+  ]) {
+    menu.value = value
+    menu.title =
+      menu === baseSelect && r.options.length === 1
+        ? '暂无其他版本'
+        : menu.selectedOptions[0]?.text || ''
+    menu.disabled = r.busy
+  }
+}
 function syncReview(t) {
   documentScroll()
   for (const menu of document.querySelectorAll('.inkMenu:popover-open'))
@@ -902,29 +940,8 @@ function syncReview(t) {
   if (!r) return
   for (const input of document.querySelectorAll('#ignoreOptions input'))
     input.checked = !!r.flags[input.value]
-  studio.fill(viewSelect, r.options)
-  studio.fill(baseSelect, [
-    ['none', '无', false, '对比'],
-    ...r.options
-      .filter(([key]) => key !== 'latest')
-      .map(([key, title, disabled, group]) => [
-        key,
-        title,
-        disabled || key === r.view,
-        group,
-      ]),
-  ])
-  for (const [menu, value] of [
-    [viewSelect, r.view],
-    [baseSelect, r.revision],
-  ]) {
-    menu.value = value
-    menu.title =
-      menu === baseSelect && r.options.length === 1
-        ? '暂无其他版本'
-        : menu.selectedOptions[0]?.text || ''
-    menu.disabled = r.busy
-  }
+  $('#reviewCreate').disabled = r.busy
+  fillVersionMenus(r)
   const split = $('#reviewSplit')
   split.disabled = !r.different || r.busy
   split.checked = !!r.split
@@ -1097,6 +1114,7 @@ async function loadReview(
   revision = 'none',
   view = t.review?.view || 'latest',
   previous = t.review,
+  retainSelection = false,
 ) {
   const r = (t.review = {
     flags: previous?.flags || {},
@@ -1118,7 +1136,9 @@ async function loadReview(
     if (t.review !== r) return
     r.options = [latestOption, ...versions.items]
     const available = (id) =>
-      r.options.some(([key, , disabled]) => id === key && !disabled)
+      r.options.some(([key, , disabled, , item]) =>
+        id === key && (!disabled || (retainSelection && item?.same)),
+      )
     if (!available(view)) {
       r.view = view = 'latest'
       revision = 'none'
@@ -1248,8 +1268,11 @@ function exitPosition(t, r) {
     line = readPosition(projection, pane)
   }
   if (!Number.isFinite(line)) return fallback()
-  if (r.viewText === r.current) return line
-  const parts = Diff.diffLines(r.viewText, r.current, { timeout: 100 })
+  return mapReviewLine(r.viewText, r.current, line, fallback)
+}
+function mapReviewLine(before, after, line, fallback) {
+  if (before === after || !Number.isFinite(line)) return line
+  const parts = Diff.diffLines(before, after, { timeout: 100 })
   if (!parts) return fallback()
   let old = 0,
     now = 0
@@ -1262,7 +1285,33 @@ function exitPosition(t, r) {
   }
   return 'end'
 }
+// Reload only after the atomic save. Never delay the MCP acknowledgement on Git.
+async function refreshAfterReview(t, anchor) {
+  const old = t.review
+  const loading = loadReview(t, old.revision, old.view, old, true)
+  const next = t.review
+  await loading
+  if (t !== current || next !== t.review || anchor == null || !observed) return
+  const line = mapReviewLine(old.current, next.current, anchor, () => anchor)
+  if (!next.split) {
+    if (!t.language && Number.isFinite(line)) indexPreview(t, next.current, false)
+    placePosition(t, t.scroll, line)
+  } else if (!Number.isFinite(line)) {
+    observed.scrollTop = line === 'end' ? observed.scrollHeight : 0
+  } else {
+    for (const row of observed.children) {
+      const first = Number(row.dataset.start) - 1
+      const end = Number(row.dataset.end)
+      if (!(first <= line && line < end)) continue
+      const rect = row.getBoundingClientRect()
+      observed.scrollTop += rect.top - observed.getBoundingClientRect().top +
+        rect.height * (line - first) / (end - first)
+      break
+    }
+  }
+}
 async function endReview(t, mode) {
+  if (t.acceptingReview) return false
   if (!t.review) return true
   if (pendingRestore(t) && !(await confirmRestore(t, 'exit'))) return false
   const position = exitPosition(t, t.review)
@@ -1515,7 +1564,7 @@ function moveRestore(direction) {
   const t = current,
     b = t.batch,
     r = t.review
-  if (!b || !r || r.busy || t.confirming || t.saving) return
+  if (!b || !r || r.busy || t.confirming || t.saving || t.acceptingReview) return
   if (direction === 0) {
     b.index = 0
     b.text = b.original
@@ -1607,6 +1656,14 @@ async function confirmRestore(t, action) {
     t.confirming = false
   }
 }
+function projectReviewedText(t, text) {
+  if (t.reviewOrigin) t.reviewOrigin.selection = null
+  if (t.language) {
+    ensureSource(t, text)
+    t.scroll = t.sourceView.scroll
+  } else project(t, text)
+  delete t.batch
+}
 async function applyRestore(t, b, alreadySaved = false, changing = false) {
   if (
     !alreadySaved &&
@@ -1628,12 +1685,7 @@ async function applyRestore(t, b, alreadySaved = false, changing = false) {
     return
   }
   if (t.external) t.preserveConflict = true
-  if (t.reviewOrigin) t.reviewOrigin.selection = null
-  if (t.language) {
-    ensureSource(t, b.text)
-    t.scroll = t.sourceView.scroll
-  } else project(t, b.text)
-  delete t.batch
+  projectReviewedText(t, b.text)
   if (!alreadySaved) dirty(t)
   else studio.scheduleBackup(t)
   call('restored', false).catch(() => {})
@@ -1645,6 +1697,7 @@ async function restoreReview(r, patch) {
   function verify() {
     if (
       t !== current ||
+      t.acceptingReview ||
       !canRestore(t, r) ||
       t.path !== r.file ||
       reviewText(t) !== r.current

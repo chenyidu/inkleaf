@@ -144,7 +144,47 @@ const search = (paths) =>
     replace: 'XYZ',
     docs: paths.map((path) => ({ path, deferred: true })),
   })
+async function checkPagedSnapshots() {
+  const stamp = require('../src/record-stamp.cjs')
+  const archive = path.join(dir, 'large-history')
+  const source = path.join(dir, '大文件.txt')
+  const target = path.join(dir, '另存.txt')
+  const bytes = Buffer.from('\ufeff' + '行\r\n🍂'.repeat(850000) + '末尾', 'utf16le')
+  fs.writeFileSync(source, bytes)
+  const file = { ...load(source), identity: identity(source), stamp: stamp(source) }
+  assert.ok(file.pages > 1)
+  const store = versions(archive, storage)
+  const save = () => store.putPaged(source, file, '整份', () => true)
+  const first = save()
+  await assert.rejects(save(), /正在创建/)
+  const id = await first
+  assert.ok(fs.statSync(path.join(archive, id)).size < bytes.length)
+  assert.throws(() => store.read(id), /另存副本/)
+  const cold = versions(archive, storage)
+  assert.equal(cold.backupPage().items[0].description, '整份')
+  assert.ok((await cold.list(source))[0].manual)
+  await assert.rejects(cold.copyPaged(id, source), /尚不存在的文件名/)
+  await cold.copyPaged(id, target)
+  assert.ok(fs.readFileSync(target).equals(bytes))
+  fs.unlinkSync(target)
+  const pending = save()
+  fs.appendFileSync(source, 'x')
+  await assert.rejects(pending, /变化|变更/)
+  assert.equal((await store.list(source)).length, 1)
+  assert.ok(!fs.readdirSync(archive).some((s) => s.endsWith('.tmp')))
+  const fd = fs.openSync(path.join(archive, id), 'r+')
+  const byte = Buffer.alloc(1)
+  fs.readSync(fd, byte, 0, 1, 100)
+  byte[0] ^= 1
+  fs.writeSync(fd, byte, 0, 1, 100)
+  fs.closeSync(fd)
+  await assert.rejects(cold.copyPaged(id, target))
+  assert.ok(!fs.existsSync(target))
+  assert.equal(cold.removeBackups([id]), 1)
+  assert.equal(cold.backupPage().items.length, 0)
+}
 async function run() {
+  await checkPagedSnapshots()
   for (const [text, term, regex, word, expected, replace] of [
     ['a{2} aa', 'a{2}', false, false, ['a{2}']],
     ['x{', '{', false, false, ['{']],

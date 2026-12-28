@@ -20,7 +20,7 @@
 | 格式化 JSON、YAML、XML | Shift+Alt+F |
 | Markdown 图表与公式模板 | Ctrl+Shift+M |
 | 打开 AI 终端，有选区时复制源码 | Alt+Q |
-| 在编辑模式创建本地版本 | Ctrl+Shift+D |
+| 用当前文件已保存的内容创建本地版本 | Ctrl+Shift+D |
 | 进入或退出版本对比 | Ctrl+D |
 | 对比时撤销或重做恢复 | Ctrl+Z / Ctrl+Y |
 | 查找替换 | Ctrl+F 或 Ctrl+H |
