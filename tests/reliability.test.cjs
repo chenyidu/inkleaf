@@ -36,6 +36,98 @@ function checkProfile() {
   }
 }
 checkProfile()
+function checkLayout() {
+  const { prepare, cacheNames } = require('../src/storage-layout.cjs')
+  const base = path.join(dir, 'layout'),
+    root = path.join(base, 'data'),
+    cache = path.join(base, 'cache')
+  const write = (file, body = 'preserve') => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, body)
+  }
+  for (const f of [
+    'session.json',
+    'ai-notes/a.notes',
+    'versions/a.snap',
+    'drafts/a.draft',
+    'ai-history/old',
+    'ai.json',
+    'Local State',
+    'Network/Cookies',
+    'Partitions/unrelated/keep',
+    'Partitions/ai-yuanbao/junk',
+    'Cache/old',
+  ])
+    write(path.join(root, f))
+  write(path.join(cache, 'unrelated'))
+  const layout = prepare(root, { installed: true, cache })
+  for (const f of [
+    'config/session.json',
+    'annotations/a.notes',
+    'versions/a.snap',
+    'drafts/a.draft',
+    'config/ai-history/old',
+    'config/ai.json',
+    'runtime/Local State',
+    'runtime/Network/Cookies',
+    'runtime/Partitions/unrelated/keep',
+  ])
+    assert.equal(fs.readFileSync(path.join(root, f), 'utf8'), 'preserve')
+  assert(!fs.existsSync(path.join(root, 'runtime/Partitions/ai-yuanbao')))
+  assert(!fs.existsSync(path.join(root, 'Cache')))
+  assert.equal(
+    fs.readFileSync(path.join(cache, 'unrelated'), 'utf8'),
+    'preserve',
+  )
+  assert(!cacheNames.includes('Network'))
+  assert.equal(layout.cache, layout.runtime)
+  write(path.join(layout.runtime, 'GPUCache/file'))
+  layout.queueClear()
+  prepare(root, { installed: true, cache })
+  assert(!fs.existsSync(path.join(layout.runtime, 'GPUCache/file')))
+  write(path.join(root, 'session.json'), 'different')
+  assert.throws(() => prepare(root, { installed: true, cache }), /冲突/)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'config/session.json'), 'utf8'),
+    'preserve',
+  )
+  if (process.platform === 'win32') {
+    const user = 'test account'
+    const owned = path.join(dir, 'private-cache')
+    const profile = path.join(dir, 'private-profile')
+    fs.mkdirSync(owned)
+    fs.writeFileSync(
+      path.join(owned, '.inkleaf-cache'),
+      'InkLeafCache/1|' + user,
+      'utf16le',
+    )
+    const options = { account: user, cache: owned, installed: true }
+    const layout = prepare(profile, options)
+    assert.equal(layout.cache, owned)
+    write(path.join(layout.runtime, 'Cache', 'entry'))
+    assert(fs.existsSync(path.join(owned, 'Cache', 'entry')))
+    fs.rmSync(path.join(owned, 'Cache'), { recursive: true })
+    prepare(profile, options)
+    assert(fs.statSync(path.join(layout.runtime, 'Cache')).isDirectory())
+    fs.rmSync(owned, { recursive: true })
+    assert.equal(prepare(profile, options).cache, layout.runtime)
+    assert(!fs.existsSync(path.join(layout.runtime, 'Cache')))
+  }
+  const linked = path.join(dir, 'layout-linked')
+  write(path.join(linked, 'Partitions/ai-qianwen/file'))
+  fs.symlinkSync(
+    cache,
+    path.join(linked, 'Partitions/ai-qianwen/link'),
+    'junction',
+  )
+  prepare(linked, { installed: true })
+  assert.equal(
+    fs.readFileSync(path.join(cache, 'unrelated'), 'utf8'),
+    'preserve',
+  )
+  assert(fs.existsSync(path.join(linked, 'runtime/Partitions/ai-qianwen/link')))
+}
+checkLayout()
 const p = path.join(dir, 'test.txt'),
   q = path.join(dir, 'other.txt')
 const notes = () =>

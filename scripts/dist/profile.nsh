@@ -1,5 +1,25 @@
 ; InkLeaf profiles are never part of the removable program file set.
 ; Only per-user installs may create a private profile beside the executable.
+!macro InkPrivateDirectory name marker prefix
+    ; A protected DACL at creation prevents inheriting write access for
+    ; other users on a shared drive. The 32-bit NSIS stub uses a 12-byte SA.
+    System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", i 1, *p .r0, p 0) i .r1'
+    ${If} $1 != 0
+      System::Call '*(i 12, p r0, i 0) p .r2'
+      System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR\${name}", p r2) i .r3'
+      System::Free $2
+      System::Call 'kernel32::LocalFree(p r0)'
+      ${If} $3 != 0
+        ClearErrors
+        FileOpen $0 "$INSTDIR\${name}\${marker}" w
+        IfErrors ${name}Done
+        FileWriteUTF16LE $0 "${prefix}/1|$APPDATA\${PRODUCT_FILENAME}"
+        FileClose $0
+      ${EndIf}
+    ${EndIf}
+  ${name}Done:
+!macroend
+
 !macro InkCreateProfile
   ${If} $installMode == "CurrentUser"
   ${AndIfNot} ${FileExists} "$INSTDIR\data"
@@ -19,24 +39,23 @@
       System::Call 'shlwapi::PathIsDirectoryEmptyW(w "$APPDATA\${PRODUCT_FILENAME}") i .r0'
       StrCmp $0 1 0 inkProfileDone
     ${EndIf}
-    ; A protected DACL at creation prevents inheriting write access for
-    ; other users on a shared drive. The 32-bit NSIS stub uses a 12-byte SA.
-    System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", i 1, *p .r0, p 0) i .r1'
-    ${If} $1 != 0
-      System::Call '*(i 12, p r0, i 0) p .r2'
-      System::Call 'kernel32::CreateDirectoryW(w "$INSTDIR\data", p r2) i .r3'
-      System::Free $2
-      System::Call 'kernel32::LocalFree(p r0)'
-      ${If} $3 != 0
-        ClearErrors
-        FileOpen $0 "$INSTDIR\data\.inkleaf-profile" w
-        IfErrors inkProfileDone
-        FileWriteUTF16LE $0 "InkLeaf/1|$APPDATA\${PRODUCT_FILENAME}"
-        FileClose $0
-      ${EndIf}
-    ${EndIf}
+    !insertmacro InkPrivateDirectory data .inkleaf-profile InkLeaf
   ${EndIf}
   inkProfileDone:
+  ; The sibling cache is opt-in. Never claim an existing cache directory.
+  ${If} $installMode == "CurrentUser"
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\data") i .r0'
+    IntOp $0 $0 & 0x410
+    StrCmp $0 16 0 inkCacheDone
+    ClearErrors
+    FileOpen $0 "$INSTDIR\data\.inkleaf-profile" r
+    IfErrors inkCacheDone
+    FileReadUTF16LE $0 $1
+    FileClose $0
+    StrCmp $1 "InkLeaf/1|$APPDATA\${PRODUCT_FILENAME}" 0 inkCacheDone
+    !insertmacro InkPrivateDirectory cache .inkleaf-cache InkLeafCache
+  ${EndIf}
+  inkCacheDone:
   ClearErrors
 !macroend
 
@@ -73,6 +92,44 @@
   Var inkCheck
   Var inkStage
   Var inkUnsafe
+  Var inkCache
+  Function un.InkDropCache
+    Pop $4
+    StrCpy $5 "$inkProfile\runtime\$4"
+    System::Call 'kernel32::GetFileAttributesW(w r5) i .r0'
+    IntOp $0 $0 & 0x410
+    ${If} $0 == 1040
+    ${AndIf} $inkCache != ""
+      System::Call 'kernel32::CreateFileW(w r5, i 0, i 7, p 0, i 3, i 0x02000000, p 0) p .r0'
+      ${If} $0 != -1
+        System::Call 'kernel32::GetFinalPathNameByHandleW(p r0, w .r1, i ${NSIS_MAX_STRLEN}, i 0) i .r2'
+        System::Call 'kernel32::CloseHandle(p r0)'
+        ${If} $2 > 0
+        ${AndIf} $1 == "\\?\$inkCache\$4"
+          System::Call 'kernel32::RemoveDirectoryW(w r5)'
+        ${EndIf}
+      ${EndIf}
+    ${ElseIf} $0 == 16
+      Call un.InkDropOrdinary
+    ${EndIf}
+    ${If} $inkCache != ""
+      StrCpy $5 "$inkCache\$4"
+      Call un.InkDropOrdinary
+    ${EndIf}
+  FunctionEnd
+
+  Function un.InkDropOrdinary
+    System::Call 'kernel32::GetFileAttributesW(w r5) i .r0'
+    IntOp $0 $0 & 0x410
+    ${If} $0 == 16
+      StrCpy $inkUnsafe 0
+      Push "$5"
+      Call un.InkInspect
+      ${If} $inkUnsafe == 0
+        RMDir /r "$5"
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
 
   ; Only derive paths from the current user's registered installation.
   Function un.InkProfile
@@ -100,9 +157,13 @@
     System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\${PRODUCT_FILENAME}") i .r0'
     IntOp $0 $0 & 0x410
     ${If} $0 == 16
-    ${AndIf} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\session.json"
-    ${AndIf} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\Local State"
-      StrCpy $inkProfile "$APPDATA\${PRODUCT_FILENAME}"
+      ${If} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\session.json"
+      ${AndIf} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\Local State"
+        StrCpy $inkProfile "$APPDATA\${PRODUCT_FILENAME}"
+      ${ElseIf} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\config\session.json"
+      ${AndIf} ${FileExists} "$APPDATA\${PRODUCT_FILENAME}\runtime\Local State"
+        StrCpy $inkProfile "$APPDATA\${PRODUCT_FILENAME}"
+      ${EndIf}
     ${EndIf}
   FunctionEnd
 
@@ -114,7 +175,7 @@
       Abort
     ${EndIf}
     Call un.InkProfile
-    !insertmacro MUI_HEADER_TEXT "卸载 InkLeaf" "卸载程序默认保留用户数据，方便以后重新安装。"
+    !insertmacro MUI_HEADER_TEXT "卸载 InkLeaf" "卸载会清理缓存，默认保留用户数据。"
     nsDialogs::Create 1018
     Pop $0
     ${If} $0 == error
@@ -202,6 +263,51 @@
 !endif
 !macroend
 
+; Remove links only, never follow them. Delete only the known Chromium
+; cache directories in an owned profile. Preserve all other files.
+!macro InkDropCache child
+  Push "${child}"
+  Call un.InkDropCache
+!macroend
+
+!macro InkPurgeCache
+  Call un.InkProfile
+  StrCmp $inkProfile "" inkCacheEnd
+  StrCpy $inkCache ""
+  ${If} $inkProfile == "$INSTDIR\data"
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\cache") i .r0'
+    IntOp $0 $0 & 0x410
+    ${If} $0 == 16
+      ClearErrors
+      FileOpen $0 "$INSTDIR\cache\.inkleaf-cache" r
+      ${IfNot} ${Errors}
+        FileReadUTF16LE $0 $1
+        FileClose $0
+        StrCmp $1 "InkLeafCache/1|$APPDATA\${PRODUCT_FILENAME}" 0 +2
+        StrCpy $inkCache "$INSTDIR\cache"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$inkProfile\runtime") i .r0'
+  IntOp $0 $0 & 0x410
+  StrCmp $0 16 0 inkCacheMarker
+  !insertmacro InkDropCache "Cache"
+  !insertmacro InkDropCache "Code Cache"
+  !insertmacro InkDropCache "GPUCache"
+  !insertmacro InkDropCache "GPUPersistentCache"
+  !insertmacro InkDropCache "GrShaderCache"
+  !insertmacro InkDropCache "ShaderCache"
+  !insertmacro InkDropCache "DawnGraphiteCache"
+  !insertmacro InkDropCache "DawnWebGPUCache"
+  inkCacheMarker:
+  ${If} $inkCache != ""
+    Delete "$inkCache\.inkleaf-cache"
+    RMDir "$inkCache"
+  ${EndIf}
+  inkCacheEnd:
+  ClearErrors
+!macroend
+
 ; Stage known program files on the same volume so that a locked file can
 ; abort the update and put earlier files back. Never move the profile.
 !macro InkStageDir child
@@ -265,6 +371,7 @@
   !insertmacro InkEmptyDirs InkRemoveEmpty
   Delete "$INSTDIR\${UNINSTALL_FILENAME}"
   !insertmacro InkRemoveAssociations
+  !insertmacro InkPurgeCache
 
   ${IfNot} ${Silent}
   ${AndIfNot} ${isUpdated}

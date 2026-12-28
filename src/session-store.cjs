@@ -6,8 +6,13 @@ const { randomUUID } = require('node:crypto')
 const unlink = require('./unlink.cjs')
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 
-module.exports = function sessionStore(root, storage, log = () => {}) {
-  const state = path.join(root, 'session.json')
+module.exports = function sessionStore(
+  root,
+  storage,
+  log = () => {},
+  config = root,
+) {
+  const state = path.join(config, 'session.json')
   const directory = path.join(root, 'drafts')
   const file = (id) => {
     if (typeof id !== 'string' || !idPattern.test(id))

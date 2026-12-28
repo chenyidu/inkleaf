@@ -2,9 +2,9 @@ const fs = require('node:fs'),
   path = require('node:path')
 const { locate } = require('./review-config.cjs')
 const { randomUUID } = require('node:crypto')
-module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
+module.exports = ({ app, root, win, wc, dialog, originals, reviews, log }) => {
   const config = reviews.config,
-    dir = app.getPath('userData')
+    dir = root ?? app.getPath('userData')
   const saved = path.join(dir, 'agents', 'folders.json')
   const harnesses = ['claude', 'codex']
   let active,
@@ -80,10 +80,15 @@ module.exports = ({ app, win, wc, dialog, originals, reviews, log }) => {
   return {
     async claudeHistory(file, all, h = 'claude', options = {}) {
       const result = await readHistory(
-        cwd(file, h), all === true, config.files[h].home, h, options,
+        cwd(file, h),
+        all === true,
+        config.files[h].home,
+        h,
+        options,
       )
       if (!result) return
-      const visible = options.offset && history.has(h) ? history.get(h) : new Map()
+      const visible =
+        options.offset && history.has(h) ? history.get(h) : new Map()
       for (const row of result.rows) visible.set(row.id, row)
       history.set(h, visible)
       return result

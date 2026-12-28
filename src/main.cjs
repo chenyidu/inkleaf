@@ -48,22 +48,37 @@ function deliver(paths) {
     win.focus()
   }
 }
-// Select the profile before Electron takes the single-instance lock or
-// opens Chromium storage. Development and isolated test launches keep theirs.
-if (process.platform === 'win32' && app.isPackaged) {
-  const prior = app.getPath('userData')
-  const profile = require('./profile.cjs')(
-    path.dirname(process.execPath),
-    prior,
-    process.argv,
-  )
-  if (profile !== prior) {
-    app.setPath('userData', profile)
-    app.setPath('sessionData', profile)
-  }
-}
+const account = app.getPath('userData')
+const appDir = path.dirname(process.execPath)
+const installedProfile =
+  process.platform === 'win32' &&
+  app.isPackaged &&
+  !process.argv.some((arg) => /^--user-data-dir(?:=|$)/i.test(arg))
+const root = installedProfile
+  ? require('./profile.cjs')(appDir, account, process.argv)
+  : account
+const storage = require('./storage-layout.cjs')
+const runtime = storage.folder(path.join(root, 'runtime'))
+app.setPath('userData', runtime)
+app.setPath('sessionData', runtime)
+let layout
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
+  try {
+    const local = path.join(appDir, 'data')
+    const adjacent =
+      installedProfile &&
+      fs.existsSync(local) &&
+      fs.realpathSync.native(root) === fs.realpathSync.native(local)
+    layout = storage.prepare(root, {
+      installed: installedProfile,
+      cache: adjacent ? path.join(appDir, 'cache') : undefined,
+      account,
+    })
+  } catch (error) {
+    dialog.showErrorBox('无法迁移 InkLeaf 资料', error.message)
+    app.exit(1)
+  }
   app.on('second-instance', (_, args) => deliver(files(args.slice(1))))
   app.on('open-file', (e, p) => {
     e.preventDefault()
@@ -310,7 +325,9 @@ async function save(
   return { ...info(p, file), notesPreserved, reviewPending }
 }
 function start() {
-  logs = require('./logs.cjs').createLogs(app.getPath('userData'))
+  logs = require('./logs.cjs').createLogs(root, { config: layout.config })
+  if (layout.warnings.length)
+    log('WARN', '缓存 · 部分目录未能清理', { count: layout.warnings.length })
   log('INFO', '应用 · 启动', { version: app.getVersion() })
   app.once('quit', () => {
     log('INFO', '应用 · 退出')
@@ -324,9 +341,10 @@ function start() {
     if (info.reason !== 'clean-exit') log('ERROR', '应用 · 子进程异常退出')
   })
   const sessionStore = require('./session-store.cjs')(
-    app.getPath('userData'),
+    root,
     require('electron').safeStorage,
     log,
+    layout.config,
   )
   protocol.handle('inkimg', (req) => {
     const url = new URL(req.url),
@@ -394,13 +412,13 @@ function start() {
     installed ? makeUpdater() : null,
   )
   vault = require('./versions.cjs').versions(
-    path.join(app.getPath('userData'), 'versions'),
+    path.join(root, 'versions'),
     require('electron').safeStorage,
     (previous, p) => localNotes.replaced(previous, p),
     log,
   )
   localNotes = require('./notes.cjs')(
-    path.join(app.getPath('userData'), 'ai-notes'),
+    path.join(root, 'annotations'),
     require('electron').safeStorage,
     vault.identity,
   )
@@ -409,6 +427,7 @@ function start() {
   const sessionPaths = new Set()
   const pasteDirs = new Set()
   const discussions = require('./discussions.cjs')({
+    root,
     app,
     win,
     dialog,
@@ -417,6 +436,8 @@ function start() {
     track,
   })
   const reviews = require('./codex-review.cjs').service({
+    root,
+    configDir: layout.config,
     discussions,
     app,
     log,
@@ -432,6 +453,7 @@ function start() {
     ...require('./diagrams.cjs')(wc),
     ...reviews.methods,
     ...require('./claude.cjs')({
+      root,
       app,
       win,
       wc,
@@ -447,6 +469,14 @@ function start() {
     versionOptions: (next) => vault.configure(next),
     searchIgnore: (value) => vault.searchIgnore(value),
     logSettings: logs.manage,
+    cacheSettings: async (action) => {
+      if (action === 'clear') {
+        layout.queueClear()
+        await wc.session.clearCache()
+        log('INFO', '缓存 · 清理')
+      }
+      return layout.usage()
+    },
     restored: (draft) =>
       log('INFO', draft ? '版本 · 恢复草稿' : '版本 · 应用恢复'),
     diagnostics: async (action) => {

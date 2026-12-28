@@ -325,7 +325,7 @@ const server = http.createServer((req, res) => {
     )
     await p.evaluate(() => call('claudeStop'))
     await p.waitForSelector('#ccHome')
-    assert(!fs.existsSync(path.join(profile, 'review-enabled')))
+    assert(!fs.existsSync(path.join(profile, 'config', 'review-enabled')))
     assert(
       !fs.existsSync(path.join(profile, 'agents', 'runtime', 'session.json')),
     )

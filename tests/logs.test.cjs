@@ -67,6 +67,18 @@ const { _electron } = require('playwright-core')
       () => typeof loaded !== 'undefined' && loaded && current?.editor,
     )
     await p.evaluate(() => settings('diagnosticSettings'))
+    const cacheDir = path.join(profile, 'runtime', 'GPUCache')
+    fs.mkdirSync(cacheDir, { recursive: true })
+    fs.writeFileSync(path.join(cacheDir, 'test-cache'), Buffer.alloc(2048))
+    assert(
+      (await p.evaluate(() => call('cacheSettings', 'status'))).bytes >= 2048,
+    )
+    await p.getByRole('button', { name: '清理缓存', exact: true }).click()
+    await p
+      .getByText('使用中的缓存将在下次启动时清理。', { exact: true })
+      .waitFor()
+    assert(fs.existsSync(path.join(profile, 'runtime', '.clear-cache')))
+    assert.equal(fs.readFileSync(file, 'utf8'), secret)
     await p.getByText('查看日志', { exact: true }).click()
     const tail = p.locator('.logTail')
     await tail.waitFor()

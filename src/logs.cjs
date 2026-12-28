@@ -37,10 +37,10 @@ function reason(error) {
 // Event labels are static main-process constants. No arbitrary metadata or raw errors.
 function createLogs(
   root,
-  { now = () => new Date(), limit = 10 * 1024 * 1024 } = {},
+  { config = root, now = () => new Date(), limit = 10 * 1024 * 1024 } = {},
 ) {
   const dir = path.join(root, 'logs'),
-    pref = path.join(root, 'log-level.txt')
+    pref = path.join(config, 'log-level.txt')
   let level = 'INFO',
     date = '',
     index = 1,

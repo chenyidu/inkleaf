@@ -521,6 +521,37 @@ const studio = (() => {
     el('strong', p, '', '异常退出恢复')
     const diagnostics = $('#diagnosticFields')
     diagnostics.replaceChildren()
+    const cache = row(diagnostics)
+    const cacheSize = el('span', cache, 'grow', '缓存占用计算中…')
+    const clear = button(cache, '清理缓存', async () => {
+      clear.disabled = true
+      try {
+        reflectCache(await call('cacheSettings', 'clear'))
+        notice('已清理网页缓存，使用中的缓存将在下次启动时清理')
+      } finally {
+        clear.disabled = false
+      }
+    })
+    const cacheHelp = el('small', diagnostics)
+    function reflectCache({ bytes, pending }) {
+      const size =
+        bytes >= 1048576
+          ? (bytes / 1048576).toFixed(1) + ' MiB'
+          : Math.ceil(bytes / 1024) + ' KiB'
+      cacheSize.textContent = '缓存占用 ' + size
+      cacheHelp.textContent = pending
+        ? '使用中的缓存将在下次启动时清理。'
+        : '仅清理可重新生成的缓存，保留文档、批注、会话和本地版本。'
+    }
+    clear.disabled = true
+    call('cacheSettings', 'status')
+      .then(reflectCache)
+      .catch(() => {
+        cacheSize.textContent = '无法读取缓存占用'
+      })
+      .finally(() => {
+        clear.disabled = false
+      })
     const extra = row(diagnostics)
     const recovery = el('div', p)
     recovery.id = 'recoveryList'

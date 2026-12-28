@@ -13,7 +13,7 @@ function programFiles(dir) {
     })) {
       if (
         !/^[a-z0-9 _.-]+$/i.test(entry.name) ||
-        (!relative && entry.name.toLowerCase() === 'data') ||
+        (!relative && ['data', 'cache'].includes(entry.name.toLowerCase())) ||
         /[. ]$/.test(entry.name)
       )
         throw Error('不支持的安装包路径 ' + entry.name)

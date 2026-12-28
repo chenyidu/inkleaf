@@ -61,11 +61,20 @@ const writing = [
   'add_comment',
   'archive_draft',
 ]
-function service({ app, originals, vault, wc, discussions, log = () => {} }) {
-  const dir = app.getPath('userData'),
+function service({
+  app,
+  root,
+  configDir,
+  originals,
+  vault,
+  wc,
+  discussions,
+  log = () => {},
+}) {
+  const dir = root ?? app.getPath('userData'),
     config = require('./review-config.cjs')(dir)
   const file = path.join(dir, 'review-endpoint.json'),
-    flag = path.join(dir, 'review-enabled')
+    flag = path.join(configDir ?? dir, 'review-enabled')
   const pending = new Map()
   const listed = new Map()
   let lease, port

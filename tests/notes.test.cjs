@@ -671,7 +671,7 @@ const saved = () => p.evaluate(() => call('aiNotes', current.path))
       .toString('base64'),
   )
   fs.writeFileSync(
-    path.join(profile, 'ai-notes', legacy),
+    path.join(profile, 'annotations', legacy),
     Buffer.from(encrypted, 'base64'),
   )
   assert.equal((await saved()).length, 1)

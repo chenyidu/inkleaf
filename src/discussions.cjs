@@ -47,13 +47,14 @@ function writeNew(p, text) {
 }
 module.exports = function discussions({
   app,
+  root = app.getPath('userData'),
   win,
   dialog,
   vault,
   originals,
   track,
 }) {
-  const dir = path.join(app.getPath('userData'), 'discussions')
+  const dir = path.join(root, 'discussions')
   function checkDir() {
     fs.mkdirSync(dir, { recursive: true })
     if (fs.lstatSync(dir).isSymbolicLink()) throw Error('讨论稿目录无效')
@@ -75,12 +76,7 @@ module.exports = function discussions({
   function linkFile(p) {
     const id = vault.historyKey(p)
     if (!id || !/^[0-9a-f]{64}$/.test(id)) throw Error('无效讨论稿')
-    return path.join(
-      app.getPath('userData'),
-      'agents',
-      'discussions',
-      id + '.json',
-    )
+    return path.join(root, 'agents', 'discussions', id + '.json')
   }
   function sourceOf(p) {
     try {

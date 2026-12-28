@@ -3,7 +3,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
 const root = require('../scripts/dev-temp.cjs')('session-')
-const state = path.join(root, 'session.json')
+const state = path.join(root, 'config', 'session.json')
 const files = ['一.md', '二.md', '三.txt', '四.md', '五.md', '六.md'].map((n) =>
   path.join(root, n),
 )
@@ -63,7 +63,7 @@ async function run() {
     active: files[1],
     drafts: [draft],
   }
-  fs.writeFileSync(state, JSON.stringify(initial))
+  fs.writeFileSync(path.join(root, 'session.json'), JSON.stringify(initial))
   await start()
   const opened = () =>
     p.evaluate(() => tabs.filter(hasDocument).map((t) => t.path || t.name))

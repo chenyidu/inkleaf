@@ -11,7 +11,7 @@
 | [讨论稿](ai.md) | `src/discussions.cjs`、`src/ui/discussions.js`、[写作 Skill](../../src/ui/inkleaf-writing.md) | `collaboration.test.cjs` |
 | [多客户端接入、对比批注与批量审阅](ai.md) | `src/codex-review.cjs`、`src/review-config.cjs`、[Skill 模板](../../src/ui/inkleaf-review.md)、`src/inkleaf-review-client.cjs`、`src/ui/note-review.js`、`ai-notes.js` | `agent-config.test.cjs`、`collaboration.test.cjs` |
 | [运行日志及诊断](workspace.md) | `src/logs.cjs`、`src/main.cjs`、`src/ui/studio.js` | `logs.test.cjs` |
-| [安装、用户数据与自动更新](../notes/updates.md) | `src/profile.cjs`、`scripts/dist/profile.nsh`、`src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `reliability.test.cjs`、`updates.test.cjs`、`runner.spec.cjs` |
+| [安装、用户数据与自动更新](../notes/updates.md) | `src/profile.cjs`、`src/storage-layout.cjs`、`scripts/dist/profile.nsh`、`src/updates.cjs`、`src/manifest.cjs`、`src/ui/updates.js`、`scripts/dist/release.cjs` | `reliability.test.cjs`、`updates.test.cjs`、`runner.spec.cjs` |
 | 窗口、会话、[文件读写与外部刷新](document-persistence.md)、标签页、保存 | `src/main.cjs`、`src/preload.cjs`、`src/ui/app.js`、`src/ui/session.js`、`src/session-store.cjs` | `session.test.cjs`、`session-store.test.cjs`、`smoke.cjs`、`text.test.cjs`、`tabs.test.cjs` |
 | 文本类型、编码、换行、分页、语法检查与格式化 | `src/files.cjs`、`src/ui/text.js`、`src/structured.js`、`src/source-entry.js` | `text.test.cjs`、`general.test.cjs`、`toolbar.test.cjs` |
 | 阅读、链接、导航、阅读进度、阅读批注、[只读预览](../notes/readonly-preview.md) | `src/links.cjs`、`src/ui/reading.js`、`diagram.js`、`diagram.css`、`blocks.js`、`blocks.css`、`navigation.js`、`ai-notes.js`、`src/notes.cjs`、`src/ui/note-settings.js`、`progress.js`、`source.js`、`style.css` | `reading.test.cjs`、`modes.test.cjs`、`notes.test.cjs` |

@@ -39,7 +39,10 @@ const rules = [
   ],
   [/^(manifest|updates)\./, 'updates'],
   [/^logs\./, 'logs'],
-  [/^profile\./, 'reliability session smoke agent-config'],
+  [
+    /^(profile|storage-layout)\./,
+    'reliability session smoke agent-config logs notes collaboration',
+  ],
   [
     /^(versions|git|compare)\./,
     'git workspace reliability notes collaboration productivity',
