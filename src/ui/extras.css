@@ -174,20 +174,17 @@ body.noLine .sourceBox :is(.cm-activeLine, .cm-activeLineGutter) {
 section .navActions {
   align-items: center;
 }
-section .navActions #outlineSearch {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
 section .navActions button {
   flex: none;
   padding: 0 7px;
 }
 .chapterAction {
   position: absolute;
-  left: calc(anchor(left) - 27px);
+  left: calc(anchor(left) - 25px);
   top: anchor(top);
-  width: 24px;
+  min-width: 0;
+  width: 22px;
+  padding: 0;
   height: 26px;
   pointer-events: auto;
   color: var(--muted);

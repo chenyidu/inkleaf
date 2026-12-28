@@ -160,7 +160,7 @@ let app
   await page.keyboard.press('Control+d')
   await page.waitForFunction(() => !current.review)
   await page.evaluate(() => {
-    panel = 0
+    panel = 1
     renderNav()
   })
   await page.click('.vditor-wysiwyg h1')

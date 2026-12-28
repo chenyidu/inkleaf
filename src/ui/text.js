@@ -140,7 +140,7 @@ languageBox.onchange = async () => {
   drawTabs()
   if (current === t) {
     reflectMode(t)
-    renderNav()
+    renderDocumentNav()
     count()
     if (!t.reading) {
       if (usesSource(t)) t.sourceView.focus()

@@ -268,9 +268,11 @@ async function checkTypography() {
   )
   await p.click('#autosave')
   await p.click('#star')
-  await p.click('nav button:nth-child(2)')
+  await p.click('nav button[title="所在目录"]')
   await p.waitForSelector('section button[title$="server.json"]')
   await p.click('section button[title$="server.json"]')
+  await p.waitForSelector('#outlineToggle[aria-disabled=true] #readingProgress[aria-valuenow="100"]')
+  assert(await p.isHidden('#outlinePanel'))
   await p.waitForFunction(() => current.language === 'json')
   for (const [name, value] of Object.entries(fixtures)) {
     if (name === 'read.md') continue

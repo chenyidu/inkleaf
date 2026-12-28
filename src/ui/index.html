@@ -215,6 +215,19 @@
         </button>
       </div>
       <div id="work">
+        <div id="outlineDock" hidden>
+          <div class="outlineHeader">
+            <button id="outlineToggle" aria-label="阅读进度与文档大纲" aria-controls="outlinePanel" aria-expanded="false">
+              <span id="outlineMeter"></span>
+            </button>
+            <div id="outlineTools" hidden>
+              <input type="search" id="outlineSearch" placeholder="搜索标题" aria-label="搜索标题" />
+            </div>
+          </div>
+          <div id="outlinePanel" role="region" aria-label="文档大纲" hidden>
+            <div id="outlineList"></div>
+          </div>
+        </div>
         <canvas id="spaceOverlay" hidden aria-hidden="true"></canvas>
         <div id="documentScroll" role="scrollbar" tabindex="0" aria-label="正文滚动条"
           aria-orientation="vertical" aria-controls="work" aria-valuemin="0"
@@ -789,6 +802,9 @@
     <div id="toast" hidden></div>
     <dialog id="studio" closedby="any"></dialog>
 
+    <div id="outlineMenu" class="inkMenu" popover role="menu">
+      <button id="resetOutline" role="menuitem">恢复默认位置</button>
+    </div>
     <div id="exportChoices" class="inkMenu" popover role="menu"></div>
     <div
       id="versionChoices"

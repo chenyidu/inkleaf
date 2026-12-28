@@ -154,7 +154,10 @@ const statusTips = (() => {
     hint.hidden = true
   }
   function message(node) {
-    if (node.id === 'readingProgress') return node.dataset.hint
+    if (node.id === 'readingProgress') {
+      const chapter = $('#outlineToggle').dataset.chapter
+      return node.dataset.hint && (chapter ? '当前章节 ' + chapter + '\n' : '') + node.dataset.hint
+    }
     if (node.matches('a[href]'))
       return current.reading || current.mode === 'split'
         ? node.getAttribute('href')
@@ -184,8 +187,8 @@ const statusTips = (() => {
         hint.hidden = false
         if (target.id === 'readingProgress') {
           const rect = target.getBoundingClientRect()
-          hint.style.left = Math.max(6, rect.right - hint.offsetWidth) + 'px'
-          hint.style.top = rect.bottom + 6 + 'px'
+          hint.style.left = Math.min(innerWidth - hint.offsetWidth - 6, rect.right + 8) + 'px'
+          hint.style.top = Math.max(6, Math.min(rect.top, innerHeight - hint.offsetHeight - 6)) + 'px'
           return
         }
         hint.style.left =

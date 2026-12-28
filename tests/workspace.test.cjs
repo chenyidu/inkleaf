@@ -82,7 +82,7 @@ const fs = require('node:fs'),
         .first()
     const close = () => p.evaluate(() => studio.box.close())
     assert.equal(await p.locator('#studioOpen').count(), 0)
-    await p.locator('nav button').nth(1).click()
+    await p.locator('nav button[title="所在目录"]').click()
     await app.evaluate(({ shell, dialog }, dir) => {
       global.revealed = []
       shell.showItemInFolder = (file) => global.revealed.push(file)
@@ -176,13 +176,13 @@ const fs = require('node:fs'),
       ['Word', 'PDF', 'HTML', 'PNG'],
     )
     await p.keyboard.press('Escape')
-    await p.locator('nav button').first().click()
-    await p.click('section .batchHeadings')
+    await p.click('#outlineToggle')
+    await p.click('#outlineTools .batchHeadings')
     assert.equal(await p.locator('dialog[open]').count(), 0)
     await p.check('.headingItem input')
     await p.getByText('降低一级', { exact: true }).click()
     assert.ok(await p.isChecked('.headingItem input'))
-    await p.locator('.headingTools').getByText('完成', { exact: true }).click()
+    await p.locator('#outlineTools').getByText('完成', { exact: true }).click()
     assert.equal(await p.evaluate(() => documentValue(current)), '#' + source)
     await p.click('#search')
     assert.equal(await p.inputValue('#findScope'), 'current')
@@ -243,7 +243,7 @@ const fs = require('node:fs'),
     assert.ok(
       await p.evaluate(() => findBar.scrollWidth <= findBar.clientWidth),
     )
-    await p.locator('nav button').nth(1).click()
+    await p.locator('nav button[title="所在目录"]').click()
     await p.fill('#fileSearch', 'other')
     await p.waitForSelector('.fileResults .history')
     await btn('替换勾选项').click()

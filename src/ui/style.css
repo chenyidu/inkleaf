@@ -173,28 +173,28 @@ nav button.on {
   box-shadow: 0 2px var(--accent);
   background: none;
 }
-section {
+:is(section, div:where(#outlineList)) {
   overflow: auto;
   padding: 11px 8px;
   flex: 1;
 }
-section button {
+:is(section, div:where(#outlineList)) button {
   width: 100%;
   justify-content: flex-start;
   height: 31px;
   gap: 6px;
 }
-section p {
+:is(section, div:where(#outlineList)) p {
   color: var(--muted);
   text-align: center;
   margin: 25px 10px;
   line-height: 1.8;
 }
-section input {
+:is(section, div:where(#outlineList)) input {
   width: 100%;
   margin-bottom: 8px;
 }
-section small {
+:is(section, div:where(#outlineList)) small {
   display: block;
   color: var(--muted);
   overflow: hidden;
@@ -985,55 +985,70 @@ body.fullscreen :is(#work .vditor-toolbar, #sourceToolbar) {
   min-height: 0;
   overflow: auto;
 }
-.outlineTop {
-  container-type: inline-size;
+#outlineDock {
+  position: absolute;
+  z-index: 12;
+  top: 8px;
+  left: 4px;
+  max-height: calc(100% - 16px);
+  max-width: calc(100% - 18px);
   display: flex;
-  align-items: center;
-  position: sticky;
-  top: -11px;
-  z-index: 2;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 7px;
   background: var(--panel);
-  margin-bottom: 6px;
-  padding-bottom: 2px;
-}
-section .outlineTop .batchHeadings {
-  position: static;
-  margin: 0;
-  min-width: 0;
-  white-space: nowrap;
+  color: var(--fg);
   overflow: hidden;
 }
-#readingProgress {
-  margin-left: auto;
-  padding: 6px;
+#outlineDock:not(.dragging):has(#outlinePanel:not([hidden])) {
+  width: 262px;
+  box-shadow: 0 6px 24px #0002;
+}
+.outlineHeader, #outlineTools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: none;
+}
+#outlineToggle {
+  position: relative;
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  flex: none;
   color: var(--accent);
-  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-@container (max-width: 190px) {
-  section .outlineTop .batchHeadings {
-    font-size: 12px;
-    padding-inline: 2px;
-  }
-  .outlineTop .batchHeadings svg {
-    display: none;
-  }
-  #readingProgress {
-    padding-inline: 2px;
-  }
-}
+#outlineToggle { cursor: grab; touch-action: none; }
+#outlineDock.dragging #outlineToggle { cursor: grabbing; background: var(--active); }
+#outlineDock.dragging :is(#outlineTools, #outlinePanel) { display: none; }
+#outlineDock.above { flex-direction: column-reverse; }
+#outlineDock.above #outlinePanel { border-top: 0; border-bottom: 1px solid var(--line); }
+#outlineToggle[aria-expanded=true] {background: var(--active)}
+#outlineMeter, #readingProgress {display: grid; place-items: center; width:100%; height:100%}
 #readingProgress::after {
   content: '';
   position: absolute;
-  inset: auto 0 -3px;
-  height: 8px;
-  background: linear-gradient(
-      to right,
-      var(--accent) var(--progress),
-      var(--line) var(--progress)
-    )
-    center / 100% 2px no-repeat;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(to right,var(--accent) var(--progress),var(--line) var(--progress));
 }
+#outlineTools { flex: 1; gap: 4px; padding: 0 4px 0 6px; }
+#outlineSearch { flex: 1; width: 0; min-width: 0; height: 24px; }
+#outlineTools button { font-size: 12px; color: var(--accent); height: 24px; padding: 0 6px; }
+#outlinePanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+#outlineList { flex: 0 1 auto; min-height: 0; overscroll-behavior: contain; padding: 5px; }
+.docPane:not(.textFile)[data-mode='split'] { padding-left: 44px; }
+#work .docPane[data-mode='source'] > .sourceBox,
+#work .docPane.textFile > .sourceBox,
+#work #reviewSurface.sideBySide, #work #reviewSurface.textFile > .sourceBox { padding-left: 44px; }
 .quickOpen {
   position: sticky;
   top: -11px;
@@ -1078,14 +1093,12 @@ section .outlineTop .batchHeadings {
 }
 
 .headingTools {
-  position: sticky;
-  top: -11px;
-  background: var(--panel);
-  padding: 5px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--line);
-  z-index: 1;
 }
-.headingTools > div,
 .headingItem,
 .headingTools label {
   display: flex;
@@ -1104,10 +1117,6 @@ section .outlineTop .batchHeadings {
 }
 .headingTools button:disabled {
   opacity: 0.4;
-}
-.headingTools > div:first-child button {
-  flex: none;
-  margin-left: auto;
 }
 .headingTools input,
 .headingItem input {

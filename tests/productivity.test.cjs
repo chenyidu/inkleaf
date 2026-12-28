@@ -75,27 +75,134 @@ const fs = require('node:fs'),
     )
     await p.check('#opt-tips')
     await p.click('#done')
+    assert.equal(await p.locator('nav button').count(), 5)
+    await p.hover('#readingProgress')
+    await p.waitForSelector('#inkHint:visible')
+    assert.match(await p.innerText('#inkHint'), /当前章节 Alpha/)
+    assert(await p.isHidden('#outlinePanel'))
+    const previousWidth = await p.evaluate(() => {
+      const old = cfg.width
+      cfg.width = 320
+      apply()
+      return old
+    })
+    await p.waitForSelector('#outlineDock.room')
+    const dock = p.locator('#outlineDock')
+    const anchor = p.locator('#outlineToggle')
+    const work = await p.locator('#work').boundingBox()
+    const origin = await dock.boundingBox()
+    assert.equal(origin.x, work.x + 4)
+    assert.equal(origin.y, work.y + 8)
+    await p.click('#format')
+    await p.waitForFunction(() => {
+      const bar = current.node
+        .querySelector('.vditor-toolbar')
+        .getBoundingClientRect()
+      return (
+        bar.height > 0 &&
+        Math.abs(
+          $('#outlineDock').getBoundingClientRect().top - bar.bottom - 8,
+        ) < 1
+      )
+    })
+    await p.click('#format')
+    await p.waitForFunction(
+      (y) => $('#outlineDock').getBoundingClientRect().top === y,
+      origin.y,
+    )
+    const before = await anchor.boundingBox()
+    const x = before.x + 15,
+      y = before.y + 10
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move(x + 3, y + 4)
+    await p.mouse.up()
+    await p.waitForSelector('#outlinePanel:visible')
     await p.fill('#outlineSearch', 'beta')
-    assert.equal(await p.locator('section .label').count(), 1)
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move(x + 130, work.y + work.height - 1, { steps: 6 })
+    await p.waitForSelector('#outlineDock.dragging')
+    assert(await p.isHidden('#outlinePanel'))
+    const dragged = await anchor.boundingBox()
+    assert.equal(dragged.x, before.x)
+    await p.mouse.up()
+    await p.waitForSelector('#outlineDock.above #outlinePanel:visible')
+    assert.deepEqual(await anchor.boundingBox(), dragged)
+    assert.equal(await p.inputValue('#outlineSearch'), 'beta')
+    const up = await dock.boundingBox()
+    assert.equal(up.y + up.height, work.y + work.height - 8)
+    assert(up.y < dragged.y)
+    await anchor.click({ button: 'right' })
+    await p.click('#resetOutline')
+    assert(await p.isVisible('#outlinePanel'))
+    await p.fill('#outlineSearch', '')
+    assert.deepEqual(await p.locator('#outlineToggle').boundingBox(), before)
+    for (const id of ['#outlineSearch', '.batchHeadings']) {
+      const box = await p.locator(id).boundingBox()
+      assert(
+        Math.abs(box.y + box.height / 2 - before.y - before.height / 2) < 1,
+      )
+    }
+    await p.click('nav button[title="打开历史"]')
+    await p.waitForSelector('#outlineToggle[aria-pressed=true]')
+    assert(await p.isVisible('#outlinePanel'))
+    assert(
+      await p.evaluate(
+        () =>
+          $('#outlinePanel').getBoundingClientRect().right <=
+          current.body.querySelector('h1').getBoundingClientRect().left,
+      ),
+    )
+    await p.click('nav button[title="所在目录"]')
+    await p.fill('#outlineSearch', 'beta')
+    assert.equal(await p.locator('#outlineList .label').count(), 1)
     await p.fill('#outlineSearch', '')
     assert.equal(
       await p
-        .locator('section .chapterAction, section button:has-text("全部")')
+        .locator(
+          '#outlineList .chapterAction, #outlineList button:has-text("全部")',
+        )
         .count(),
       0,
     )
+    await p.evaluate((width) => {
+      cfg.width = width
+      cfg.wide = true
+      apply()
+    }, previousWidth)
+    await p.waitForSelector('#outlinePanel', { state: 'hidden' })
+    await p.evaluate(() => {
+      cfg.wide = false
+      apply()
+    })
     const bodyToggle = p.locator('.chapterAction').first()
     const original = await p.evaluate(() => documentValue(current))
     await bodyToggle.click()
     assert((await p.locator('.chapterHidden').count()) > 0)
-    assert.equal(await p.locator('section .label').count(), 2)
+    assert.equal(await p.locator('#outlineList .label').count(), 2)
     await bodyToggle.click()
     assert.equal(await p.locator('.chapterHidden').count(), 0)
     assert.equal(await p.evaluate(() => documentValue(current)), original)
     await p.click('#mode')
     await bodyToggle.click()
-    assert.equal(await p.locator('section .label').count(), 2)
-    await p.click('section button[title=Beta]')
+    assert.equal(await p.locator('#outlineList .label').count(), 2)
+    await p.click('#outlineToggle')
+    await p.click('#outlineTools .batchHeadings')
+    await p.waitForSelector('.headingTools')
+    assert.equal(await p.evaluate(() => current.mode), 'edit')
+    await p.fill('#outlineSearch', 'beta')
+    await p.check('.headingTools input')
+    await p.click('.headingTools button:has-text("降低一级")')
+    assert.equal(await p.innerText('.headingItem:visible small'), 'H3')
+    await p.click('.headingTools button:has-text("提升一级")')
+    await p.fill('#outlineSearch', '')
+    assert.equal(await p.locator('.headingItem input:checked').count(), 1)
+    await p.click('#outlineTools button:has-text("完成")')
+    assert.equal(await p.evaluate(() => documentValue(current)), original)
+    await p.click('#mode')
+    if (await p.isHidden('#outlinePanel')) await p.click('#outlineToggle')
+    await p.click('#outlineList button[title=Beta]')
     assert.equal(await p.locator('.chapterHidden').count(), 0)
     // Capture the main-process write without replacing the user's clipboard.
     await app.evaluate(({ clipboard }) => {
@@ -257,10 +364,10 @@ const fs = require('node:fs'),
     await p.fill('#studio input', '设计')
     await p.keyboard.press('Enter')
     assert.equal(await p.innerText('.bucketLabel'), '设计')
-    await p.locator('nav button').nth(1).click()
+    await p.locator('nav button[title="所在目录"]').click()
     await p.click('.dirView')
     await p.waitForSelector('.fileResults .history')
-    await p.locator('nav button').nth(2).click()
+    await p.locator('nav button[title="打开历史"]').click()
     await p.waitForSelector('.bucketLabel:has-text("今天")')
     const old = await p.evaluate(async () => {
       const file = current.path

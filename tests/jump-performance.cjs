@@ -209,7 +209,7 @@ async function measure([build, bin]) {
       }),
     )
     await p.evaluate(async (f) => {
-      panel = 0
+      panel = 1
       await openBook(f)
       await waitPaint()
       current.body

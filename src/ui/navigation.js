@@ -1,14 +1,174 @@
 lucide.createIcons()
 const section = $('section')
-// Reading scrollTop just after unhiding a document forces layout of the
-// entire editor. Remember the sidebar's actual position as it scrolls.
-let sidebarTop = 0
-section.addEventListener('scroll', () => {
-  sidebarTop = section.scrollTop
-  if (!panel && current) current.outlineTop = sidebarTop
+const outlineList = $('#outlineList')
+const outlineDock = $('#outlineDock')
+const outlineToggle = $('#outlineToggle')
+const outlinePanel = $('#outlinePanel')
+const outlineTools = $('#outlineTools')
+const outlineSearch = $('#outlineSearch')
+let outlinePinned = false,
+  dockWidth = 0,
+  dockOwner
+function showOutline(show) {
+  show = show && !outlineDock.hidden && !current?.language
+  outlinePinned = show && outlineDock.classList.contains('room')
+  outlineToggle.setAttribute('aria-expanded', String(show))
+  outlineToggle.setAttribute('aria-pressed', String(outlinePinned))
+  outlinePanel.hidden = outlineTools.hidden = !show
+  if (!show) {
+    if (outlinePanel.querySelector('.headingTools') && author.finishHeadings())
+      outline()
+    return
+  }
+  outlineList.scrollTop = current.outlineTop || 0
+  outlineList
+    .querySelector(':scope > button.on')
+    ?.scrollIntoView({ block: 'nearest' })
+}
+function fitOutline() {
+  // Reserve the full panel and the chapter fold controls in the left margin.
+  const fits =
+    !cfg.wide &&
+    !current?.review?.split &&
+    !['split', 'source'].includes(current?.mode) &&
+    dockWidth >= Number(cfg.width) + 580
+  outlineDock.classList.toggle('room', fits)
+  if (outlinePinned && !fits) closeOutline()
+}
+// The anchor is the progress rectangle, independent of the list's height.
+const positionOutline = (() => {
+  const work = $('#work')
+  const menu = $('#outlineMenu')
+  const gap = 8
+  const height = 32 // 30px toggle and the two border pixels
+  let toolbar,
+    barHeight = 0,
+    workHeight = 0,
+    drag,
+    suppressClick = false
+  const travel = () => Math.max(0, workHeight - barHeight - gap * 2 - height)
+  const clamp = (n) => Math.max(0, Math.min(1, n))
+  const ratio = () => clamp(Number(cfg.outlinePosition) || 0)
+  function place(value = ratio()) {
+    const space = travel()
+    const offset = Math.round(value * space)
+    const above = offset > space / 2
+    outlineDock.classList.toggle('above', above)
+    outlineDock.style.top = above ? 'auto' : barHeight + gap + offset + 'px'
+    outlineDock.style.bottom = above ? gap + space - offset + 'px' : 'auto'
+    outlineDock.style.maxHeight =
+      height + (above ? offset : space - offset) + 'px'
+  }
+  const resize = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target === work) {
+        workHeight = entry.contentRect.height
+        dockWidth = entry.contentRect.width
+      } else if (entry.target === toolbar)
+        barHeight = entry.borderBoxSize[0].blockSize
+    }
+    place(drag?.value)
+    fitOutline()
+  })
+  resize.observe(work)
+  function finish(commit) {
+    if (!drag) return
+    const last = drag
+    drag = null
+    if (outlineToggle.hasPointerCapture(last.id))
+      outlineToggle.releasePointerCapture(last.id)
+    if (!last.moved) return
+    suppressClick = true
+    if (commit) {
+      cfg.outlinePosition = last.value
+      schedule()
+    }
+    place()
+    outlineDock.classList.remove('dragging')
+    if (!outlinePanel.hidden) outlineList.scrollTop = last.scroll
+  }
+  outlineToggle.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0 || drag) return
+    suppressClick = false
+    const value = ratio()
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: value, value }
+    outlineToggle.setPointerCapture(e.pointerId)
+  }
+  outlineToggle.onpointermove = (e) => {
+    if (drag?.id !== e.pointerId) return
+    const dy = e.clientY - drag.y
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, dy) <= 5) return
+      drag.moved = true
+      drag.scroll = outlineList.scrollTop
+      outlineDock.classList.add('dragging')
+    }
+    drag.value = clamp(drag.start + dy / Math.max(1, travel()))
+    place(drag.value)
+  }
+  outlineToggle.onpointerup = (e) => {
+    if (drag?.id === e.pointerId) finish(true)
+  }
+  outlineToggle.onpointercancel = outlineToggle.onlostpointercapture = (e) => {
+    if (drag?.id === e.pointerId) finish(false)
+  }
+  window.addEventListener('blur', () => finish(false))
+  outlineToggle.onclick = (e) => {
+    if (!suppressClick || e.detail === 0) showOutline(outlinePanel.hidden)
+    suppressClick = false
+  }
+  outlineToggle.oncontextmenu = (e) => {
+    e.preventDefault()
+    finish(false)
+    popupAt(menu, e.clientX, e.clientY)
+  }
+  $('#resetOutline').onclick = () => {
+    menu.hidePopover()
+    cfg.outlinePosition = 0
+    place()
+    schedule()
+  }
+  return (t) => {
+    // Source and text toolbars already sit outside #work.
+    const next = !t?.review && t?.node?.querySelector('.vditor-toolbar')
+    if (toolbar !== next) {
+      if (toolbar) resize.unobserve(toolbar)
+      toolbar = next
+      barHeight = 0
+      if (toolbar) resize.observe(toolbar, { box: 'border-box' })
+    }
+    if (dockOwner !== t) {
+      finish(false)
+      menu.hidePopover()
+    }
+    place(drag?.value)
+  }
+})()
+function closeOutline() {
+  showOutline(false)
+}
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (
+      !outlinePinned &&
+      !outlineDock.contains(e.target) &&
+      !e.target.closest('#outlineMenu') &&
+      !outlinePanel.hidden
+    )
+      showOutline(false)
+  },
+  true,
+)
+outlineList.addEventListener('scroll', () => {
+  if (
+    !outlinePanel.hidden &&
+    !outlineDock.classList.contains('dragging') &&
+    dockOwner === current
+  )
+    current.outlineTop = outlineList.scrollTop
 })
 for (const [i, [title, id]] of [
-  ['当前内容标题', 'list-tree'],
   ['所在目录', 'folder'],
   ['打开历史', 'history'],
   ['关注的文件', 'star'],
@@ -19,13 +179,13 @@ for (const [i, [title, id]] of [
   btn.title = title
   icon(id, btn)
   btn.onclick = () => {
-    panel = i
+    panel = i + 1
     renderNav()
   }
 }
 let reviewHeadingFrame
 function highlight() {
-  if (panel || !current.body || cfg.noFollow) return
+  if (!current?.body || outlineDock.hidden) return
   if (current.review) {
     reviewHeadingFrame ||= requestAnimationFrame(() => {
       reviewHeadingFrame = 0
@@ -41,7 +201,7 @@ function highlight() {
 }
 function measureHeading() {
   const pane = current.review ? observed : current.scroll
-  if (panel || !current.body || !pane || cfg.noFollow) return
+  if (!current?.body || !pane || outlineDock.hidden) return
   const top =
     pane.getBoundingClientRect().top + (current.review?.split ? 20 : 70)
   const line =
@@ -62,17 +222,34 @@ function measureHeading() {
       lo = mid + 1
     else hi = mid
   }
-  const selected = rows[Math.max(0, lo - 1)]?.[1]
-  if (!selected || selected.classList.contains('on')) return
-  const rect = selected.getBoundingClientRect()
-  const bounds = section.getBoundingClientRect()
-  const outside =
-    rect.top < bounds.top + (current.review ? 0 : 35) ||
-    rect.bottom > bounds.bottom
+  const row = rows[Math.max(0, lo - 1)]
+  if (!row) return
+  const selected = row[1]
+  const chapter = row[0].textContent
+  const update = () => {
+    if (outlineToggle.dataset.chapter !== chapter)
+      outlineToggle.dataset.chapter = chapter
+  }
+  if (!selected)
+    return () => {
+      update()
+      outlineList.querySelector(':scope > button.on')?.classList.remove('on')
+    }
+  if (selected.classList.contains('on'))
+    return outlineToggle.dataset.chapter !== chapter ? update : undefined
+  const section = outlineList
+  let outside = false
+  if (!outlinePanel.hidden) {
+    const rect = selected.getBoundingClientRect()
+    const bounds = section.getBoundingClientRect()
+    outside = rect.top < bounds.top || rect.bottom > bounds.bottom
+  }
   return () => {
+    update()
     section.querySelector(':scope > button.on')?.classList.remove('on')
     selected.classList.add('on')
-    if (outside) selected.scrollIntoView({ block: 'nearest' })
+    if (outside && !outlinePanel.hidden)
+      selected.scrollIntoView({ block: 'nearest' })
   }
 }
 function historyBucket(time) {
@@ -188,59 +365,64 @@ function outline() {
   stopProgress?.()
   stopProgress = null
   const t = current,
-    prev = t.outlineTop || 0
+    section = outlineList
+  const prev = t?.outlineTop || 0
   section.replaceChildren()
+  outlinePanel.querySelector('.headingTools')?.remove()
+  outlineTools.querySelector('.batchHeadings')?.remove()
+  outlineSearch.oninput = null
+  $('#outlineMeter').replaceChildren()
+  outlineToggle.dataset.chapter = ''
+  outlineDock.hidden = !t?.scroll || !!t.home || !!t.lazy
+  if (outlineDock.hidden || t.language || (dockOwner !== t && !outlinePinned))
+    closeOutline()
+  positionOutline(t)
+  dockOwner = t
+  fitOutline()
+  if (outlineDock.hidden) {
+    author.finishHeadings()
+    return
+  }
   t.rows = []
+  outlineToggle.setAttribute('aria-disabled', String(!!t.language))
+  outlineToggle.setAttribute(
+    'aria-label',
+    t.language ? '阅读进度' : '阅读进度与文档大纲',
+  )
+  if (!t.review || observed) stopProgress = outlineProgress(t)
   if (t.language) {
     author.finishHeadings()
-    el(
-      'p',
-      section,
-      '',
-      t.pages
-        ? '大文件连续滚动 · 只读 · 查找仅限当前页'
-        : '文本文件没有 Markdown 标题',
-    )
     return
   }
+  const search = outlineSearch
+  search.value = t.outlineFilter || ''
   if (t.review) author.finishHeadings()
-  else if (author.headings(t, section)) {
-    if (prev || sidebarTop) section.scrollTop = prev
+  else if (author.headings(t, section, outlineTools, search)) {
+    if (!outlinePanel.hidden) section.scrollTop = prev
     return
   }
-  if (t.editor && t.scroll && !t.review)
-    stopProgress = outlineProgress(t, section)
   const body = t.review?.body || t.body
   const hs = outlineHeadings(t, body)
-  if (!hs.length) {
-    el('p', section, '', '暂无标题')
-    return
-  }
-  const tools = el('div', section, 'navActions')
-  const search = el('input', tools)
-  search.type = 'search'
-  search.placeholder = '搜索标题'
-  search.id = 'outlineSearch'
-  search.value = t.outlineFilter || ''
   search.oninput = () => {
     t.outlineFilter = search.value
     paintHeadings()
   }
-  const follow = studio.button(tools, '跟随', () => {
-    cfg.noFollow = !cfg.noFollow
-    schedule()
-    outline()
-  })
-  follow.classList.toggle('on', !cfg.noFollow)
+  if (!hs.length) {
+    el('p', section, '', '暂无标题')
+    return
+  }
   function paintHeadings() {
     t.rows = []
-    while (tools.nextSibling) tools.nextSibling.remove()
+    section.replaceChildren()
     const term = search.value.toLowerCase().trim()
     const base = Math.min(...hs.map((h) => +h.tagName[1]))
     const fragment = document.createDocumentFragment()
     hs.forEach((h, i) => {
       const level = +h.tagName[1]
-      if (term && !h.textContent.toLowerCase().includes(term)) return
+      if (term && !h.textContent.toLowerCase().includes(term)) {
+        t.rows.push([h, null])
+        return
+      }
       const btn = el('button', fragment)
       btn.style.paddingLeft = (level - base) * 14 + 5 + 'px'
       el('span', btn, 'label', h.textContent)
@@ -249,18 +431,22 @@ function outline() {
         readingLayout.jump(t, h, () => {
           rememberLocation(t)
           if (h.classList?.contains('chapterHidden')) expandChapters(t)
+          // A queued alignment for the previous viewport must not undo this jump.
+          if (!t.review) t.position = null
           h.scrollIntoView({ block: 'start' })
           section.querySelector(':scope > button.on')?.classList.remove('on')
           btn.classList.add('on')
+          if (!outlinePinned) closeOutline()
         })
       t.rows.push([h, btn])
     })
+    const empty = !fragment.childElementCount
     section.append(fragment)
-    if (!t.rows.length) el('p', section, '', '没有匹配的标题')
+    if (empty) el('p', section, '', '没有匹配的标题')
     highlight()
   }
   paintHeadings()
-  if (prev || sidebarTop) section.scrollTop = prev
+  if (!outlinePanel.hidden) section.scrollTop = prev
 }
 function openListedFile() {
   return openFiles([this.dataset.file])
@@ -289,6 +475,7 @@ async function tree(dir, parent, refreshGit) {
 }
 let stopFileSearch, syncDirectory
 function renderDocumentNav() {
+  outline()
   if (panel === 1 && syncDirectory?.()) return
   renderNav()
 }
@@ -626,12 +813,8 @@ function renderNav() {
   stopFileSearch = null
   const revision = ++navVersion
   ;[...$('nav').children].forEach((b, i) =>
-    b.classList.toggle('on', i === panel),
+    b.classList.toggle('on', i + 1 === panel),
   )
-  if (!panel) return outline()
-  stopProgress?.()
-  stopProgress = null
-  author.finishHeadings()
   if (panel === 4) return readingNotes.list(true)
   section.replaceChildren()
   if (panel === 5) return discussions.list()
@@ -955,6 +1138,11 @@ window.addEventListener(
     }
     if (key === 'escape' && findBar.hidden && author.finishHeadings()) {
       outline()
+      return
+    }
+    if (key === 'escape' && !outlinePanel.hidden && findBar.hidden) {
+      closeOutline()
+      e.preventDefault()
       return
     }
     if (key === 'escape' && current.review && $('#find').hidden) {

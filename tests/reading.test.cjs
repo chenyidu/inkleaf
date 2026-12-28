@@ -498,7 +498,11 @@ async function checkReviewOutline(page) {
   const live = '# 当前标题\n\n' + body
   fs.writeFileSync(file, live)
   await page.evaluate((f) => openFiles([f]), file)
-  await page.click('nav button[title="当前内容标题"]')
+  const revealOutline = async () => {
+    if (!(await page.isVisible('#outlinePanel')))
+      await page.click('#outlineToggle')
+  }
+  await revealOutline()
   const { history, base } = await page.evaluate(async (body) => {
     const save = (s) => call('snapshot', current.path, s, '大纲测试')
     const history = await save('# 历史标题\n\n' + body)
@@ -506,17 +510,20 @@ async function checkReviewOutline(page) {
     await compare(base)
     return { history, base }
   }, body)
-  const active = (title) =>
-    page.waitForFunction((title) => {
-      const selected = $('section > button.on')
+  const active = async (title) => {
+    await revealOutline()
+    return page.waitForFunction((title) => {
+      const selected = $('#outlineList > button.on')
       if (selected?.title !== title) return false
-      const bounds = $('section').getBoundingClientRect()
+      const bounds = $('#outlineList').getBoundingClientRect()
       const rect = selected.getBoundingClientRect()
       return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
     }, title)
+  }
   async function jump(i, split = false) {
+    await revealOutline()
     const title = '第' + i + '节'
-    await page.locator('section > button[title="' + title + '"]').click()
+    await page.locator('#outlineList > button[title="' + title + '"]').click()
     await page.waitForFunction(
       ({ title, split }) => {
         const top = observed.getBoundingClientRect().top
@@ -563,22 +570,29 @@ async function checkReviewOutline(page) {
     observed.querySelectorAll('h2')[48].scrollIntoView(),
   )
   await active('第48节')
-  await page.click('section .navActions button')
+  assert.equal(
+    await page
+      .locator('#outlineDock .batchHeadings, #outlineDock .navActions')
+      .count(),
+    0,
+  )
+  await page.waitForSelector('#readingProgress[aria-valuenow]')
   await jump(16)
   await page.evaluate(() =>
     observed.querySelectorAll('h2')[28].scrollIntoView(),
   )
-  await page.waitForFunction(() => !reviewHeadingFrame)
-  await active('第16节')
-  await page.click('section .navActions button')
   await active('第28节')
   await page.evaluate((base) => loadReview(current, base), base)
   await page.click('#reviewSplit:enabled')
   assert.equal(
-    await page.locator('section > button').first().innerText(),
+    await page.locator('#outlineList > button').first().innerText(),
     '历史标题',
   )
   await jump(8, true)
+  await page.waitForFunction(
+    () => Number($('#readingProgress').getAttribute('aria-valuenow')) > 0,
+  )
+  assert.equal(await page.locator('#outlineTools button').count(), 0)
   await page.evaluate(() => {
     const left = observed.querySelectorAll('pre[data-side="view"]')
     ;[...left].find((p) => p.textContent === '## 第45节').scrollIntoView()
@@ -596,7 +610,7 @@ async function checkReviewOutline(page) {
   await jump(6)
   assert.equal(await page.evaluate(() => current.scroll.scrollTop), background)
   await page.evaluate(() => endReview(current))
-  await page.waitForSelector('section > button[title="当前标题"]')
+  await page.waitForSelector('#outlineList > button[title="当前标题"]')
   assert.equal(fs.readFileSync(file, 'utf8'), live)
 }
 let app

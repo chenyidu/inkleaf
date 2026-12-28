@@ -22,6 +22,7 @@ const basename = (p) => p.split(/[\\/]/).pop()
 const system = matchMedia('(prefers-color-scheme:dark)')
 let cfg = {
   width: 820,
+  outlinePosition: 0,
   wide: false,
   size: 17,
   lh: 1.85,
@@ -58,7 +59,7 @@ let recent = [],
   stars = [],
   tabs = [],
   current,
-  panel = 0,
+  panel = 1,
   sequence = 0,
   dragged,
   navVersion = 0,
@@ -79,6 +80,8 @@ function apply() {
     )
   root.classList.toggle('wide', cfg.wide)
   $('aside').hidden = !cfg.show
+  positionOutline(current)
+  fitOutline()
   $('main').style.gridColumn = '2'
   document.body.classList.toggle('wrap', cfg.wrap)
   document.body.classList.toggle('tools', cfg.tools)
@@ -690,7 +693,8 @@ function dirty(t) {
   if (t === current) {
     count()
     readingNotes.changed(t)
-    if (!panel && !t.language) outline()
+    if (!t.language) outline()
+    else deferView(t, 'textProgress', outline)
   }
   clearTimeout(t.timer)
   if (cfg.auto && !t.external && (changed || t.draft != null) && !t.composing)
@@ -1584,7 +1588,7 @@ async function applyDisk(t, data) {
   if (t.mode === 'split' && !top) t.body.scrollTop = 0
   if (t === current) {
     reflectMode(t)
-    renderNav()
+    renderDocumentNav()
     count()
     if (searching) {
       findBar.hidden = false

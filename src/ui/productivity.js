@@ -493,7 +493,7 @@ $('#confirmDefaults').onclose = async function () {
   this.returnValue = ''
   const prefs = await call('defaultVersionOptions')
   studio.backupPolicy(prefs)
-  for (const k of ['bindings', 'noFollow', 'flatFiles']) delete cfg[k]
+  for (const k of ['bindings', 'flatFiles']) delete cfg[k]
   Object.assign(cfg, structuredClone(defaultPreferences))
   configureEnergySaving()
   setAuto(cfg.auto)
@@ -501,7 +501,7 @@ $('#confirmDefaults').onclose = async function () {
   apply()
   drawTitle()
   reflectMode(current)
-  renderNav()
+  renderDocumentNav()
   configureUpdates()
   updateBindings()
   schedule()

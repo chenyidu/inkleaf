@@ -27,7 +27,7 @@ const author = (() => {
     return { from, to: from + selected.length, selected }
   }
   let adjusting
-  function headings(t, parent) {
+  function headings(t, parent, toolbar, search) {
     if (!t.editor || t.language || t.pages) {
       adjusting = null
       return false
@@ -39,17 +39,17 @@ const author = (() => {
       adjusting = null
     if (!adjusting) {
       const start = button(
-        parent,
-        '批量调整标题层级',
+        toolbar,
+        '层级',
         () => {
           if (!startEditing(t)) return
           const text = documentValue(t)
           adjusting = { tab: t, text, selection: selection(t, text) }
           outline()
         },
-        'quickOpen batchHeadings',
+        'batchHeadings',
       )
-      start.prepend(lucide.createElement(lucide.icons.ListTree))
+      start.title = '批量调整标题层级'
       start.onmousedown = (e) => e.preventDefault()
       if (t.reading) start.title = '切换到即时模式并调整标题层级'
       return false
@@ -71,17 +71,16 @@ const author = (() => {
         atx: tok.markup.startsWith('#'),
       })
     })
-    const tools = el('div', parent, 'headingTools')
+    const tools = el('div', parent.parentElement, 'headingTools')
+    parent.before(tools)
     const finish = () => {
       adjusting = null
       outline()
     }
-    const first = el('div', tools)
-    const all = studio.check(first, '全选')
-    button(first, '完成', finish)
-    const actions = el('div', tools)
-    const up = button(actions, '提升一级', () => shift(-1))
-    const down = button(actions, '降低一级', () => shift(1))
+    const all = studio.check(tools, '全选')
+    button(toolbar, '完成', finish, 'batchHeadings')
+    const up = button(tools, '提升一级', () => shift(-1))
+    const down = button(tools, '降低一级', () => shift(1))
     const base = Math.min(6, ...rows.map((r) => r.level))
     const checked = (adjusting.checked ??= rows.map(
       (r) =>
@@ -102,20 +101,45 @@ const author = (() => {
       l.title = label
       return c
     })
-    if (!rows.length) el('p', parent, '', '暂无标题')
-    function sync() {
-      const n = checked.filter(Boolean).length
-      all.disabled = !rows.length
-      all.checked = n > 0 && n === rows.length
-      all.indeterminate = n > 0 && !all.checked
-      up.disabled = !rows.some((r, i) => checked[i] && r.level > 1)
-      down.disabled = !rows.some((r, i) => checked[i] && r.level < 6)
-    }
-    all.onchange = () => {
-      inputs.forEach((c, i) => (checked[i] = c.checked = all.checked))
+    const empty = el(
+      'p',
+      parent,
+      '',
+      rows.length ? '没有匹配的标题' : '暂无标题',
+    )
+    function filter() {
+      const term = search.value.trim().toLowerCase()
+      inputs.forEach((c, i) => {
+        c.parentElement.hidden = !rows[i].label.toLowerCase().includes(term)
+      })
       sync()
     }
-    sync()
+    search.oninput = () => {
+      t.outlineFilter = search.value
+      filter()
+    }
+    const visible = (i) => !inputs[i].parentElement.hidden
+    function sync() {
+      const matches = inputs.filter((_, i) => visible(i))
+      const n = matches.filter((c) => c.checked).length
+      empty.hidden = matches.length > 0
+      all.disabled = !matches.length
+      all.checked = n > 0 && n === matches.length
+      all.indeterminate = n > 0 && !all.checked
+      up.disabled = !rows.some(
+        (r, i) => visible(i) && checked[i] && r.level > 1,
+      )
+      down.disabled = !rows.some(
+        (r, i) => visible(i) && checked[i] && r.level < 6,
+      )
+    }
+    all.onchange = () => {
+      inputs.forEach((c, i) => {
+        if (visible(i)) checked[i] = c.checked = all.checked
+      })
+      sync()
+    }
+    filter()
     function shift(step) {
       if (t !== current || !editable(t)) return
       validate(t, text)
@@ -123,7 +147,7 @@ const author = (() => {
       const next = lines.slice()
       rows.forEach(({ from, to, level, atx }, i) => {
         level += step
-        if (!checked[i] || level < 1 || level > 6) return
+        if (!visible(i) || !checked[i] || level < 1 || level > 6) return
         const marker = '#'.repeat(level)
         if (atx)
           next[from] = lines[from].replace(

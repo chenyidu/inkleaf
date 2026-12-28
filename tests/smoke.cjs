@@ -70,14 +70,17 @@ async function launch(args) {
   )
   assert(fs.readFileSync(file2, 'utf8').includes('InkLeaf'))
   await page.click('#star')
-  await page.locator('nav button').nth(3).click()
+  await page.locator('nav button[title="关注的文件"]').click()
   assert.equal(await page.locator('.history').count(), 1)
-  await page.locator('nav button').nth(2).click()
+  await page.locator('nav button[title="打开历史"]').click()
   assert.equal(await page.locator('.history').count(), 2)
-  await page.locator('nav button').nth(1).click()
+  await page.locator('nav button[title="所在目录"]').click()
   await page.locator('section button').filter({ hasText: '中文.md' }).click()
-  await page.locator('nav button').first().click()
-  await page.locator('section button').filter({ hasText: '阅读代码' }).click()
+  await page.click('#outlineToggle')
+  await page
+    .locator('#outlineList button')
+    .filter({ hasText: '阅读代码' })
+    .click()
   await page.waitForFunction(
     () =>
       current.scroll.scrollTop > 100 &&
@@ -102,9 +105,46 @@ async function launch(args) {
   await page.click('#done')
   if (process.env.INK_SCREENSHOTS)
     await page.screenshot({ path: 'dist/temp/dark.png' })
+  const handle = await page.locator('#outlineToggle').boundingBox()
+  const area = await page.locator('#work').boundingBox()
+  await page.mouse.move(handle.x + 10, handle.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(
+    handle.x + 60,
+    handle.y + 12 + Math.round((area.height - 48) * 0.7),
+    { steps: 5 },
+  )
+  await page.mouse.up()
+  await page.waitForSelector('#outlineDock.above')
+  assert(await page.isHidden('#outlinePanel'))
+  const savedPosition = await page.evaluate(() => cfg.outlinePosition)
+  assert(Math.abs(savedPosition - 0.7) < 0.01)
   await page.evaluate(() => persist())
   await restart()
   await page.waitForFunction(() => current.scroll.scrollTop > 100)
+  await page.waitForSelector('#outlineDock.above')
+  assert.equal(await page.evaluate(() => cfg.outlinePosition), savedPosition)
+  const atSavedPosition = () =>
+    page.waitForFunction((value) => {
+      const work = $('#work').getBoundingClientRect()
+      const toggle = $('#outlineToggle').getBoundingClientRect()
+      return (
+        Math.abs(toggle.y - work.y - 9 - value * (work.height - 48)) < 1 &&
+        toggle.x === work.x + 5
+      )
+    }, savedPosition)
+  await page.setViewportSize({ width: 1260, height: 675 })
+  await atSavedPosition()
+  await page.locator('.tab').last().click()
+  await page.waitForFunction(
+    () => current.path.endsWith('other.markdown') && current.editor,
+  )
+  await atSavedPosition()
+  await page.locator('.tab').first().click()
+  await page.setViewportSize({ width: 1260, height: 850 })
+  await atSavedPosition()
+  await page.click('#outlineToggle', { button: 'right' })
+  await page.click('#resetOutline')
   const restored = await page.evaluate(() => [
     tabs.length,
     current.path,
@@ -167,7 +207,11 @@ async function launch(args) {
   await page.keyboard.press('Control+w')
   await page.waitForFunction(() => tabs.length === 2)
   await page.locator('.tab').first().click()
-  await page.locator('section button').filter({ hasText: '阅读代码' }).click()
+  await page.click('#outlineToggle')
+  await page
+    .locator('#outlineList button')
+    .filter({ hasText: '阅读代码' })
+    .click()
   await app.evaluate(({ clipboard }) => {
     clipboard.writeText = (text) => (global.copied = text)
   })
@@ -256,9 +300,9 @@ async function launch(args) {
     if (selector === '#widthGrip') {
       assert.equal(await guideVisible(), false)
       assert.equal(
-        await page.locator('#widthGrip svg').evaluate(
-          (icon) => getComputedStyle(icon).opacity,
-        ),
+        await page
+          .locator('#widthGrip svg')
+          .evaluate((icon) => getComputedStyle(icon).opacity),
         '1',
       )
     }
@@ -282,9 +326,13 @@ async function launch(args) {
       const grip = $('#widthGrip')
       const icon = grip.querySelector('svg')
       return [
-        grip.offsetWidth, grip.offsetHeight, icon.querySelectorAll('circle').length,
-        getComputedStyle(icon).width, getComputedStyle(icon).height,
-        getComputedStyle(icon).pointerEvents, getComputedStyle(grip).cursor,
+        grip.offsetWidth,
+        grip.offsetHeight,
+        icon.querySelectorAll('circle').length,
+        getComputedStyle(icon).width,
+        getComputedStyle(icon).height,
+        getComputedStyle(icon).pointerEvents,
+        getComputedStyle(grip).cursor,
       ]
     }),
     [22, 44, 6, '8px', '14px', 'none', 'ew-resize'],

@@ -941,9 +941,9 @@ function syncReview(t) {
   } else observed = t.scroll
   // The editor already listens to its own scroller. Snapshots and split
   // views have a separate one even when no differences are displayed.
-  if (!r.busy && !t.language) {
-    if (observed !== t.scroll) observed.addEventListener('scroll', highlight)
-    if (!panel) outline()
+  if (!r.busy) {
+    if (!t.language && observed !== t.scroll) observed.addEventListener('scroll', highlight)
+    outline()
   }
   statusReview()
   if (!r.busy) {

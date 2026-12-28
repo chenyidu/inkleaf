@@ -68,7 +68,12 @@ function renderedProgress(body, t, parts) {
   const nodes = [],
     starts = []
   let count = 0
-  for (const block of virtual || parts ? body.childNodes : [body]) {
+  const blocks = t.review?.split
+    ? body.querySelectorAll('pre[data-side="view"]')
+    : virtual || parts
+      ? body.childNodes
+      : [body]
+  for (const block of blocks) {
     let runs = parts?.get(block)
     if (!runs) {
       runs = progressBlock(block, virtual)
@@ -128,7 +133,7 @@ function renderedProgress(body, t, parts) {
     return characterCount(node.data.slice(0, end))
   }
   return {
-    total: virtual ? count : renderedCount(t),
+    total: virtual || t.review ? count : renderedCount(t),
     before({ bottom }) {
       const index = firstBelow(nodes.length, (i) => {
         const node = nodes[i]
@@ -149,16 +154,31 @@ function renderedProgress(body, t, parts) {
   }
 }
 
-function outlineProgress(t, section) {
-  const top = el('div', section, 'outlineTop')
-  const button = section.querySelector('.batchHeadings')
-  if (button) top.append(button)
+function outlineProgress(t) {
+  const top = $('#outlineMeter')
   const label = el('span', top, '', '0%')
   label.id = 'readingProgress'
   label.setAttribute('role', 'progressbar')
   label.setAttribute('aria-label', '阅读进度')
-  const pane = t.scroll
-  const source = usesSource(t)
+  if (t.pages && !t.review) {
+    // A sliding window has no access to the full text. Reuse the whole-file scrollbar.
+    const track = $('#documentScroll')
+    const draw = () => {
+      const percent = Number(track.getAttribute('aria-valuenow')) || 0
+      label.textContent = percent + '%'
+      label.style.setProperty('--progress', percent + '%')
+      label.dataset.hint = '全文位置约 ' + percent + '%（按分页估算）'
+      label.setAttribute('aria-valuenow', percent)
+    }
+    const watch = new MutationObserver(draw)
+    watch.observe(track, { attributeFilter: ['aria-valuenow'] })
+    draw()
+    return () => watch.disconnect()
+  }
+  const pane = t.review ? observed : t.scroll
+  const source = t.review?.split
+    ? null
+    : t.review?.source || (pane === t.sourceView?.scroll ? t.sourceView : null)
   const format = new Intl.NumberFormat('zh-CN').format
   let frame, index
   let parts =
@@ -168,9 +188,11 @@ function outlineProgress(t, section) {
   function draw() {
     frame = 0
     if (!label.isConnected || !label.offsetWidth || !pane.clientHeight) return
-    index ??= t.progressIndex ??= source
-      ? sourceProgress(t.sourceView)
-      : renderedProgress(pane, t, parts)
+    if (!index) {
+      const build = () =>
+        source ? sourceProgress(source) : renderedProgress(pane, t, parts)
+      index = t.review ? build() : (t.progressIndex ??= build())
+    }
     const { total } = index
     const end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
     const n = end
@@ -201,7 +223,8 @@ function outlineProgress(t, section) {
     }
   }
   function queue() {
-    if (t.readLayout) return readingLayout.measure(t, 'progress', draw)
+    if (!t.review && t.readLayout)
+      return readingLayout.measure(t, 'progress', draw)
     frame ||= requestAnimationFrame(() => draw()?.())
   }
   const resize = new ResizeObserver(queue)
@@ -227,7 +250,7 @@ function outlineProgress(t, section) {
     t.renderedCount = null
     queue()
   })
-  if (source) resize.observe(t.sourceBox.querySelector('.cm-content'))
+  if (source) resize.observe(pane.querySelector('.cm-content'))
   else {
     changes.observe(pane, {
       childList: true,
