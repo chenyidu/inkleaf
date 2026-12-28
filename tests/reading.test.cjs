@@ -890,6 +890,7 @@ let app
   await checkReviewOutline(page)
   await checkDirectorySwitch(page)
   await checkReadingLayouts(page)
+  await checkInspector(page)
   console.log('PASS reading, editing links, Mermaid preview and block panes')
 })()
   .catch((e) => {
@@ -899,3 +900,68 @@ let app
   .finally(async () => {
     if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
   })
+
+async function checkInspector(p) {
+  const item = path.join(dir, '查看.md')
+  const md = [
+    '# 结构',
+    '',
+    '|标记|数值|',
+    '|---|---|',
+    '|乙|2|',
+    '|甲|1|',
+    '',
+    '~~~js',
+    'const x=1',
+    'let y=2',
+    '~~~',
+    '',
+    '~~~python',
+    'print(1)',
+    '~~~',
+    '',
+    '$$',
+    'x^2',
+    '$$',
+    '',
+    '![示例](test.png)',
+  ].join('\n')
+  fs.writeFileSync(item, md)
+  fs.writeFileSync(
+    path.join(dir, 'test.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  )
+  await p.evaluate(async (f) => {
+    await openFiles([f])
+    setMode(current, 'reading')
+  }, item)
+  await p.locator('.vditor:visible table td').first().click()
+  await p.locator('.inspectTable th').last().click()
+  assert.equal(await p.locator('.inspectTable td').first().innerText(), '甲')
+  await p.click('#inspectPin')
+  assert.ok(await p.isVisible('#contentDock'))
+  await p.click('#diagramClose')
+  if (await p.isHidden('#outlinePanel')) await p.click('#outlineToggle')
+  await p.selectOption('#outlineType', '代码块')
+  assert.equal(await p.locator('.inspectEntry').count(), 2)
+  await p.locator('.inspectEntry button:last-child').first().click()
+  await p.waitForSelector('.inspectCode')
+  await p.fill('#inspectTools input', 'const')
+  assert.equal(await p.locator('.inspectCode .found').count(), 1)
+  await p.click('#inspectNext')
+  assert.match(await p.innerText('.inspectCode'), /print/)
+  await p.click('#diagramClose')
+  for (const type of ['数学公式', '图片']) {
+    if (await p.isHidden('#outlinePanel')) await p.click('#outlineToggle')
+    await p.selectOption('#outlineType', type)
+    await p.locator('.inspectEntry button:last-child').first().click()
+    await p.waitForSelector(
+      type === '图片' ? '.inspectImage img' : '.inspectMath .katex',
+    )
+    await p.click('#diagramClose')
+  }
+  assert.equal(await p.evaluate(() => documentValue(current)), md)
+}

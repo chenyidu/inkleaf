@@ -396,6 +396,7 @@ function outline() {
   }
   const search = outlineSearch
   search.value = t.outlineFilter || ''
+  if (inspector.navigation(t, search, section)) return
   if (t.review) author.finishHeadings()
   else if (author.headings(t, section, outlineTools, search)) {
     if (!outlinePanel.hidden) section.scrollTop = prev
@@ -1002,17 +1003,6 @@ for (const a of ['max', 'min', 'full', 'pin', 'close'])
     if (a === 'pin') $('#pin').classList.toggle('on', state)
   }
 $('#tabs').onwheel = (e) => ($('#tabs').scrollLeft += e.deltaY)
-$('#work').addEventListener(
-  'click',
-  (e) => {
-    if (e.target.matches('img')) {
-      $('#zoom img').src = e.target.currentSrc
-      $('#zoom').showModal()
-    }
-  },
-  true,
-)
-$('#zoom').onclick = () => $('#zoom').close()
 window.oncontextmenu = (e) => {
   const documentMenu =
     e.target.closest('.docPane,#reviewSurface,#comparison') &&
@@ -1096,7 +1086,7 @@ window.addEventListener(
   (e) => {
     if (
       !current ||
-      e.target.closest?.('#claudePanel') ||
+      e.target.closest?.('#claudePanel,#contentDock') ||
       $('dialog[open]') ||
       (e.key === 'Escape' && $('.inkMenu:popover-open')) ||
       tabMenu.matches(':popover-open') ||

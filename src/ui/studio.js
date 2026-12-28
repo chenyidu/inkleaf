@@ -294,7 +294,37 @@ const studio = (() => {
       dialog.showModal()
     })
   }
-  function backupPicker(parent, bar, usage) {
+  const sizeOf = (n) =>
+    n < 1024
+      ? n + ' B'
+      : n < 1048576
+        ? (n / 1024).toFixed(1) + ' KiB'
+        : (n / 1048576).toFixed(2) + ' MiB'
+  function spaceUsage(node, prefs) {
+    node.replaceChildren()
+    const chart = el('div', node, 'spaceChart')
+    for (const [key, label] of Object.entries({
+      auto: '自动备份',
+      manual: '手动版本',
+      draft: '恢复草稿',
+    })) {
+      const [count, bytes] = prefs.usage[key]
+      const piece = el('i', chart)
+      piece.style.flexGrow = bytes / (prefs.bytes || 1)
+      el(
+        'small',
+        node,
+        '',
+        label +
+          ' ' +
+          count +
+          ' 份 · ' +
+          sizeOf(bytes) +
+          (key === 'auto' ? ' / ' + prefs.mb + ' MiB' : ''),
+      )
+    }
+  }
+  function backupPicker(parent, bar, usage, chart) {
     const picker = el('div', parent, 'backupPicker')
     bar.after(picker)
     picker.hidden = true
@@ -302,6 +332,7 @@ const studio = (() => {
       picker.hidden = !picker.hidden
       open.setAttribute('aria-expanded', String(!picker.hidden))
       if (picker.hidden) return
+      collapsed.clear()
       records.clear()
       selected.clear()
       render()
@@ -341,6 +372,13 @@ const studio = (() => {
       ['range', '指定日期'],
     ])
     age.ariaLabel = '备份时间'
+    const sort = select(filters, [
+      ['time', '最近备份'],
+      ['size', '占用空间'],
+      ['count', '版本数量'],
+      ['name', '文件名'],
+    ])
+    sort.ariaLabel = '文件排序'
     const dates = row(picker),
       from = input(dates, '起始日期', '', 'date')
     el('span', dates, '', '至')
@@ -391,10 +429,9 @@ const studio = (() => {
           render()
           summary.textContent =
             '已删除 ' + count + ' 份 · ' + summary.textContent
-          usage.textContent =
-            '占用 ' +
-            ((await call('versionOptions')).bytes / 1048576).toFixed(2) +
-            ' MiB'
+          const fresh = await call('versionOptions')
+          usage.textContent = '占用 ' + sizeOf(fresh.bytes)
+          spaceUsage(chart, fresh)
           for (const tab of tabs) {
             const r = tab.review
             if (r?.options.some(([key]) => ids.includes(key)))
@@ -416,9 +453,17 @@ const studio = (() => {
       all.disabled = !n
       all.textContent = n && selected.size === n ? '取消全选' : '全选匹配项'
       summary.textContent =
-        matches.length + ' 份 · 已选 ' + selected.size + ' 份'
+        matches.length +
+        ' 份 · 已选 ' +
+        selected.size +
+        ' 份' +
+        (selected.size
+          ? ' · 预计释放 ' +
+            sizeOf([...selected].reduce((s, id) => s + records.get(id).size, 0))
+          : '')
       remove.disabled = !selected.size
     }
+    const collapsed = new Map()
     function render() {
       dates.hidden = age.value !== 'range'
       const start =
@@ -441,44 +486,100 @@ const studio = (() => {
           x.p.toLowerCase().includes(term),
       )
       list.replaceChildren()
-      for (const item of matches.slice(0, limit)) {
-        const { id, p, description, time, manual, size } = item
-        const label = el('label', list)
-        const box = input(label, basename(p), '', 'checkbox')
-        box.disabled = locked(id)
-        box.checked = selected.has(id)
-        box.onchange = () => {
-          if (box.checked) selected.add(id)
-          else selected.delete(id)
-          update()
+      const groups = new Map()
+      for (const item of matches) {
+        const key = item.p + item.state
+        if (!groups.has(key))
+          groups.set(key, {
+            key,
+            name: item.p,
+            time: item.time,
+            size: 0,
+            count: 0,
+            rows: [],
+          })
+        const g = groups.get(key)
+        g.rows.push(item)
+        g.size += item.size
+        g.count++
+      }
+      const sorted = [...groups.values()].sort((a, b) =>
+        sort.value === 'name'
+          ? a.name.localeCompare(b.name)
+          : b[sort.value] - a[sort.value],
+      )
+      for (const g of sorted.slice(0, limit)) {
+        const group = el('details', list)
+        group.open =
+          collapsed.get(g.key) ?? (sorted.length <= 3 || !!term || file.checked)
+        group.ontoggle = () => {
+          if (!group.isConnected) return
+          collapsed.set(g.key, group.open)
         }
-        const name = el(
-          'span',
-          label,
-          '',
-          basename(p) + (description ? ' · ' + description : ''),
-        )
-        el('small', name, '', p)
-        el(
-          'time',
-          label,
-          '',
-          (manual ? '手动' : '自动') +
-            ' · ' +
-            new Date(time).toLocaleString() +
-            ' · ' +
-            Math.ceil(size / 1024) +
-            ' KB',
-        )
-        label.title = box.disabled ? '请先完成此版本的恢复操作' : p
+        const head = el('summary', group)
+        const first = g.rows[0]
+        head.textContent = [
+          basename(g.name),
+          first.state,
+          g.count + ' 份',
+          sizeOf(g.size),
+          versionTime(g.time),
+        ].join(' · ')
+        head.title = g.name
+        const info = el('div', group, 'row')
+        el('small', info, 'grow', g.name).title = g.name
+        if (first.state === '正常') {
+          const toggle = button(
+            info,
+            first.auto ? '暂停自动备份' : '允许自动备份',
+            async () => {
+              const yes = await call('backupFile', g.name, !first.auto)
+              for (const rec of records.values())
+                if (rec.p === g.name) rec.auto = yes
+              toggle.textContent = yes ? '暂停自动备份' : '允许自动备份'
+              if (current.path === g.name) $('#currentAutoBackup').checked = yes
+            },
+          )
+        }
+        for (const item of g.rows) {
+          const { id, p, description, time, manual, size } = item
+          const label = el('label', group)
+          const box = input(label, basename(p), '', 'checkbox')
+          box.disabled = locked(id)
+          box.checked = selected.has(id)
+          box.onchange = () => {
+            if (box.checked) selected.add(id)
+            else selected.delete(id)
+            update()
+          }
+          const name = el(
+            'span',
+            label,
+            '',
+            basename(p) + (description ? ' · ' + description : ''),
+          )
+          el('small', name, '', p)
+          el(
+            'time',
+            label,
+            '',
+            (manual ? '手动' : '自动') +
+              ' · ' +
+              new Date(time).toLocaleString() +
+              ' · ' +
+              Math.ceil(size / 1024) +
+              ' KB',
+          )
+          label.title = box.disabled ? '请先完成此版本的恢复操作' : p
+        }
       }
       if (!matches.length)
         list.textContent =
           start > end ? '起始日期不能晚于截止日期' : '没有匹配的备份'
-      more.hidden = limit >= matches.length
+      more.hidden = limit >= sorted.length
       update()
     }
-    for (const control of [type, age, from, to, search, file])
+    for (const control of [type, age, from, to, search, file, sort])
       control.oninput = () => {
         selected.clear()
         limit = 50
@@ -516,13 +617,25 @@ const studio = (() => {
     fields.exclude.value = prefs.exclude
     const r = row(p)
     p.insertBefore(r, enabled.parentElement)
-    const usage = el(
-      'span',
-      r,
-      'grow',
-      '占用 ' + (prefs.bytes / 1048576).toFixed(2) + ' MiB',
-    )
-    backupPicker(p, r, usage)
+    const usage = el('span', r, 'grow', '占用 ' + sizeOf(prefs.bytes))
+    const chart = el('div', p, 'spaceUsage')
+    spaceUsage(chart, prefs)
+    r.before(chart)
+    backupPicker(p, r, usage, chart)
+    if (current.path) {
+      const path = current.path
+      const allow = check(
+        p,
+        '允许自动备份当前文件 · ' + basename(path),
+        await call('backupFile', path),
+      )
+      allow.id = 'currentAutoBackup'
+      allow.onchange = guard(async () => {
+        allow.checked = await call('backupFile', path, allow.checked)
+        if (r.querySelector('button').ariaExpanded === 'true')
+          r.querySelector('button').click()
+      })
+    }
     el('strong', p, '', '异常退出恢复')
     const diagnostics = $('#diagnosticFields')
     diagnostics.replaceChildren()
@@ -643,7 +756,7 @@ const studio = (() => {
         next[key] = n.type === 'number' ? Number(n.value) : n.value
       }
       try {
-        await call('versionOptions', next)
+        spaceUsage(chart, await call('versionOptions', next))
         backupPolicy(next)
         Object.assign(prefs, next)
         saved.textContent = '已保存'

@@ -413,6 +413,20 @@ const fs = require('node:fs'),
     await p.fill('#settingsSearch', '备份')
     assert(await p.isHidden('#appearance'))
     await p.click('#versionFields button:has-text("清理备份")')
+    await p.waitForSelector('.spaceUsage small')
+    assert.equal(await p.locator('.spaceUsage small').count(), 3)
+    await p.waitForSelector('.backupRows details')
+    await p.selectOption('[aria-label="文件排序"]', 'size')
+    assert.equal(await p.locator('.backupRows details').count(), 1)
+    await p.click('#currentAutoBackup')
+    await waitForResult(
+      p,
+      async () => !(await call('backupFile', current.path)),
+    )
+    await p.click('#currentAutoBackup')
+    await waitForResult(p, async () => await call('backupFile', current.path))
+    if (await p.isHidden('.backupPicker'))
+      await p.click('#versionFields button:has-text("清理备份")')
     const boxes = p.locator('.backupRows input')
     await p.waitForSelector('.backupRows input')
     assert.equal(await boxes.count(), 3)

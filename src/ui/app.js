@@ -603,7 +603,10 @@ function activate(t) {
   updateLocationSoon()
   reflectMode(t)
   hideFind()
-  if (previous !== t) retainReadingLayout(previous, t)
+  if (previous !== t) {
+    inspector.close()
+    retainReadingLayout(previous, t)
+  }
   for (const item of tabs) {
     const hidden = item !== t
     if (item.pane && item.pane.hidden !== hidden) item.pane.hidden = hidden

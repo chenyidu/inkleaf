@@ -18,6 +18,7 @@ function versions(dir, storage, onReplace, log = () => {}) {
     mb: 500,
     exclude: '',
     ignore: '',
+    paused: [],
   }
   let prefs = { ...defaults }
   if (fs.existsSync(config))
@@ -39,7 +40,10 @@ function versions(dir, storage, onReplace, log = () => {}) {
   }
   function summary(id) {
     if (rows.get(id)?.paged) {
-      const { p, description, digest } = paged.metadata(path.join(dir, id), storage)
+      const { p, description, digest } = paged.metadata(
+        path.join(dir, id),
+        storage,
+      )
       return { p, description, digest }
     }
     const signature = stamp(path.join(dir, id))
@@ -84,9 +88,8 @@ function versions(dir, storage, onReplace, log = () => {}) {
     )
   }
   for (const id of fs.readdirSync(dir)) {
-    const m = /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)([mup]?)\.(snap|recover)$/.exec(
-      id,
-    )
+    const m =
+      /^([a-f0-9]{64})-(\d+)-([a-f0-9-]+)([mup]?)\.(snap|recover)$/.exec(id)
     if (m)
       rows.set(id, {
         id,
@@ -209,6 +212,33 @@ function versions(dir, storage, onReplace, log = () => {}) {
     if (rows.size < before)
       log('INFO', '版本 · 自动清理', { count: before - rows.size })
   }
+  function backupStatus(p, history) {
+    try {
+      if (historyKey(p) === history) return '正常'
+      if (fs.existsSync(path.join(dir, history + '.moved'))) {
+        const to = storage.decryptString(
+          fs.readFileSync(path.join(dir, history + '.moved')),
+        )
+        if (historyKey(to) === history) return '已移动'
+      }
+      return identity(p)
+        ? '同名新文件'
+        : fs.existsSync(path.parse(p).root)
+          ? '原路径缺失'
+          : '无法确认'
+    } catch {
+      return '无法确认'
+    }
+  }
+  function usage() {
+    const result = { auto: [0, 0], manual: [0, 0], draft: [0, 0] }
+    for (const r of rows.values()) {
+      const group = result[r.draft ? 'draft' : r.manual ? 'manual' : 'auto']
+      group[0]++
+      group[1] += r.size
+    }
+    return result
+  }
   function excluded(p) {
     return prefs.exclude.split(/\r?\n/).some((s) => {
       if (!s.trim()) return false
@@ -259,7 +289,8 @@ function versions(dir, storage, onReplace, log = () => {}) {
       if (manual) throw Error('文件位于排除范围，无法创建版本')
       return
     }
-    if (!draft && !manual && !prefs.enabled) return
+    if (!draft && !manual && (!prefs.enabled || prefs.paused.includes(key(p))))
+      return
     if (!storage.isEncryptionAvailable())
       throw Error('系统加密不可用，未写入本地版本')
     const k = draft ? key(p) : historyKey(p)
@@ -312,7 +343,8 @@ function versions(dir, storage, onReplace, log = () => {}) {
   const packing = new Set()
   async function putPaged(p, file, description, active) {
     if (excluded(p)) throw Error('文件位于排除范围，无法创建版本')
-    if (!storage.isEncryptionAvailable()) throw Error('系统加密不可用，未写入本地版本')
+    if (!storage.isEncryptionAvailable())
+      throw Error('系统加密不可用，未写入本地版本')
     const k = historyKey(p)
     if (!k || identity(p) !== file.identity || stamp(p) !== file.stamp)
       throw Error('文件已变更，请先核对外部修改')
@@ -332,13 +364,28 @@ function versions(dir, storage, onReplace, log = () => {}) {
       const time = Math.max(Date.now(), (old?.time || 0) + 1)
       const id = [k, time, randomUUID()].join('-') + 'p.snap'
       paged.seal(tmp, storage, {
-        ...data, p, description: description.trim() || same?.description || '',
+        ...data,
+        p,
+        description: description.trim() || same?.description || '',
       })
-      if (!active() || excluded(p) || stamp(p) !== file.stamp || historyKey(p) !== k)
+      if (
+        !active() ||
+        excluded(p) ||
+        stamp(p) !== file.stamp ||
+        historyKey(p) !== k
+      )
         throw Error('文件或备份设置已变化，未创建版本')
       const size = fs.statSync(tmp).size
       fs.renameSync(tmp, path.join(dir, id))
-      rows.set(id, { id, key: k, time, draft: false, manual: true, paged: true, size })
+      rows.set(id, {
+        id,
+        key: k,
+        time,
+        draft: false,
+        manual: true,
+        paged: true,
+        size,
+      })
       if (same) drop(old.id)
       log('INFO', '版本 · 创建或更新大文件版本')
       return id
@@ -374,7 +421,23 @@ function versions(dir, storage, onReplace, log = () => {}) {
   return {
     identity,
     historyKey,
-    bindMoved: (p, history) => bind(p, identity(p), history),
+    bindMoved(p, history) {
+      bind(p, identity(p), history)
+      if (hasHistory(history) && storage.isEncryptionAvailable())
+        write(path.join(dir, history + '.moved'), storage.encryptString(p))
+    },
+    autoFile(p, enabled) {
+      const hash = key(p)
+      if (typeof enabled === 'boolean') {
+        const paused = new Set(prefs.paused)
+        if (enabled) paused.delete(hash)
+        else paused.add(hash)
+        const next = { ...prefs, paused: [...paused] }
+        write(config, JSON.stringify(next))
+        prefs = next
+      }
+      return !prefs.paused.includes(hash)
+    },
     replace,
     detach,
     put,
@@ -411,22 +474,44 @@ function versions(dir, storage, onReplace, log = () => {}) {
         for (const k of ['minutes', 'days', 'count', 'mb'])
           if (!Number.isInteger(next[k]) || next[k] < 1)
             throw Error('请输入正整数')
-        next = { ...next, ignore: next.ignore ?? prefs.ignore }
+        next = {
+          ...next,
+          paused: prefs.paused,
+          ignore: next.ignore ?? prefs.ignore,
+        }
+        delete next.bytes
+        delete next.usage
         write(config, JSON.stringify(next))
         prefs = next
         cleanup()
       }
-      return { ...prefs, bytes: sorted().reduce((n, r) => n + r.size, 0) }
+      return {
+        ...prefs,
+        usage: usage(),
+        bytes: sorted().reduce((n, r) => n + r.size, 0),
+      }
     },
     // Only decrypt a bounded page on demand. Never send backup bodies to the picker.
     backupPage(before) {
       const records = sorted().filter((r) => !r.draft)
       const start = before ? records.findIndex((r) => r.id === before) + 1 : 0
       const page = records.slice(start, start + 50)
-      const items = page.map(({ id, time, size, manual }) => {
+      const status = new Map()
+      const items = page.map(({ id, time, size, manual, key: history }) => {
         try {
           const { p, description } = summary(id)
-          return { id, time, size, manual, p, description }
+          const group = history + p
+          if (!status.has(group)) status.set(group, backupStatus(p, history))
+          return {
+            id,
+            time,
+            size,
+            manual,
+            p,
+            description,
+            state: status.get(group),
+            auto: !prefs.paused.includes(key(p)),
+          }
         } catch {
           return { id, time, size, manual, p: '无法读取路径' }
         }

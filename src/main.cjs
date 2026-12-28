@@ -325,6 +325,21 @@ async function save(
   track(p, file)
   return { ...info(p, file), notesPreserved, reviewPending }
 }
+function localImage(src) {
+  const url = new URL(src)
+  const dir = images.get(url.hostname),
+    name = url.searchParams.get('file')
+  if (
+    url.protocol !== 'inkimg:' ||
+    !dir ||
+    !name ||
+    /[:\\]/.test(name.replace(/^[a-z]:\//i, '')) ||
+    name.startsWith('/') ||
+    !/\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(name)
+  )
+    return
+  return path.resolve(dir, name)
+}
 function start() {
   logs = require('./logs.cjs').createLogs(root, { config: layout.config })
   if (layout.warnings.length)
@@ -348,18 +363,9 @@ function start() {
     layout.config,
   )
   protocol.handle('inkimg', (req) => {
-    const url = new URL(req.url),
-      dir = images.get(url.hostname),
-      name = url.searchParams.get('file')
-    if (
-      !dir ||
-      !name ||
-      /[:\\]/.test(name.replace(/^[a-z]:\//i, '')) ||
-      name.startsWith('/') ||
-      !/\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i.test(name)
-    )
-      return new Response('', { status: 404 })
-    return net.fetch(pathToFileURL(path.resolve(dir, name)).href)
+    const file = localImage(req.url)
+    if (!file) return new Response('', { status: 404 })
+    return net.fetch(pathToFileURL(file).href)
   })
   win = new BrowserWindow({
     width: 1260,
@@ -515,7 +521,12 @@ function start() {
       if (!file || file.id !== id || (!file.pages && !file.bytes))
         throw Error('文件状态已变化，请重新创建版本')
       if (file.pages)
-        return vault.putPaged(p, file, description, () => originals.get(p) === file)
+        return vault.putPaged(
+          p,
+          file,
+          description,
+          () => originals.get(p) === file,
+        )
       if (
         vault.identity(p) !== file.identity ||
         load(p, 0, file.bytes, file.override)
@@ -546,6 +557,7 @@ function start() {
     dropVersion: (id) => {
       if (id.endsWith('.snap')) vault.drop(id)
     },
+    backupFile: (p, enabled) => vault.autoFile(p, enabled),
     backupPage: (before) => vault.backupPage(before),
     removeBackups: (ids) => vault.removeBackups(ids),
     diskText: (p) => {
@@ -566,6 +578,22 @@ function start() {
     noteGroups: localNotes.groups,
     checkNoteTarget: (id, revision) => localNotes.target(id, revision).path,
     deleteSelectedNotes: localNotes.deleteSelected,
+    acceptNotes: (id, revision, indices) => {
+      const row = localNotes.target(id, revision)
+      if (!revision || !indices.length) throw Error('请刷新批注')
+      for (const index of indices) {
+        const item = row.items[index]
+        if (!item?.acceptance) throw Error('批注已变化，请刷新后重试')
+        const reply = item.replies.find(
+          (r) => r.change?.round === item.acceptance,
+        )
+        if (!reply) throw Error('批注缺少修改记录')
+        reply.change.outcome = '已验收'
+        delete item.acceptance
+        item.updated = Date.now()
+      }
+      localNotes.notes(row.path, row.items, id.slice(5, -6))
+    },
     reviewTarget: async (id, revision, update) => {
       const row = localNotes.target(id, revision)
       const physical = vault.identity(row.path)
@@ -835,6 +863,45 @@ function start() {
         buttons: ['保存', '不保存', '取消'],
         cancelId: 2,
       }),
+    imageInfo: (src, reveal) => {
+      const file = localImage(src)
+      if (!file || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+        return
+      if (reveal) shell.showItemInFolder(file)
+      return fs.statSync(file).size
+    },
+    async saveContent({ src, rect, copy, text, type }) {
+      let data, ext
+      const file = src && localImage(src)
+      if (type === 'original' && file) {
+        ext = path.extname(file).slice(1)
+      } else if (rect) {
+        let image
+        if (file) image = require('electron').nativeImage.createFromPath(file)
+        if (!image || image.isEmpty()) image = await wc.capturePage(rect)
+        if (copy) {
+          require('electron').clipboard.writeImage(image)
+          return true
+        }
+        data = image.toPNG()
+        ext = 'png'
+      } else {
+        if (!['csv', 'txt', 'md', 'tex', 'mmd'].includes(type))
+          throw Error('不支持的导出格式')
+        data = (type === 'csv' ? '\ufeff' : '') + text
+        ext = type
+      }
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath:
+          file && type === 'original' ? path.basename(file) : '内容.' + ext,
+      })
+      if (result.canceled || !result.filePath) return false
+      if (type === 'original' && file)
+        fs.copyFileSync(file, result.filePath, fs.constants.COPYFILE_EXCL)
+      else fs.writeFileSync(result.filePath, data, { flag: 'wx' })
+      shell.showItemInFolder(result.filePath)
+      return true
+    },
     copy: (text) => require('electron').clipboard.writeText(text),
     reveal: (p) => {
       if (originals.has(p) || sessionPaths.has(p)) shell.showItemInFolder(p)

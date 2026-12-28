@@ -44,6 +44,7 @@
     <link rel="stylesheet" href="blocks.css" />
     <script defer src="blocks.js"></script>
     <script defer src="diagram.js"></script>
+    <script defer src="inspector.js"></script>
     <script defer src="reading.js"></script>
     <link rel="stylesheet" href="compare.css" />
     <script defer src="../vendor/diff.js"></script>
@@ -222,6 +223,7 @@
               <span id="outlineMeter"></span>
             </button>
             <div id="outlineTools" hidden>
+              <select id="outlineType" aria-label="导航内容"><option>标题</option><option>图片</option><option>表格</option><option>代码块</option><option>Mermaid</option><option>数学公式</option></select>
               <input type="search" id="outlineSearch" placeholder="搜索标题" aria-label="搜索标题" />
             </div>
           </div>
@@ -780,9 +782,14 @@
         </div>
       </form>
     </dialog>
+    <div id="contentDock" hidden><div id="contentGrip" title="拖动调整宽度"></div></div>
+    <button id="inspectOpen" title="独立查看" hidden>放大</button>
     <dialog id="diagramViewer" closedby="any" aria-label="Mermaid 图表预览">
       <div id="diagramControls">
-        <strong>图表预览</strong>
+        <strong>内容预览</strong>
+        <button id="inspectPrev" title="上一个（←）">‹</button><span id="inspectIndex"></span><button id="inspectNext" title="下一个（→）">›</button>
+        <button id="inspectLocate">定位正文</button>
+        <button id="inspectPin">固定到右侧</button>
         <button id="diagramOut" title="缩小 (−)">
           <i data-lucide="minus"></i>
         </button>
@@ -797,9 +804,11 @@
           <i data-lucide="x"></i>
         </button>
       </div>
+      <div id="inspectTools"></div>
+      <div id="inspectBody" hidden></div>
       <div id="diagramStage"><div id="diagramCanvas"></div></div>
     </dialog>
-    <dialog id="zoom"><img /></dialog>
+
     <div id="toast" hidden></div>
     <dialog id="studio" closedby="any"></dialog>
 

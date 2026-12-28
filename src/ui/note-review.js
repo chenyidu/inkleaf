@@ -7,7 +7,23 @@ function reviewStatus(item) {
   if (!last?.codex || item.pending) return '待处理'
   return '已回复'
 }
+function reviewPhase(item) {
+  const state = reviewStatus(item)
+  if (!state) return noteKind(item)
+  if (item.resolved)
+    return item.awaitingChange
+      ? '待修改'
+      : item.acceptance
+        ? '待验收'
+        : '已完成'
+  return state === '待处理' ? '待回复' : state === '已回复' ? '讨论中' : state
+}
 function reopenNote(item) {
+  if (item.acceptance) {
+    const reply = item.replies?.find((r) => r.change?.round === item.acceptance)
+    if (reply) reply.change.outcome = '重新讨论'
+    delete item.acceptance
+  }
   item.pending = true
   item.resolved = false
   delete item.awaitingChange
@@ -27,7 +43,7 @@ function noteMatch(item, filter) {
     return !!(item.resolved && item.awaitingChange)
   if (filter === '仅高亮')
     return item.manual && !item.answer && !item.replies?.length
-  return reviewStatus(item) === filter
+  return reviewPhase(item) === filter || reviewStatus(item) === filter
 }
 function noteSearch(item, path, query) {
   return (
@@ -134,7 +150,8 @@ async function noteCatalogPage({
           file: group.path || '旧版批注',
           availability: group.status,
           id: item.reviewId,
-          status: reviewStatus(item) || noteKind(item),
+          status: reviewPhase(item),
+          round: item.acceptance,
           awaitingChange: !!(item.resolved && item.awaitingChange),
           time: item.updated || item.time || 0,
           version: item.version?.label,
@@ -168,7 +185,8 @@ function attachReview(load, refresh) {
       if (!status) continue
       item.reviewId ??= crypto.randomUUID()
       const thread = {
-        status,
+        status: reviewPhase(item),
+        round: item.acceptance,
         awaitingChange: !!(item.resolved && item.awaitingChange),
         id: item.reviewId,
         quote: item.text,
@@ -245,7 +263,11 @@ function attachReview(load, refresh) {
       }
       // Atomic saves can briefly trigger a redundant file watcher check.
       const until = performance.now() + 1500
-      while (active() && (t?.reloading || t?.review?.busy) && performance.now() < until)
+      while (
+        active() &&
+        (t?.reloading || t?.review?.busy) &&
+        performance.now() < until
+      )
         await new Promise((resolve) => setTimeout(resolve, 25))
       checkTarget()
       if (t.reviewPending) {
@@ -361,6 +383,7 @@ function attachReview(load, refresh) {
           when: studio.versionTime(result.time),
         })
       }
+      const round = crypto.randomUUID()
       const changes = data.results.map((r) => {
         const item = items.find((n) => n.reviewId === r.id)
         if (!item) throw Error('批注已删除')
@@ -368,6 +391,18 @@ function attachReview(load, refresh) {
           item,
           reply: {
             text: r.reply,
+            ...(data.applying && r.edits.length
+              ? {
+                  change: {
+                    round,
+                    baselineId: data.baselineId,
+                    edits: r.edits.map(({ before, after }) => ({
+                      before,
+                      after,
+                    })),
+                  },
+                }
+              : {}),
             topic: data.topic,
             codex: true,
             unread: true,
@@ -416,6 +451,8 @@ function attachReview(load, refresh) {
           if (change)
             Object.assign(patch, {
               awaitingChange: false,
+              acceptance: change.reply.change?.round,
+              updated: change.reply.time,
               pending: false,
               replies: [...(item.replies || []), change.reply],
             })
@@ -510,6 +547,8 @@ function attachReview(load, refresh) {
         return call('reviewResponse', id, {
           received: changes.length,
           saved: !!edits.length,
+          round: edits.length ? round : undefined,
+          awaitingAcceptance: changes.filter((c) => c.reply.change).length,
           baselineId: baseline?.baselineId,
         })
       }

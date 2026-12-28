@@ -1,6 +1,5 @@
 // Keep Mermaid marker IDs and embedded styles isolated from the document.
 const openDiagram = (() => {
-  const viewer = $('#diagramViewer')
   const stage = $('#diagramStage')
   const canvas = $('#diagramCanvas')
   const shadow = canvas.attachShadow({ mode: 'open' })
@@ -8,7 +7,7 @@ const openDiagram = (() => {
   sheet.removeAttribute('id')
   shadow.append(sheet)
 
-  let aspect, width, height, scale, x, y, drag
+  let aspect, width, height, scale, x, y, drag, natural
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
   function paint() {
     // Always leave part of the diagram within reach.
@@ -24,8 +23,20 @@ const openDiagram = (() => {
     $('#diagramIn').disabled = scale >= 16
   }
   function fit() {
-    width = Math.min(stage.clientWidth - 40, (stage.clientHeight - 40) * aspect)
+    if (!aspect) return
+    width = Math.max(
+      1,
+      Math.min(
+        natural || Infinity,
+        stage.clientWidth - 40,
+        (stage.clientHeight - 40) * aspect,
+      ),
+    )
     height = width / aspect
+    const math = canvas.querySelector('.inspectMath')
+    if (math?.dataset.naturalWidth)
+      math.style.transform =
+        'scale(' + width / Number(math.dataset.naturalWidth) + ')'
     canvas.style.width = width + 'px'
     canvas.style.height = height + 'px'
     scale = 1
@@ -63,24 +74,28 @@ const openDiagram = (() => {
   stage.onlostpointercapture = () => {
     drag = null
   }
-  $('#diagramIn').onclick = () => zoom(1.25)
-  $('#diagramOut').onclick = () => zoom(0.8)
-  $('#diagramFit').onclick = fit
-  $('#diagramClose').onclick = () => viewer.close()
-  viewer.onkeydown = (event) => {
-    if (['+', '=', '-', '0'].includes(event.key)) {
-      event.preventDefault()
-      if (event.key === '0') fit()
-      else zoom(event.key === '-' ? 0.8 : 1.25)
-    }
-  }
-  viewer.onclose = () => {
-    if (viewer.open) return
+
+  const clear = () => {
     drag = null
-    shadow.querySelector('svg')?.remove()
-    window.removeEventListener('resize', fit)
+    shadow.replaceChildren(sheet)
+    canvas.replaceChildren()
+    aspect = natural = 0
   }
-  return (original) => {
+  const originalSize = () => {
+    scale = natural / width
+    x = y = 0
+    paint()
+  }
+  function media(node, w, h) {
+    clear()
+    canvas.append(node)
+    shadow.append(document.createElement('slot'))
+    natural = w
+    aspect = w / h
+    fit()
+  }
+  function diagram(original) {
+    clear()
     const box = original.viewBox.baseVal
     aspect =
       (box.width || original.clientWidth || 1) /
@@ -90,8 +105,7 @@ const openDiagram = (() => {
     svg.style.maxWidth = 'none'
     svg.style.display = 'block'
     shadow.replaceChildren(sheet, svg)
-    viewer.showModal()
     fit()
-    window.addEventListener('resize', fit)
   }
+  return { diagram, media, fit, clear, originalSize, zoom }
 })()

@@ -406,9 +406,26 @@ function aiNotes() {
     '已回复',
     '待决策',
     '已解决',
-    '待 Agent 处理',
+    '待修改',
+    '待验收',
+    '已完成',
     '仅高亮',
   ]
+  const filterTitle = (name) =>
+    ({ 待处理: '待回复', 已回复: '讨论中', 已解决: '已解决（全部）' })[name] ||
+    name
+  function showProgress(header, items) {
+    const discussions = items.filter((item) => reviewStatus(item))
+    if (!discussions.length) return
+    const done = discussions.filter((n) => reviewPhase(n) === '已完成').length
+    const waiting = discussions.filter((n) => n.acceptance).length
+    const line = el('div', header, 'reviewProgress')
+    el('small', line, '', '已完成 ' + done + ' / ' + discussions.length)
+    if (waiting) el('small', line, '', '待验收 ' + waiting)
+    const meter = el('progress', line)
+    meter.max = discussions.length
+    meter.value = done
+  }
   const matches = noteMatch
   function followRow(t, items, reveal = true) {
     if (t !== current || panel !== 4 || !cfg.show || scope() !== 'current')
@@ -673,14 +690,89 @@ function aiNotes() {
     }
     scheduleNotes()
   }
-  function renderRecord(body, item, t, items, lost) {
-    if (item.resolved)
-      el(
-        'small',
-        body,
-        '',
-        item.awaitingChange ? '已解决 · 待 Agent 处理' : '已解决',
+  async function acceptChanges(t, items, chosen, group) {
+    if (
+      !chosen.length ||
+      t?.acceptingReview ||
+      chosen.some((n) => !n.acceptance || !items.includes(n))
+    )
+      throw Error('批注已变化，请刷新后重试')
+    if (
+      chosen.length > 1 &&
+      !confirm('确认验收这 ' + chosen.length + ' 条修改？正文将保持不变。')
+    )
+      return
+    const patches = new Map()
+    for (const n of chosen) {
+      const replies = n.replies.map((r) =>
+        r.change?.round === n.acceptance
+          ? { ...r, change: { ...r.change, outcome: '已验收' } }
+          : r,
       )
+      patches.set(n, { replies, acceptance: undefined, updated: Date.now() })
+    }
+    const next = items.map((n) =>
+      patches.has(n) ? { ...n, ...patches.get(n) } : n,
+    )
+    if (t) {
+      if (
+        !tabs.includes(t) ||
+        (await t.aiNotes) !== items ||
+        t.aiNotesIdentity !== t.noteIdentity
+      )
+        throw Error('文件已变化，请重新读取')
+      await call('aiNotes', t.path, next, t.noteIdentity)
+    } else {
+      await call(
+        'acceptNotes',
+        group.id,
+        group.revision,
+        chosen.map((n) => items.indexOf(n)),
+      )
+      invalidate([group.path])
+    }
+    for (const [n, patch] of patches) Object.assign(n, patch)
+    close()
+    scheduleNotes()
+    list()
+    notice('已验收 ' + chosen.length + ' 条修改')
+  }
+  function acceptanceTools(parent, t, items, shown, group) {
+    const pending = shown.filter((n) => n.acceptance)
+    if (!pending.length) return
+    const bar = el('div', parent, 'aiRow acceptanceTools')
+    const rounds = new Map(
+      pending.map((n) => [
+        n.acceptance,
+        n.replies.find((r) => r.change?.round === n.acceptance)?.time,
+      ]),
+    )
+    const menu = studio.select(bar, [
+      ['all', '全部轮次'],
+      ...[...rounds]
+        .sort((a, b) => b[1] - a[1])
+        .map(([id, time], i) => [
+          id,
+          studio.versionTime(time) +
+            ':' +
+            String(new Date(time).getSeconds()).padStart(2, '0') +
+            ' · ' +
+            id.slice(0, 4),
+        ]),
+    ])
+    menu.ariaLabel = '验收轮次'
+    const subset = () =>
+      pending.filter((n) => menu.value === 'all' || n.acceptance === menu.value)
+    const btn = studio.button(bar, '验收', () =>
+      acceptChanges(t, items, subset(), group),
+    )
+    menu.onchange = () => {
+      btn.textContent = '验收 ' + subset().length + ' 条'
+    }
+    menu.onchange()
+  }
+  function renderRecord(body, item, t, items, lost) {
+    if (item.resolved) el('small', body, '', reviewPhase(item))
     if (item.linkedFrom)
       el('small', body, '', '来自 ' + item.linkedFrom.version.label).title =
         item.linkedFrom.text
@@ -715,6 +807,22 @@ function aiNotes() {
         }
         if (reply.topic) el('small', row, '', '关联方案 · ' + reply.topic)
         el('div', row, 'noteText', reply.text)
+        if (reply.change) {
+          const detail = el('details', row, 'acceptedDiff')
+          el(
+            'summary',
+            detail,
+            '',
+            '查看修改 · ' + (reply.change.outcome || '待验收'),
+          )
+          for (const edit of reply.change.edits) {
+            el('pre', detail, 'before', '− ' + (edit.before || '（空）'))
+            el('pre', detail, 'after', '+ ' + (edit.after || '（删除）'))
+          }
+          detail.ontoggle = () => {
+            if (detail.open) place()
+          }
+        }
       }
     }
     function refresh() {
@@ -807,7 +915,16 @@ function aiNotes() {
     paintReplies()
     const actions = el('div', body, 'aiRow noteActions')
     const onlyHighlight = noteMatch(item, '仅高亮')
-    if (!onlyHighlight)
+    if (item.acceptance) {
+      studio.button(
+        actions,
+        '验收通过',
+        () => acceptChanges(t, items, [item]),
+        'primary',
+      )
+      studio.button(actions, '重新讨论', () => compose())
+    }
+    if (!onlyHighlight && !item.acceptance)
       el('button', actions, '', '回复').onclick = () => compose()
     if (item.text) {
       el('button', actions, '', '复制原文').onclick = () =>
@@ -1233,10 +1350,17 @@ function aiNotes() {
         const entries = groups
           .flatMap((g) => g.items.map((item, index) => ({ g, item, index })))
           .filter(({ g, item }) => noteSearch(item, g.path, term))
+        showProgress(
+          header,
+          entries.map((e) => e.item),
+        )
         for (const f of filterNames)
           select.add(
             new Option(
-              f + ' (' + entries.filter((e) => matches(e.item, f)).length + ')',
+              filterTitle(f) +
+                ' (' +
+                entries.filter((e) => matches(e.item, f)).length +
+                ')',
               f,
             ),
           )
@@ -1288,13 +1412,21 @@ function aiNotes() {
               basename(g.path || '旧版批注') +
                 ' · ' +
                 rows.length +
-                (awaiting && filter !== '待 Agent 处理'
-                  ? ' · 待 Agent 处理 ' + awaiting
+                (awaiting && filter !== '待修改'
+                  ? ' · 待修改 ' + awaiting
                   : '') +
                 (available ? '' : ' · 文件不可用'),
             )
             summary.title = g.path
             fileCheck(summary, rows, g.path || '旧版批注')
+            if (g.status === 'linked')
+              acceptanceTools(
+                details,
+                g.live,
+                g.items,
+                rows.map((e) => e.item),
+                g,
+              )
             for (const { item, index } of rows) {
               const row = entry(
                 details,
@@ -1540,9 +1672,13 @@ function aiNotes() {
     )
     const select = el('select', header, 'noteFilter')
     select.setAttribute('aria-label', '筛选批注')
+    showProgress(
+      header,
+      searched.map((m) => m.item),
+    )
     for (const name of filterNames) {
       const count = searched.filter((m) => matches(m.item, name)).length
-      select.add(new Option(name + ' (' + count + ')', name))
+      select.add(new Option(filterTitle(name) + ' (' + count + ')', name))
     }
     select.value = filter
     select.onchange = () => {
@@ -1554,12 +1690,18 @@ function aiNotes() {
       section.querySelector('.noteFilter')?.focus({ preventScroll: true })
     }
     const visible = searched.filter((m) => matches(m.item, filter))
+    acceptanceTools(
+      header,
+      t,
+      items,
+      visible.map((m) => m.item),
+    )
     const shown = new Set(visible.map((m) => m.item))
     for (const item of checked) if (!shown.has(item)) checked.delete(item)
     const pending = visible.filter((m) => reviewStatus(m.item) === '待处理')
     if (pending.length) {
       const bar = el('div', header, 'noteSteps')
-      el('span', bar, '', '待处理 ' + pending.length)
+      el('span', bar, '', '待回复 ' + pending.length)
       for (const [label, step] of [
         ['上一个', -1],
         ['下一个', 1],
@@ -1655,7 +1797,11 @@ function aiNotes() {
       'noteQuote',
       label + (text.length > label.length ? '…' : ''),
     )
-    row.title = [status, item.version?.label].filter(Boolean).join(' · ')
+    const phase = reviewPhase(item)
+    if (['待修改', '待验收'].includes(phase)) el('small', row, 'phase', phase)
+    row.title = [lost ? status : phase, item.version?.label]
+      .filter(Boolean)
+      .join(' · ')
     row.setAttribute('aria-label', row.title + ' · ' + label)
     if (item.replies?.some((r) => r.codex && r.unread))
       el('i', row, 'unreadReply').title = '新回复'

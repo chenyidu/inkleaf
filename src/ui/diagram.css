@@ -79,3 +79,224 @@ svg[id^='mermaid'] foreignObject :is(.nodeLabel, .edgeLabel) {
 #work .readonly .vditor-reset :is(img, .vditor-wysiwyg__preview, .katex) {
   overflow-anchor: none;
 }
+
+#inspectOpen {
+  position: fixed;
+  z-index: 60;
+  font-size: 12px;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 2px 6px #0001;
+}
+#outlineType {
+  max-width: 77px;
+  padding: 2px;
+  font-size: 12px;
+}
+.inspectEntry {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.inspectEntry button:first-child {
+  flex: 1;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  min-width: 0;
+}
+.inspectEntry button:last-child {
+  font-size: 11px;
+  color: var(--muted);
+}
+body:has(> #contentDock:not([hidden])) {
+  grid-template-columns: min(
+      var(--side),
+      max(0px, 100vw - var(--viewerWidth) - 380px)
+    ) minmax(0, 1fr) var(--viewerWidth) !important;
+  --viewerWidth: clamp(315px, var(--inspectWidth, 41vw), calc(100vw - 330px));
+}
+#contentDock {
+  grid-area: 2/3;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  min-height: 0;
+}
+#contentGrip {
+  position: absolute;
+  left: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: ew-resize;
+  z-index: 6;
+}
+#contentGrip:hover {
+  background: var(--accent);
+  opacity: 0.45;
+}
+#diagramControls,
+#inspectTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--panel);
+}
+#diagramControls button,
+#inspectTools button,
+#inspectTools select {
+  font-size: 12px;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+#inspectTools {
+  border-bottom: 1px solid var(--line);
+}
+#inspectTools input {
+  width: 115px;
+  min-width: 0;
+}
+#inspectTools small {
+  color: var(--muted);
+}
+#inspectTools button.on {
+  color: var(--accent);
+  background: var(--active);
+}
+#inspectBody {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#diagramStage,
+#inspectBody {
+  background: var(--bg);
+  color: var(--fg);
+}
+.inspectImage {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+.inspectImage img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  max-height: none;
+}
+.inspectMath {
+  width: max-content;
+  transform-origin: 0 0;
+  font-size: 22px;
+  pointer-events: none;
+  padding: 5px;
+}
+.inspectTable {
+  border-spacing: 0;
+  table-layout: auto;
+  user-select: none;
+  min-width: 100%;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.inspectTable :is(th, td) {
+  padding: 8px 12px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+}
+.inspectTable th {
+  position: relative;
+  cursor: pointer;
+  background: var(--panel);
+}
+.inspectTable th i {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+}
+.inspectTable th i:hover {
+  background: var(--accent);
+}
+.inspectTable th[aria-sort='ascending']:after {
+  content: ' ↑';
+}
+.inspectTable th[aria-sort='descending']:after {
+  content: ' ↓';
+}
+.inspectTable.stickyTop th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.inspectTable.stickyCol :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.inspectTable.stickyCol th:first-child {
+  z-index: 3;
+}
+.wrap .inspectTable :is(th, td) {
+  white-space: normal;
+  min-width: 90px;
+  overflow-wrap: anywhere;
+}
+.inspectCode {
+  margin: 0;
+  padding: 14px;
+  line-height: 1.65;
+  font-size: 14px;
+  width: max-content;
+  min-width: 100%;
+  overflow: visible;
+}
+.inspectCode div {
+  display: flex;
+  min-height: 1.65em;
+}
+.inspectCode button {
+  display: block;
+  flex: none;
+  padding: 0 10px;
+  width: 5em;
+  text-align: right;
+  user-select: none;
+  color: var(--muted);
+  font: inherit;
+  height: auto;
+}
+.inspectCode.noNum button {
+  display: none;
+}
+.wrap .inspectCode {
+  white-space: pre-wrap;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+#inspectBody .chosen {
+  background: var(--active);
+}
+#inspectBody .found {
+  background: #e8aa3d55;
+}
+#inspectBody .focused {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

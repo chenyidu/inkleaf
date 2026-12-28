@@ -62,7 +62,19 @@ const tools = [
         },
         status: {
           type: 'string',
-          enum: ['待处理', '已回复', '已解决', '待决策', '仅高亮', '全部'],
+          enum: [
+            '待回复',
+            '讨论中',
+            '待修改',
+            '待验收',
+            '已完成',
+            '待处理',
+            '已回复',
+            '已解决',
+            '待决策',
+            '仅高亮',
+            '全部',
+          ],
         },
         query: string,
         offset: { type: 'integer', minimum: 0 },
@@ -115,7 +127,7 @@ const tools = [
   {
     name: 'apply_resolved',
     description:
-      'Only for explicitly resolved discussions marked awaitingChange. For text edits first call create_review_baseline and pass its verified baselineId. Comparison can stay open. Only change the saved live document, never a historical revision. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
+      'Only for explicitly resolved discussions marked awaitingChange. For text edits first call create_review_baseline and pass its verified baselineId. Saved edits await user acceptance. Never accept on behalf of the user. Comparison can stay open. Only change the saved live document, never a historical revision. For conclusions requiring no text change use edits: []. Never use when asked only to read or reply.',
     inputSchema: object(
       {
         snapshot: string,
