@@ -6,14 +6,62 @@ const outlineToggle = $('#outlineToggle')
 const outlinePanel = $('#outlinePanel')
 const outlineTools = $('#outlineTools')
 const outlineSearch = $('#outlineSearch')
+const placement = $('#outlinePlacement')
+let previousPanel = 1
+function syncOutlineDock() {
+  const docked = cfg.outlineDocked
+  if (docked === (outlineToggle.parentElement === $('nav'))) return
+  if (docked) {
+    previousPanel = panel
+    panel = 0
+    $('nav').prepend(outlineToggle)
+    section.before(outlineDock)
+    outlineDock.classList.remove('above', 'room')
+    outlineDock.style.removeProperty('max-height')
+  } else {
+    if (panel === 0) panel = previousPanel
+    $('.outlineHeader').prepend(outlineToggle)
+    $('#work').prepend(outlineDock)
+    outlineToggle.classList.remove('on')
+  }
+  placement.title = docked ? '恢复悬浮大纲' : '停靠到左侧栏'
+  placement.setAttribute('aria-label', placement.title)
+  placement.replaceChildren()
+  icon(docked ? 'panels-top-left' : 'panel-left', placement)
+  outlinePinned = docked
+}
+placement.onclick = () => {
+  const top = outlineList.scrollTop
+  cfg.outlineDocked = !cfg.outlineDocked
+  if (cfg.outlineDocked) cfg.show = true
+  apply()
+  renderNav()
+  showOutline(true)
+  outlineList.scrollTop = top
+  schedule()
+}
 let outlinePinned = false,
   dockWidth = 0,
   dockOwner
+// Leave context above and below without scrolling for every new heading.
+function outlineFollowTop(selected) {
+  if (!selected || outlinePanel.hidden) return
+  const bounds = outlineList.getBoundingClientRect()
+  const rect = selected.getBoundingClientRect()
+  const offset = rect.top + rect.height / 2 - bounds.top - bounds.height / 2
+  const limit = Math.min(bounds.height / 4, (bounds.height - rect.height) / 2)
+  if (Math.abs(offset) > limit) return outlineList.scrollTop + offset
+}
 function showOutline(show) {
   show = show && !outlineDock.hidden && !current?.language
-  outlinePinned = show && outlineDock.classList.contains('room')
+  outlinePinned =
+    cfg.outlineDocked || (show && outlineDock.classList.contains('room'))
+  placement.hidden = !show
   outlineToggle.setAttribute('aria-expanded', String(show))
-  outlineToggle.setAttribute('aria-pressed', String(outlinePinned))
+  outlineToggle.setAttribute(
+    'aria-pressed',
+    String(cfg.outlineDocked ? show : outlinePinned),
+  )
   outlinePanel.hidden = outlineTools.hidden = !show
   if (!show) {
     if (outlinePanel.querySelector('.headingTools') && author.finishHeadings())
@@ -21,9 +69,8 @@ function showOutline(show) {
     return
   }
   outlineList.scrollTop = current.outlineTop || 0
-  outlineList
-    .querySelector(':scope > button.on')
-    ?.scrollIntoView({ block: 'nearest' })
+  const top = outlineFollowTop(outlineList.querySelector(':scope > button.on'))
+  if (top != null) outlineList.scrollTop = top
 }
 function fitOutline() {
   // Reserve the full panel and the chapter fold controls in the left margin.
@@ -33,7 +80,7 @@ function fitOutline() {
     !['split', 'source'].includes(current?.mode) &&
     dockWidth >= Number(cfg.width) + 580
   outlineDock.classList.toggle('room', fits)
-  if (outlinePinned && !fits) closeOutline()
+  if (!cfg.outlineDocked && outlinePinned && !fits) closeOutline()
 }
 // The anchor is the progress rectangle, independent of the list's height.
 const positionOutline = (() => {
@@ -50,6 +97,7 @@ const positionOutline = (() => {
   const clamp = (n) => Math.max(0, Math.min(1, n))
   const ratio = () => clamp(Number(cfg.outlinePosition) || 0)
   function place(value = ratio()) {
+    if (cfg.outlineDocked) return
     const space = travel()
     const offset = Math.round(value * space)
     const above = offset > space / 2
@@ -88,7 +136,7 @@ const positionOutline = (() => {
     if (!outlinePanel.hidden) outlineList.scrollTop = last.scroll
   }
   outlineToggle.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button !== 0 || drag) return
+    if (cfg.outlineDocked || !e.isPrimary || e.button !== 0 || drag) return
     suppressClick = false
     const value = ratio()
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: value, value }
@@ -114,10 +162,19 @@ const positionOutline = (() => {
   }
   window.addEventListener('blur', () => finish(false))
   outlineToggle.onclick = (e) => {
+    if (cfg.outlineDocked) {
+      if (panel && !current?.language && !outlineDock.hidden) {
+        previousPanel = panel
+        panel = 0
+        renderNav()
+      }
+      return
+    }
     if (!suppressClick || e.detail === 0) showOutline(outlinePanel.hidden)
     suppressClick = false
   }
   outlineToggle.oncontextmenu = (e) => {
+    if (cfg.outlineDocked) return
     e.preventDefault()
     finish(false)
     popupAt(menu, e.clientX, e.clientY)
@@ -238,18 +295,13 @@ function measureHeading() {
   if (selected.classList.contains('on'))
     return outlineToggle.dataset.chapter !== chapter ? update : undefined
   const section = outlineList
-  let outside = false
-  if (!outlinePanel.hidden) {
-    const rect = selected.getBoundingClientRect()
-    const bounds = section.getBoundingClientRect()
-    outside = rect.top < bounds.top || rect.bottom > bounds.bottom
-  }
+  const topToFollow = outlineFollowTop(selected)
   return () => {
     update()
     section.querySelector(':scope > button.on')?.classList.remove('on')
     selected.classList.add('on')
-    if (outside && !outlinePanel.hidden)
-      selected.scrollIntoView({ block: 'nearest' })
+    if (topToFollow != null && !outlinePanel.hidden)
+      section.scrollTop = topToFollow
   }
 }
 function historyBucket(time) {
@@ -374,6 +426,9 @@ function outline() {
   $('#outlineMeter').replaceChildren()
   outlineToggle.dataset.chapter = ''
   outlineDock.hidden = !t?.scroll || !!t.home || !!t.lazy
+  outlineToggle.hidden = outlineDock.hidden
+  if (cfg.outlineDocked && panel === 0 && (outlineDock.hidden || t.language))
+    panel = previousPanel
   if (outlineDock.hidden || t.language || (dockOwner !== t && !outlinePinned))
     closeOutline()
   positionOutline(t)
@@ -396,7 +451,10 @@ function outline() {
   }
   const search = outlineSearch
   search.value = t.outlineFilter || ''
-  if (inspector.navigation(t, search, section)) return
+  if (inspector.navigation(t, search, section)) {
+    if (!outlinePanel.hidden) section.scrollTop = prev
+    return
+  }
   if (t.review) author.finishHeadings()
   else if (author.headings(t, section, outlineTools, search)) {
     if (!outlinePanel.hidden) section.scrollTop = prev
@@ -813,9 +871,18 @@ function renderNav() {
   stopFileSearch?.()
   stopFileSearch = null
   const revision = ++navVersion
+  const activeOutline = cfg.outlineDocked && panel === 0
+  section.hidden = activeOutline
+  outlineDock.classList.toggle('inactive', cfg.outlineDocked && !activeOutline)
   ;[...$('nav').children].forEach((b, i) =>
-    b.classList.toggle('on', i + 1 === panel),
+    b.classList.toggle('on', i + (cfg.outlineDocked ? 0 : 1) === panel),
   )
+  if (cfg.outlineDocked && activeOutline === outlinePanel.hidden)
+    showOutline(activeOutline)
+  if (activeOutline) {
+    section.replaceChildren()
+    return
+  }
   if (panel === 4) return readingNotes.list(true)
   section.replaceChildren()
   if (panel === 5) return discussions.list()
@@ -1130,7 +1197,12 @@ window.addEventListener(
       outline()
       return
     }
-    if (key === 'escape' && !outlinePanel.hidden && findBar.hidden) {
+    if (
+      key === 'escape' &&
+      !cfg.outlineDocked &&
+      !outlinePanel.hidden &&
+      findBar.hidden
+    ) {
       closeOutline()
       e.preventDefault()
       return
@@ -1177,6 +1249,10 @@ async function init() {
   updateBindings()
   studio.backupPolicy(await call('versionOptions'))
   await restoreSession(data, paths)
+  if (cfg.outlineDocked && !current?.language && !outlineDock.hidden) {
+    panel = 0
+    renderNav()
+  }
   loaded = true
   if (warning) notice(warning)
   studio.recover().catch(notice)

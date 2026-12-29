@@ -157,6 +157,47 @@ const fs = require('node:fs'),
     await p.click('nav button[title="所在目录"]')
     await p.fill('#outlineSearch', 'beta')
     assert.equal(await p.locator('#outlineList .label').count(), 1)
+    await p.click('#outlinePlacement')
+    await p.waitForSelector('nav > #outlineToggle:first-child #readingProgress')
+    assert.equal(await p.locator('nav button').count(), 6)
+    const side = await p.evaluate(() => cfg.side)
+    for (const width of [170, 340, side]) {
+      await p.evaluate((value) => {
+        cfg.side = value
+        apply()
+      }, width)
+      const aligned = await p.evaluate(() => {
+        const sidebar = $('aside')
+        const dock = $('#outlineDock')
+        const search = $('#outlineSearch').getBoundingClientRect()
+        const list = $('#outlineList').getBoundingClientRect()
+        const restore = $('#outlinePlacement').getBoundingClientRect()
+        return (
+          dock.offsetWidth === sidebar.clientWidth &&
+          getComputedStyle(dock).boxShadow === 'none' &&
+          search.left === list.left &&
+          search.right === list.right &&
+          restore.right <= list.right + 1
+        )
+      })
+      assert(aligned, 'docked outline fits the sidebar at width ' + width)
+    }
+    assert.equal(await p.inputValue('#outlineSearch'), 'beta')
+    await p.click('#splitMode')
+    await p.waitForSelector('aside #outlinePanel:visible')
+    await p.click('nav button[title="打开历史"]')
+    assert(await p.isVisible('nav #readingProgress'))
+    assert(await p.isHidden('#outlinePanel'))
+    await p.click('#outlineToggle')
+    assert.equal(await p.inputValue('#outlineSearch'), 'beta')
+    await p.click('#outlineList > button')
+    assert(await p.isVisible('aside #outlinePanel'))
+    await p.click('#editMode')
+    await p.click('#outlinePlacement')
+    await p.waitForSelector('#work #outlinePanel:visible')
+    assert.equal(await p.locator('nav button').count(), 5)
+    assert.equal(await p.inputValue('#outlineSearch'), 'beta')
+    await p.click('nav button[title="所在目录"]')
     await p.fill('#outlineSearch', '')
     assert.equal(
       await p

@@ -207,7 +207,7 @@ function showMatches(scroll, error = '') {
       })
   }
 }
-function find(scroll = true) {
+function find(scroll = true, anchor) {
   if (multiFileFind()) return queueGlobal?.()
   stopFind()
   clearHits()
@@ -238,6 +238,30 @@ function find(scroll = true) {
         }
       : matches
     if (!source) foundBlocks = blocks
+    if (anchor) {
+      let block = 0,
+        offset = anchor.offset
+      if (!source) {
+        block = blocks.findIndex((b) =>
+          b.nodes.some((n) => n.node === anchor.node),
+        )
+        if (block >= 0)
+          offset += blocks[block].nodes.find(
+            (n) => n.node === anchor.node,
+          ).start
+      } else if (anchor.node) block = -1
+      let lo = 0,
+        hi = results.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        const hit = results.at(mid)
+        if (hit.block < block || (hit.block === block && hit.from < offset))
+          lo = mid + 1
+        else hi = mid
+      }
+      const hit = results.at(lo)
+      pos = hit && hit.block === block && hit.from === offset ? lo : 0
+    }
     if (pos >= results.length) pos = 0
     showMatches(scroll, error)
   }
@@ -371,7 +395,7 @@ replaceBox.addEventListener('focus', () => {
     replaceBox.focus({ preventScroll: true })
   }
 })
-function openFind(replaceFocus = false, scroll = true) {
+function openFind(replaceFocus = false, scroll = true, anchor) {
   if (replaceFocus && current.reading) startEditing(current)
   isolatePage(current)
   if (!hasDocument(current)) return
@@ -381,7 +405,7 @@ function openFind(replaceFocus = false, scroll = true) {
     replaceFocus && !current.reading && queryBox.value ? replaceBox : queryBox
   field.focus()
   field.select()
-  find(scroll)
+  find(scroll, anchor)
 }
 for (const id of ['matchCase', 'wholeWord', 'regexp']) {
   const btn = $('#' + id)
@@ -417,7 +441,39 @@ replaceBox.onkeydown = (e) => {
     else replace(e.ctrlKey || e.metaKey)
   }
 }
-$('#search').onclick = () => openFind()
+function findSelection(t) {
+  if (
+    !hasDocument(t) ||
+    t.review ||
+    (!findBar.hidden && findBar.contains(document.activeElement))
+  )
+    return
+  const s = getSelection()
+  if (
+    t.mode !== 'source' &&
+    !s.isCollapsed &&
+    t.body?.contains(s.anchorNode) &&
+    t.body.contains(s.focusNode)
+  ) {
+    const range = s.getRangeAt(0)
+    return {
+      text: s.toString(),
+      node: range.startContainer,
+      offset: range.startOffset,
+    }
+  }
+  if (usesSource(t) && t.sourceView) {
+    const { from, to } = t.sourceView.selection()
+    if (from !== to)
+      return { text: documentValue(t).slice(from, to), offset: from }
+  }
+}
+$('#search').onclick = () => {
+  const selected = findSelection(current)
+  const term = selected?.text.split(/\r?\n/).find(Boolean)
+  if (term) queryBox.value = term
+  openFind(false, true, term ? selected : undefined)
+}
 $('#prev').onclick = () => moveHit(-1)
 $('#next').onclick = () => moveHit(1)
 $('#dismiss').onclick = hideFind

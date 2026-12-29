@@ -232,9 +232,16 @@ async function run() {
   fs.writeFileSync(state, JSON.stringify({ ...initial, active: files[3] }))
   await start()
   assert.deepEqual(await opened(), [files[4]])
+  await p.click('#outlineToggle')
+  await p.click('#outlinePlacement')
+  await p.waitForSelector('aside #outlinePanel')
+  await p.evaluate(() => persist())
   await stop()
   await start(files[5])
   assert.deepEqual(await opened(), [files[5]])
+  await p.waitForSelector('nav #readingProgress')
+  assert(await p.isVisible('aside #outlinePanel'))
+  assert.equal(await p.locator('#work #outlineDock').count(), 0)
   await stop()
   // A first switch from a text file must keep the old pane interactive even
   // when the local Markdown parser is still being loaded.

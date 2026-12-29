@@ -556,7 +556,12 @@ async function checkReviewOutline(page) {
   }
   await jump(12)
   await page.click('#reviewSplit:enabled')
+  await revealOutline()
+  await page.click('#outlinePlacement')
+  await page.waitForSelector('aside #outlinePanel')
   await jump(34, true)
+  assert(await page.isVisible('aside #outlinePanel'))
+  await page.click('#outlinePlacement')
   await page.click('#reviewSplit')
   await active('第12节')
   const background = await page.evaluate(() => current.scroll.scrollTop)
@@ -582,6 +587,17 @@ async function checkReviewOutline(page) {
     observed.querySelectorAll('h2')[28].scrollIntoView(),
   )
   await active('第28节')
+  const centered = await page.evaluate(() => {
+    const list = $('#outlineList')
+    const bounds = list.getBoundingClientRect()
+    const row = list.querySelector('button.on').getBoundingClientRect()
+    return Math.abs(row.top + row.height / 2 - bounds.top - bounds.height / 2) <= 2
+  })
+  assert(centered, 'outline should show context on both sides after a long jump')
+  const listTop = await page.evaluate(() => $('#outlineList').scrollTop)
+  await page.evaluate(() => observed.querySelectorAll('h2')[29].scrollIntoView())
+  await active('第29节')
+  assert.equal(await page.evaluate(() => $('#outlineList').scrollTop), listTop)
   await page.evaluate((base) => loadReview(current, base), base)
   await page.click('#reviewSplit:enabled')
   assert.equal(

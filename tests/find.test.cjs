@@ -68,6 +68,42 @@ async function stop() {
     await p.keyboard.press('Control+f')
     assert(await p.isVisible('#find'))
     assert.equal(await p.locator('.cm-search').count(), 0)
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => {
+      if (usesSource(current)) {
+        current.sourceView.focus()
+        current.sourceView.restoreSelection({ anchor: 24, head: 27 })
+      } else {
+        current.body.focus()
+        const range = makeRange(textBlocks(current.body)[0].nodes, 24, 27)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+      }
+    })
+    await p.keyboard.press('Control+f')
+    assert.equal(await p.inputValue('#query'), 'cat', mode)
+    await expected('5 / 5')
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => {
+      getSelection().removeAllRanges()
+      if (usesSource(current))
+        current.sourceView.restoreSelection({ anchor: 0, head: 0 })
+    })
+    await p.keyboard.press('Control+f')
+    assert.equal(await p.inputValue('#query'), 'cat', mode)
+    if (mode === 'split') {
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => {
+        current.body.focus()
+        const range = makeRange(textBlocks(current.body)[0].nodes, 8, 16)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+      })
+      await p.keyboard.press('Control+f')
+      assert.equal(await p.inputValue('#query'), 'category')
+      await expected('1 / 1')
+    }
+    await search('other')
     await search('cat')
     await expected('1 / 5')
     await p.click('#matchCase')

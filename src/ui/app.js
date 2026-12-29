@@ -23,6 +23,7 @@ const system = matchMedia('(prefers-color-scheme:dark)')
 let cfg = {
   width: 820,
   outlinePosition: 0,
+  outlineDocked: false,
   wide: false,
   size: 17,
   lh: 1.85,
@@ -80,6 +81,7 @@ function apply() {
     )
   root.classList.toggle('wide', cfg.wide)
   $('aside').hidden = !cfg.show
+  syncOutlineDock()
   positionOutline(current)
   fitOutline()
   $('main').style.gridColumn = '2'
